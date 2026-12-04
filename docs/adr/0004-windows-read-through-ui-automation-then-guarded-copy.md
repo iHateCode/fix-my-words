@@ -5,7 +5,7 @@ On Windows, Fix My Words reads the selected text through UI Automation, Microsof
 Two guards come with it:
 
 - **Held keys.** Sending a key press does not reset keys the user is still holding, so the copy first waits until every modifier key is released. Otherwise a stray letter can be typed into the document.
-- **Paste safety.** The clipboard is saved before a capture or a paste and restored afterwards. The paste is sent only if the same window and text box still have focus. If not, or if Windows refuses the key presses, nothing is pasted, the clipboard is left as it was, nothing is saved to history, and a panel offers the result for copying. Text the app puts on the clipboard carries the Windows markers that ask clipboard history and cloud sync to skip it.
+- **Paste safety.** The clipboard is saved before a capture or a paste and restored afterwards. The paste is sent only if the same window and text box still have focus. If not, or if Windows reports that it refused the key presses, nothing is pasted, the clipboard is left as it was, nothing is saved to history, and a panel offers the result for copying. Text the app puts on the clipboard carries the Windows markers that ask clipboard history and cloud sync to skip it.
 
 The hotkey is registered with the system's hotkey call, not a keyboard hook. Windows blocks input into windows running at a higher trust level, and that failure is silent. The app detects such a window and says so in a tray balloon. That message is written in the shell (`Strings.AdminWindow`), not taken from `shared/errors.json`, so the `windows` entry for `noPermission` there is not used.
 
@@ -20,5 +20,6 @@ The hotkey is registered with the system's hotkey call, not a keyboard hook. Win
 ## Not verified
 
 - Nothing has run on Windows. Which apps give a correct UI Automation read is unknown for Word, Outlook, Notepad, VS Code and Teams; for Chrome and Edge, the first read may be empty.
+- Whether Windows reports a refusal at all when it blocks the key presses into a higher-trust window. Microsoft's documentation says the return value does not show that this rule was the cause, and reports differ on whether the count of key presses taken drops. The administrator-window check usually catches this case first.
 - Whether the hotkey fires while an administrator window has focus, whether the clipboard-history markers are respected, and whether the focus return keeps the selection are all untested.
 - The README promises Word, Outlook and Teams. That promise is not yet checked on Windows.

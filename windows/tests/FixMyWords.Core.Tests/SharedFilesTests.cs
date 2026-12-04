@@ -4,15 +4,17 @@ using Xunit;
 
 namespace FixMyWords.Core.Tests;
 
-/// The repo's shared/ folder, found from this file's location.
+/// The repo's shared/ folder, found by walking up from the test output folder.
 internal static class Repo
 {
     public static string Shared { get; } = FindShared();
 
+    // The build copies shared/*.json next to the core library (bin/.../shared), so look for shared/tests,
+    // which only the repo's own folder has. Otherwise the copy would be compared with itself.
     private static string FindShared()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "errors.json")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "tests", "README.md")))
             dir = dir.Parent;
         return Path.Combine(dir!.FullName, "shared");
     }

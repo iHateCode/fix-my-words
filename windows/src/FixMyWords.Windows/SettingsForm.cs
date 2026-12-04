@@ -141,9 +141,8 @@ public sealed class SettingsForm : Form
         openLog.Named(Strings.OpenLogFolder);
         save.Named(Strings.Save);
         explain.Named(Strings.FirstRunExplanation);
-        _guide.Named(Strings.GuideName);
         link.Named(Strings.GetAKey);
-        A11y.Order(_key, _guide, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
+        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -184,6 +183,7 @@ public sealed class SettingsForm : Form
             CredentialStore.Delete();
             _key.Clear();
             _key.PlaceholderText = Strings.KeyPlaceholder;
+            ShowGuide();
             MessageBox.Show(CredentialStore.Read() is null ? Strings.KeyRemoved : Strings.NoKeyStored, Strings.AppName);
         }
         catch (Exception e) { Log.Error("remove key", e); MessageBox.Show(e.Message, Strings.AppName); }
@@ -224,7 +224,11 @@ public sealed class SettingsForm : Form
         catch (Exception e)
         {
             Log.Error("model list", e); // offline: the boxes stay free text and the thinking boxes stay off
-            if (!IsDisposed) _guide.Text = Strings.GuideModelListFailed;
+            if (!IsDisposed)
+            {
+                _guide.Text = Strings.GuideModelListFailed;
+                A11y.Announce(_guide, Strings.GuideModelListFailed);
+            }
         }
     }
 
@@ -279,7 +283,7 @@ public sealed class SettingsForm : Form
             _key.Clear();
             _key.PlaceholderText = Strings.KeySavedPlaceholder;
             ShowGuide();
-            if (newKey && _catalogue.Count == 0) _ = LoadModelsAsync();
+            if (_catalogue.Count == 0 && CredentialStore.Read() is not null) _ = LoadModelsAsync();
         }
         catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
     }

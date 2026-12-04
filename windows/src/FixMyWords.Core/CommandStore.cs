@@ -13,7 +13,7 @@ public sealed class CommandImportException(CommandImportErrorKind kind, string d
 }
 
 /// The user's command list, kept in `commands.json` inside the folder given by the shell
-/// (for example %APPDATA%\FixMyWords). Same file format as the Mac app, so exports import on both.
+/// (for example %LOCALAPPDATA%\FixMyWords). Same file format as the Mac app, so exports import on both.
 public sealed class CommandStore
 {
     public const int MaxInstructionLength = 4_000;
@@ -25,11 +25,15 @@ public sealed class CommandStore
     {
         Directory.CreateDirectory(directory);
         _path = Path.Combine(directory, "commands.json");
+        Commands = BuiltInCommands.All;   // missing or broken file: start from the built-ins
+        if (!File.Exists(_path)) return;
         try { Commands = Read(File.ReadAllText(_path)).Commands; }
-        catch (Exception e) when (e is IOException or JsonException or CommandImportException or UnauthorizedAccessException)
+        catch (CommandImportException)
         {
-            Commands = BuiltInCommands.All;   // missing or broken file: start from the built-ins
+            // Set a broken file aside, as the Mac app does, so the next save does not overwrite the user's commands.
+            try { File.Move(_path, _path + ".bad", overwrite: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // unreadable just now: leave it
     }
 
     public void Save(IReadOnlyList<Command> updated)
@@ -50,13 +54,17 @@ public sealed class CommandStore
 
     public void ExportFile(string path) => WriteAtomic(path, Serialize(Commands));
 
-    /// Parses and checks a command file.
+    /// Parses and checks a command file. Every problem is a CommandImportException: anything that cannot be
+    /// read as a command file (not JSON, a missing, null or wrong-typed field, a bad id) is NotACommandFile.
     public static CommandFile Read(string json)
     {
         CommandFile? file;
-        try { file = JsonSerializer.Deserialize<CommandFile>(json); }
-        catch (JsonException) { throw new CommandImportException(CommandImportErrorKind.NotACommandFile); }
-        if (file is null) throw new CommandImportException(CommandImportErrorKind.NotACommandFile);
+        try { file = JsonSerializer.Deserialize<CommandFile>(json, CommandFile.Json); }
+        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException)
+        {
+            throw new CommandImportException(CommandImportErrorKind.NotACommandFile);
+        }
+        if (file is null || file.Commands.Any(c => c is null)) throw new CommandImportException(CommandImportErrorKind.NotACommandFile);
         if (file.Version != CommandFile.CurrentVersion)
             throw new CommandImportException(CommandImportErrorKind.UnsupportedVersion, file.Version.ToString());
         if (file.Commands.Count == 0) throw new CommandImportException(CommandImportErrorKind.Empty);

@@ -29,6 +29,7 @@ public class CommandStoreTests
         using var dir = new TempDir();
         File.WriteAllText(Path.Combine(dir.Path, "commands.json"), "{ nope");
         Assert.Equal(BuiltInCommands.All, new CommandStore(dir.Path).Commands);
+        Assert.True(File.Exists(Path.Combine(dir.Path, "commands.json.bad")));
     }
 
     [Fact]
@@ -53,12 +54,41 @@ public class CommandStoreTests
         Assert.Equal(Guid.Parse("5F1C0001-0000-4000-8000-000000000005"), file.Commands[0].Id);
     }
 
+    private const string OneCommand = "{\"id\":\"AAAAAAAA-0000-4000-8000-000000000001\",\"name\":\"a\",\"instruction\":\"b\",\"applyInstantly\":false}";
+
     [Theory]
-    [InlineData("{\"version\":2,\"commands\":[{\"name\":\"a\",\"instruction\":\"b\"}]}", CommandImportErrorKind.UnsupportedVersion)]
+    [InlineData("{\"version\":2,\"commands\":[" + OneCommand + "]}", CommandImportErrorKind.UnsupportedVersion)]
     [InlineData("{\"version\":1,\"commands\":[]}", CommandImportErrorKind.Empty)]
     [InlineData("not json", CommandImportErrorKind.NotACommandFile)]
+    [InlineData("{\"commands\":[" + OneCommand + "]}", CommandImportErrorKind.NotACommandFile)]          // no version
+    [InlineData("{\"version\":1}", CommandImportErrorKind.NotACommandFile)]                              // no commands
+    [InlineData("{\"version\":1,\"commands\":null}", CommandImportErrorKind.NotACommandFile)]
+    [InlineData("{\"version\":1,\"commands\":[null]}", CommandImportErrorKind.NotACommandFile)]
+    [InlineData("{\"version\":1,\"commands\":[{\"id\":\"AAAAAAAA-0000-4000-8000-000000000001\",\"name\":\"a\",\"instruction\":null,\"applyInstantly\":false}]}", CommandImportErrorKind.NotACommandFile)]
+    [InlineData("{\"version\":1,\"commands\":[{\"id\":\"AAAAAAAA-0000-4000-8000-000000000001\",\"name\":null,\"instruction\":\"b\",\"applyInstantly\":false}]}", CommandImportErrorKind.NotACommandFile)]
     public void BadFilesAreRefused(string json, CommandImportErrorKind kind) =>
         Assert.Equal(kind, Assert.Throws<CommandImportException>(() => CommandStore.Read(json)).Kind);
+
+    [Fact]
+    public void ANullInstructionInTheSavedFileDoesNotStopTheAppAndIsSetAside()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "commands.json");
+        const string broken = "{\"version\":1,\"commands\":[{\"id\":\"AAAAAAAA-0000-4000-8000-000000000001\",\"name\":\"a\",\"instruction\":null,\"applyInstantly\":false}]}";
+        File.WriteAllText(path, broken);
+        var store = new CommandStore(dir.Path);   // must not throw: it runs at app start
+        Assert.Equal(BuiltInCommands.All, store.Commands);
+        Assert.False(File.Exists(path));
+        Assert.Equal(broken, File.ReadAllText(path + ".bad"));   // the user's file is kept, not overwritten by the next save
+    }
+
+    [Fact]
+    public void ExportLeavesOutANullBuiltInId()
+    {
+        var json = CommandStore.Serialize(new[] { new Command { Name = "Mine", Instruction = "x" } });
+        Assert.DoesNotContain("builtInID", json);
+        Assert.Contains("\"builtInID\": \"proofread\"", CommandStore.Serialize(BuiltInCommands.All));
+    }
 
     [Fact]
     public void LongInstructionIsRefused()

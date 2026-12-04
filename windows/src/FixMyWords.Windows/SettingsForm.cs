@@ -381,7 +381,7 @@ public sealed class SettingsForm : Form
                 _ => Strings.ImportNotACommandFile,
             }, Strings.AppName);
         }
-        catch (IOException e) { MessageBox.Show(e.Message, Strings.AppName); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private void Export()

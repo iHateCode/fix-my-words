@@ -21,7 +21,7 @@ public class ShortcutParseTests
     [Theory]
     [InlineData(N, "K", ShortcutRefusal.NoCtrlOrAlt)]
     [InlineData(S, "K", ShortcutRefusal.NoCtrlOrAlt)]
-    [InlineData(W, "K", ShortcutRefusal.WindowsKey)]
+    [InlineData(W, "K", ShortcutRefusal.NoCtrlOrAlt)]                     // Windows alone has no Ctrl or Alt: first rule wins
     [InlineData(W | C, "K", ShortcutRefusal.WindowsKey)]
     [InlineData(W | S, "S", ShortcutRefusal.NoCtrlOrAlt)]                // Shift+Win has no Ctrl or Alt: first rule wins
     [InlineData(C | A, "K", ShortcutRefusal.CtrlAlt)]
@@ -251,4 +251,5 @@ public class ShortcutParseTests
         Assert.Equal(ShortcutRefusal.NoCtrlOrAlt, SafeShortcuts.Check(s));
     }
 }
+
 

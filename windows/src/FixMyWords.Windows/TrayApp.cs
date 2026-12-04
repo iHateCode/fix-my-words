@@ -15,7 +15,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly IFixEngine _engine;
     private readonly AppSettings _settings;
     private readonly Core.CommandStore _commands = new(PrivateFolder.Path);
-    private readonly HistoryStore _history = new();
+    private readonly Core.HistoryStore _history = new(PrivateFolder.Path, DpapiProtector.Instance);
     private readonly Dictionary<int, Guid> _commandHotkeyIds = new();
     private readonly ToolStripMenuItem _hint;
     private readonly HttpClient _http;
@@ -28,6 +28,7 @@ public sealed class TrayApp : ApplicationContext
     {
         _http = http;
         _settings = settings;
+        _history.IsEnabled = settings.HistoryEnabled; // Settings keeps the two in step from here on
         _engine = engineFor(settings);
 
         var menu = new ContextMenuStrip();
@@ -239,7 +240,7 @@ public sealed class TrayApp : ApplicationContext
         switch (await _clipboard.PasteTextAsync(result, target))
         {
             case ClipboardService.PasteOutcome.Pasted:
-                if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
+                _history.Add(original, result, command.Name); // does nothing while history is off
                 return;
             case ClipboardService.PasteOutcome.MayHavePasted:
                 Log.Note("paste", "partly sent");
@@ -259,7 +260,7 @@ public sealed class TrayApp : ApplicationContext
         finally { _refusedPanel = null; }
         if (!panel.Accepted) return;
         _clipboard.CopyText(result);
-        if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
+        _history.Add(original, result, command.Name);
     }
 
     private async Task<Core.FailureAction?> ShowFailureAsync(Core.FixFailure failure, Point cursor)

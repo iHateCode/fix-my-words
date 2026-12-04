@@ -131,12 +131,12 @@ public class HistoryStoreTests
     {
         using var dir = new TempDir();
         var now = Day0;
-        var h = new HistoryStore(dir.Path, () => now);
+        var h = new HistoryStore(dir.Path, FileProtector.None, () => now);
         h.Add("a", "A", "Proofread");
         now = now.AddMinutes(1);
         h.Add("b", "B", "Rewrite");
         Assert.Equal(new[] { "b", "a" }, h.Entries.Select(e => e.Original));
-        Assert.Equal(new[] { "b", "a" }, new HistoryStore(dir.Path, () => now).Entries.Select(e => e.Original));
+        Assert.Equal(new[] { "b", "a" }, new HistoryStore(dir.Path, FileProtector.None, () => now).Entries.Select(e => e.Original));
     }
 
     [Fact]
@@ -144,13 +144,13 @@ public class HistoryStoreTests
     {
         using var dir = new TempDir();
         var now = Day0;
-        var h = new HistoryStore(dir.Path, () => now);
+        var h = new HistoryStore(dir.Path, FileProtector.None, () => now);
         h.Add("old", "O", "c");
         now = Day0.AddDays(30).AddSeconds(-1);
         h.Add("mid", "M", "c");
         Assert.Equal(2, h.Entries.Count);                       // 30 days minus a second: both kept
         now = Day0.AddDays(30).AddSeconds(1);
-        Assert.Single(new HistoryStore(dir.Path, () => now).Entries);   // pruned when the store opens
+        Assert.Single(new HistoryStore(dir.Path, FileProtector.None, () => now).Entries);   // pruned when the store opens
         h.Add("new", "N", "c");                                 // pruned when one is added
         Assert.Equal(new[] { "new", "mid" }, h.Entries.Select(e => e.Original));
     }
@@ -159,7 +159,7 @@ public class HistoryStoreTests
     public void DisabledStoreAddsNothingButKeepsSavedEntries()
     {
         using var dir = new TempDir();
-        var h = new HistoryStore(dir.Path, () => Day0);
+        var h = new HistoryStore(dir.Path, FileProtector.None, () => Day0);
         h.Add("a", "A", "c");
         h.IsEnabled = false;
         h.Add("b", "B", "c");
@@ -170,14 +170,14 @@ public class HistoryStoreTests
     public void ClearAndSearch()
     {
         using var dir = new TempDir();
-        var h = new HistoryStore(dir.Path, () => Day0);
+        var h = new HistoryStore(dir.Path, FileProtector.None, () => Day0);
         h.Add("Hello World", "hello there", "c");
         h.Add("Other", "stuff", "c");
         Assert.Single(h.Search("WORLD"));
         Assert.Single(h.Search("there"));
         Assert.Equal(2, h.Search("").Count);
         h.Clear();
-        Assert.Empty(new HistoryStore(dir.Path, () => Day0).Entries);
+        Assert.Empty(new HistoryStore(dir.Path, FileProtector.None, () => Day0).Entries);
     }
 
     [Fact]
@@ -185,6 +185,144 @@ public class HistoryStoreTests
     {
         using var dir = new TempDir();
         File.WriteAllText(Path.Combine(dir.Path, "history.json"), "###");
-        Assert.Empty(new HistoryStore(dir.Path, () => Day0).Entries);
+        Assert.Empty(new HistoryStore(dir.Path, FileProtector.None, () => Day0).Entries);
+    }
+}
+
+/// Stands in for DPAPI: reversible, not plain text, and refuses bytes it did not write.
+internal sealed class FakeProtector : IFileProtector
+{
+    private static readonly byte[] Mark = "ENC:"u8.ToArray();
+    public bool FailNextProtect { get; set; }
+
+    public byte[] Protect(byte[] data)
+    {
+        if (FailNextProtect) { FailNextProtect = false; throw new IOException("disk full"); }
+        return Mark.Concat(data.Select(b => (byte)(b ^ 0x5A))).ToArray();
+    }
+
+    public byte[] Unprotect(byte[] stored)
+    {
+        if (stored.Length < Mark.Length || !stored.Take(Mark.Length).SequenceEqual(Mark))
+            throw new System.Security.Cryptography.CryptographicException("not ours");
+        return stored.Skip(Mark.Length).Select(b => (byte)(b ^ 0x5A)).ToArray();
+    }
+}
+
+public class StoredFileTests
+{
+    private sealed record Prefs(bool History = true, string Name = "");
+
+    [Fact]
+    public void MissingFileGivesTheMissingValueAndSetsNothingAside()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var got = StoredFile.LoadJson(path, new FakeProtector(), () => new Prefs(Name: "missing"), () => new Prefs(false, "damaged"));
+        Assert.Equal("missing", got.Name);
+        Assert.False(File.Exists(path + ".bad"));
+    }
+
+    [Fact]
+    public void WrittenFileReadsBackAndIsNotPlainText()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var protector = new FakeProtector();
+        StoredFile.Write(path, System.Text.Json.JsonSerializer.Serialize(new Prefs(false, "mine")), protector);
+        Assert.DoesNotContain("mine", File.ReadAllText(path));
+        Assert.Equal(new Prefs(false, "mine"), StoredFile.LoadJson(path, protector, () => new Prefs(), () => new Prefs()));
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Theory]
+    [InlineData("{\"History\":false}")]   // plain JSON: never written by the app, so refused, not read
+    [InlineData("garbage")]
+    public void FileThatCannotBeDecryptedIsSetAsideAndGivesTheDamagedValue(string content)
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        File.WriteAllText(path, content);
+        var got = StoredFile.LoadJson(path, new FakeProtector(), () => new Prefs(Name: "missing"), () => new Prefs(false, "damaged"));
+        Assert.Equal("damaged", got.Name);
+        Assert.False(File.Exists(path));
+        Assert.Equal(content, File.ReadAllText(path + ".bad"));
+    }
+
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("null")]
+    public void DecryptedButNotJsonIsSetAsideToo(string json)
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var protector = new FakeProtector();
+        StoredFile.Write(path, json, protector);
+        Assert.Equal("damaged", StoredFile.LoadJson(path, protector, () => new Prefs(), () => new Prefs(false, "damaged")).Name);
+        Assert.True(File.Exists(path + ".bad"));
+    }
+
+    [Fact]
+    public void TheNewTextGoesToATemporaryFileFirst()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var protector = new FakeProtector();
+        StoredFile.Write(path, "{\"Name\":\"old\"}", protector);
+        Directory.CreateDirectory(path + ".tmp");   // the temporary file cannot be written
+        Assert.ThrowsAny<Exception>(() => StoredFile.Write(path, "{\"Name\":\"new\"}", protector));   // IO or access error
+        Assert.Equal("old", StoredFile.LoadJson(path, protector, () => new Prefs(), () => new Prefs()).Name);
+    }
+
+    [Fact]
+    public void AFailedWriteLeavesTheOldFileWhole()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var protector = new FakeProtector();
+        StoredFile.Write(path, "{\"Name\":\"old\"}", protector);
+        protector.FailNextProtect = true;
+        Assert.Throws<IOException>(() => StoredFile.Write(path, "{\"Name\":\"new\"}", protector));
+        Assert.Equal("old", StoredFile.LoadJson(path, protector, () => new Prefs(), () => new Prefs()).Name);
+    }
+}
+
+public class ProtectedHistoryStoreTests
+{
+    private static readonly DateTimeOffset Day0 = new(2026, 12, 4, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void HistoryIsStoredThroughTheProtector()
+    {
+        using var dir = new TempDir();
+        var protector = new FakeProtector();
+        new HistoryStore(dir.Path, protector, () => Day0).Add("secret text", "Secret text.", "Proofread");
+        Assert.DoesNotContain("secret", File.ReadAllText(Path.Combine(dir.Path, "history.json")));
+        Assert.Equal("secret text", new HistoryStore(dir.Path, protector, () => Day0).Entries.Single().Original);
+    }
+
+    [Fact]
+    public void AnUnreadableHistoryFileIsSetAsideNotOverwritten()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "history.json");
+        File.WriteAllText(path, "written by another Windows user");
+        var store = new HistoryStore(dir.Path, new FakeProtector(), () => Day0);
+        Assert.Empty(store.Entries);
+        store.Add("a", "A", "c");
+        Assert.Equal("written by another Windows user", File.ReadAllText(path + ".bad"));
+    }
+
+    [Fact]
+    public void OldEntriesDisappearWhileTheAppKeepsRunning()
+    {
+        using var dir = new TempDir();
+        var now = Day0;
+        var store = new HistoryStore(dir.Path, FileProtector.None, () => now);
+        store.Add("a", "A", "c");
+        now = Day0.AddDays(31);                // no restart, no new fix
+        Assert.Empty(store.Entries);
+        Assert.Empty(store.Search(""));
+        Assert.Empty(store.Search("a"));
     }
 }

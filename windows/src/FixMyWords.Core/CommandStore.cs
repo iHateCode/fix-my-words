@@ -78,10 +78,6 @@ public sealed class CommandStore
         JsonSerializer.Serialize(new CommandFile { Version = CommandFile.CurrentVersion, Commands = commands.ToList() },
                                  CommandFile.Json);
 
-    internal static void WriteAtomic(string path, string content)
-    {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, content, new System.Text.UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);   // a crash never leaves half a file
-    }
+    // A crash never leaves half a file.
+    private static void WriteAtomic(string path, string content) => StoredFile.Write(path, content, FileProtector.None);
 }

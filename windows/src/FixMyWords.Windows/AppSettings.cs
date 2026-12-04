@@ -20,7 +20,7 @@ public sealed class AppSettings
     /// <summary>Command id to shortcut label. A command with a shortcut runs at once, with no picker.</summary>
     public Dictionary<string, string> CommandHotkeys { get; set; } = new();
 
-    /// <summary>Off means nothing is written to the history.</summary>
+    /// <summary>Off means nothing is written to the history. Also off when the settings file could not be read.</summary>
     public bool HistoryEnabled { get; set; } = true;
 
     /// <summary>Off by default. On: once a day, ask GitHub whether a newer Windows release exists.</summary>
@@ -39,11 +39,17 @@ public sealed class AppSettings
 
     private static string FilePath => Path.Combine(PrivateFolder.Path, "settings.json");
 
-    public static AppSettings Load()
-    {
-        try { return JsonSerializer.Deserialize<AppSettings>(SecureFile.Read(FilePath) ?? "") ?? new(); }
-        catch (Exception e) { Log.Error("settings read", e); return new(); }
-    }
+    /// <summary>
+    /// No file: the defaults. A file that cannot be read is set aside as settings.json.bad, and history stays
+    /// off, so a user who turned it off never has their text stored again without being told.
+    /// </summary>
+    public static AppSettings Load() =>
+        FixMyWords.Core.StoredFile.LoadJson(FilePath, DpapiProtector.Instance, () => new AppSettings(), () =>
+        {
+            Log.Note("settings", "unreadable; history kept off");
+            return new AppSettings { HistoryEnabled = false };
+        });
 
-    public void Save() => SecureFile.Write(FilePath, JsonSerializer.Serialize(this));
+    /// <summary>Written to a temporary file first, then moved over the old one.</summary>
+    public void Save() => FixMyWords.Core.StoredFile.Write(FilePath, JsonSerializer.Serialize(this), DpapiProtector.Instance);
 }

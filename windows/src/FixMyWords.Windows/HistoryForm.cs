@@ -1,13 +1,15 @@
+using Core = FixMyWords.Core;
+
 namespace FixMyWords.Windows;
 
 public sealed class HistoryForm : Form
 {
-    private readonly HistoryStore _store;
+    private readonly Core.HistoryStore _store;
     private readonly ListView _list = new() { Dock = DockStyle.Top, Height = 220, View = View.Details, FullRowSelect = true };
     private readonly TextBox _detail = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     private readonly TextBox _search = new() { Dock = DockStyle.Top, PlaceholderText = Strings.HistorySearch };
 
-    public HistoryForm(HistoryStore store, AppSettings settings)
+    public HistoryForm(Core.HistoryStore store, AppSettings settings)
     {
         _store = store;
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
@@ -32,7 +34,7 @@ public sealed class HistoryForm : Form
         _search.TextChanged += (_, _) => Refill();
         _list.SelectedIndexChanged += (_, _) =>
         {
-            if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is HistoryEntry e)
+            if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is Core.HistoryEntry e)
                 _detail.Text = Strings.HistoryDetail(e.Original, e.Result);
         };
 
@@ -50,23 +52,14 @@ public sealed class HistoryForm : Form
         Refill();
     }
 
-    // Newest first; the search matches the command name, the original and the result, ignoring case.
+    // Newest first; the search matches the original and the result, ignoring case, as on the Mac.
     private void Refill()
     {
-        var query = _search.Text.Trim();
         _list.Items.Clear();
         _detail.Clear();
-        foreach (var e in _store.Entries.Reverse())
-        {
-            if (query.Length > 0 && !Matches(e, query)) continue;
-            _list.Items.Add(new ListViewItem(new[] { e.Time.ToLocalTime().ToString("g"), e.Command, Short(e.Original), Short(e.Result) }) { Tag = e });
-        }
+        foreach (var e in _store.Search(_search.Text.Trim()))
+            _list.Items.Add(new ListViewItem(new[] { e.Date.ToLocalTime().ToString("g"), e.CommandName, Short(e.Original), Short(e.Result) }) { Tag = e });
     }
-
-    private static bool Matches(HistoryEntry e, string query) =>
-        e.Command.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-        e.Original.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-        e.Result.Contains(query, StringComparison.CurrentCultureIgnoreCase);
 
     private static string Short(string s) => (s.Length > 40 ? s[..40] + "…" : s).Replace("\r", " ").Replace("\n", " ");
 }

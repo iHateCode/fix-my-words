@@ -7,7 +7,7 @@ public sealed class SettingsForm : Form
 {
     private readonly AppSettings _settings;
     private readonly Core.CommandStore _store;
-    private readonly HistoryStore _historyStore;
+    private readonly Core.HistoryStore _historyStore;
     private readonly HttpClient _http;
     private readonly bool _needKey;
 
@@ -40,7 +40,7 @@ public sealed class SettingsForm : Form
         public override string ToString() => Strings.Thinking(Id);
     }
 
-    public SettingsForm(AppSettings settings, Core.CommandStore store, HistoryStore history, HttpClient http, bool needKey = false)
+    public SettingsForm(AppSettings settings, Core.CommandStore store, Core.HistoryStore history, HttpClient http, bool needKey = false)
     {
         _needKey = needKey;
         _settings = settings;
@@ -253,6 +253,7 @@ public sealed class SettingsForm : Form
 
             var turnedOff = _settings.HistoryEnabled && !_history.Checked;
             _settings.HistoryEnabled = _history.Checked;
+            _historyStore.IsEnabled = _history.Checked;
             _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
             // Off means nothing is written from now on; ask about what is already stored.

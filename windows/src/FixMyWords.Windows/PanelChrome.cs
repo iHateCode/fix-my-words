@@ -143,3 +143,58 @@ internal sealed class PanelButton : Button
 
     protected override bool ShowFocusCues => true;
 }
+
+/// <summary>A small painted spinner, like the Mac's. Its timer runs only while it is visible on a live window.</summary>
+internal sealed class Spinner : Control
+{
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 80 };
+    private int _angle;
+
+    public Spinner()
+    {
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
+        SetStyle(ControlStyles.Selectable, false); // never takes the keyboard focus
+        TabStop = false;
+        Size = new Size(16, 16);
+        _timer.Tick += (_, _) => { _angle = (_angle + 30) % 360; Invalidate(); };
+    }
+
+    private void Sync()
+    {
+        if (Visible && IsHandleCreated && !IsDisposed) _timer.Start(); else _timer.Stop();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Sync(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Sync(); }
+    protected override void OnHandleDestroyed(EventArgs e) { _timer.Stop(); base.OnHandleDestroyed(e); }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _timer.Dispose();
+        base.Dispose(disposing);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? SystemColors.Window);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var box = Rectangle.Inflate(ClientRectangle, -2, -2);
+        using var track = new Pen(Color.FromArgb(48, SystemColors.GrayText), 2);
+        using var arc = new Pen(SystemColors.GrayText, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        e.Graphics.DrawEllipse(track, box);
+        e.Graphics.DrawArc(arc, box, _angle, 90);
+    }
+}
+
+/// <summary>A read-only text box that never shows a blinking text cursor, which is only noise in a result box.</summary>
+internal sealed class ReadOnlyBox : RichTextBox
+{
+    [DllImport("user32.dll")] private static extern bool HideCaret(IntPtr hWnd);
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        // set focus, mouse down and up, key down and up: the moments the caret is shown again
+        if (m.Msg is 0x0007 or 0x0201 or 0x0202 or 0x0100 or 0x0101) HideCaret(Handle);
+    }
+}

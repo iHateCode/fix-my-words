@@ -214,6 +214,7 @@ public sealed class TrayApp : ApplicationContext
                 panel = new PreviewForm(cursor, title: command.Name);
                 panel.Cancelled += cts.Cancel;
                 panel.Show();
+                panel.ShowWorking();
             }
 
             Core.FixResult result;

@@ -138,11 +138,18 @@ public sealed class TrayApp : ApplicationContext
     {
         if (_settingsForm is { IsDisposed: false } open) { open.Activate(); return; } // already showing
         // While a shortcut box has the focus our own hotkeys are off, or pressing one would run it instead of recording it.
-        void Recording(bool on) { if (on) _hotkeys.UnregisterAll(); else RegisterHotkeys(quiet: true); }
+        // A save made while a box was recording (Enter in the box) is registered, with its "in use" balloon, when recording ends.
+        var savedWhileRecording = false;
+        void Recording(bool on)
+        {
+            if (on) { _hotkeys.UnregisterAll(); return; }
+            RegisterHotkeys(quiet: !savedWhileRecording);
+            savedWhileRecording = false;
+        }
         ShortcutBox.RecordingChanged += Recording;
         using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, _openRouter, needKey);
         // A saved shortcut works at once, not when Settings closes. Not while a box is recording (that pause ends it).
-        f.ShortcutsChanged += () => { if (!ShortcutBox.Recording) RegisterHotkeys(); };
+        f.ShortcutsChanged += () => { if (ShortcutBox.Recording) savedWhileRecording = true; else RegisterHotkeys(); };
         try { f.ShowDialog(); }
         finally { ShortcutBox.RecordingChanged -= Recording; }
         _settingsForm = null;

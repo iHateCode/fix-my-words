@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
+using ClipboardHistoryItemsResultStatus = Windows.ApplicationModel.DataTransfer.ClipboardHistoryItemsResultStatus;
+using StandardDataFormats = Windows.ApplicationModel.DataTransfer.StandardDataFormats;
 using static FixMyWords.Windows.NativeMethods;
+using WinClipboard = Windows.ApplicationModel.DataTransfer.Clipboard;
 
 namespace FixMyWords.Windows;
 
@@ -27,7 +30,9 @@ public sealed class ClipboardService
                 await Task.Delay(20);
             if (GetClipboardSequenceNumber() == before) return null;
 
-            return Retry(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+            var text = Retry(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+            if (text != null) await RemoveFromHistoryAsync(text);
+            return text;
         }
         finally { Restore(saved); }
     }
@@ -51,6 +56,28 @@ public sealed class ClipboardService
             await Task.Delay(250); // let the target read the clipboard before we restore it
         }
         finally { Restore(saved); }
+    }
+
+    /// <summary>
+    /// The other app's Ctrl+C carries no history marker, so delete that item from Win+V history.
+    /// Best effort: history may be off, or the API may refuse an unpackaged app.
+    /// </summary>
+    private static async Task RemoveFromHistoryAsync(string text)
+    {
+        try
+        {
+            if (!WinClipboard.IsHistoryEnabled()) return;
+            var history = await WinClipboard.GetHistoryItemsAsync();
+            if (history.Status != ClipboardHistoryItemsResultStatus.Success) return;
+            foreach (var item in history.Items) // newest first
+            {
+                if (!item.Content.Contains(StandardDataFormats.Text)) continue;
+                if (await item.Content.GetTextAsync() != text) continue;
+                WinClipboard.DeleteItemFromHistory(item);
+                return;
+            }
+        }
+        catch { /* never block the fix because history cleanup failed */ }
     }
 
     /// <summary>Marker formats that ask Windows to keep this item out of clipboard history and cloud sync.</summary>

@@ -11,8 +11,11 @@ public interface IFixEngine
 {
     IReadOnlyList<FixCommand> ListCommands();
 
-    /// <summary>Fixes <paramref name="text"/> with the command. Throws on failure.</summary>
-    Task<string> FixAsync(string text, FixCommand command, string apiKey, CancellationToken ct);
+    /// <summary>
+    /// Fixes <paramref name="text"/> with the command. Throws on failure.
+    /// <paramref name="partial"/> receives the full text so far, each time it grows; the return value is the final text.
+    /// </summary>
+    Task<string> FixAsync(string text, FixCommand command, string apiKey, IProgress<string>? partial, CancellationToken ct);
 
     /// <summary>The message to show the user for a failure.</summary>
     string ErrorMessage(Exception failure);
@@ -31,10 +34,18 @@ public sealed class StubFixEngine : IFixEngine
 
     public IReadOnlyList<FixCommand> ListCommands() => Commands;
 
-    public async Task<string> FixAsync(string text, FixCommand command, string apiKey, CancellationToken ct)
+    public async Task<string> FixAsync(string text, FixCommand command, string apiKey, IProgress<string>? partial, CancellationToken ct)
     {
-        await Task.Delay(300, ct);
-        return text + " [stub: " + command.Name + "]";
+        var words = (text + " [stub: " + command.Name + "]").Split(' ');
+        var sofar = new System.Text.StringBuilder();
+        foreach (var w in words)
+        {
+            await Task.Delay(80, ct);
+            if (sofar.Length > 0) sofar.Append(' ');
+            sofar.Append(w);
+            partial?.Report(sofar.ToString());
+        }
+        return sofar.ToString();
     }
 
     public string ErrorMessage(Exception failure) => failure switch

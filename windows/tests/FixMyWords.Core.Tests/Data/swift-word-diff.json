@@ -1,0 +1,9988 @@
+{
+"about": "Word-diff results from the Mac app's own WordDiff.swift (Swift's Array.difference) on random inputs, many with ties. Generated once; the C# diff must match exactly.",
+"cases": [
+{
+"new": "d b a.  a\na b,",
+"old": " b  b, a\na a.",
+"spans": [
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "removed",
+"text": "  b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a.  "
+},
+{
+"kind": "same",
+"text": "a\na "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b,"
+}
+]
+},
+{
+"new": "a. a a a\nb d a. a. a. a",
+"old": "a.  a a\nb d a. a. a. a",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a "
+},
+{
+"kind": "same",
+"text": "a a\nb d a. a. a. a"
+}
+]
+},
+{
+"new": " b,\nd d\nd c b a\nc",
+"old": "b  b,\nd d\nd c b a\nc",
+"spans": [
+{
+"kind": "removed",
+"text": "b  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b,\nd d\nd c b a\nc"
+}
+]
+},
+{
+"new": "c",
+"old": "d c d  a a.\nc b, a.",
+"spans": [
+{
+"kind": "removed",
+"text": "d c d  a a.\n"
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": " b, a."
+}
+]
+},
+{
+"new": "b, ",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "b, "
+}
+]
+},
+{
+"new": "d b  d\nc d\nc",
+"old": "b, a  c a. d b\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "added",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "removed",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": " b"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "c\na. b\na. d\nd  d  a",
+"old": "b a b b, a  a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b a"
+},
+{
+"kind": "added",
+"text": "c\na."
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "removed",
+"text": " b,"
+},
+{
+"kind": "added",
+"text": "\na."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d\nd  d"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": "a. c\n",
+"old": "a d a\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a d"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": "\n"
+}
+]
+},
+{
+"new": " d  d a a b, d a.",
+"old": "a.  b c",
+"spans": [
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a a b, d a."
+}
+]
+},
+{
+"new": "c b, a. b b",
+"old": "c b,\na\nc b, a. b b",
+"spans": [
+{
+"kind": "same",
+"text": "c b,"
+},
+{
+"kind": "removed",
+"text": "\na\nc b,"
+},
+{
+"kind": "same",
+"text": " a. b b"
+}
+]
+},
+{
+"new": "b, b\nd a b, a d",
+"old": "b, b\nd b, a d",
+"spans": [
+{
+"kind": "same",
+"text": "b, b\nd "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b, a d"
+}
+]
+},
+{
+"new": "a d c",
+"old": "a d c",
+"spans": [
+{
+"kind": "same",
+"text": "a d c"
+}
+]
+},
+{
+"new": "b b, b, d d d a",
+"old": "b, b, b, d d d a",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " b, b, d d d a"
+}
+]
+},
+{
+"new": "b c",
+"old": "b b",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "b  a.\nb",
+"old": " a.\nb",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b  "
+},
+{
+"kind": "same",
+"text": "a.\nb"
+}
+]
+},
+{
+"new": "b b, d\na.  a. a.",
+"old": "a b a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": " b, d\na.  a."
+},
+{
+"kind": "same",
+"text": " a."
+}
+]
+},
+{
+"new": "b\na b d\nb, a.",
+"old": "b\na b d\nb, a. c",
+"spans": [
+{
+"kind": "same",
+"text": "b\na b d\nb, a."
+},
+{
+"kind": "removed",
+"text": " c"
+}
+]
+},
+{
+"new": "b a. a.\n",
+"old": "b a a.\n",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " a.\n"
+}
+]
+},
+{
+"new": "a. b, d\na.  a. b,\nc\nb b",
+"old": "a. b, d\na.  a. b,\nc\nb  b",
+"spans": [
+{
+"kind": "same",
+"text": "a. b, d\na.  a. b,\nc\nb"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "d b,",
+"old": "b, a b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b, a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b,"
+}
+]
+},
+{
+"new": "b b  a.  c a.  b c b,",
+"old": "b b  a.  c  b c b,",
+"spans": [
+{
+"kind": "same",
+"text": "b b  a.  c"
+},
+{
+"kind": "added",
+"text": " a."
+},
+{
+"kind": "same",
+"text": "  b c b,"
+}
+]
+},
+{
+"new": " a c\na b a c b b  b, d",
+"old": " c\na b a c b b  b, d",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "c\na b a c b b  b, d"
+}
+]
+},
+{
+"new": "c",
+"old": "d c",
+"spans": [
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "a  a a.  c\n",
+"old": "a  a a.  c\n",
+"spans": [
+{
+"kind": "same",
+"text": "a  a a.  c\n"
+}
+]
+},
+{
+"new": "c a. b",
+"old": "c b",
+"spans": [
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "a. a.  b  a  b,  a.  a. b,",
+"old": "c a\n",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a.  b  "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "  b,  a.  a. b,"
+}
+]
+},
+{
+"new": "b, d a\n",
+"old": "b, d a\n",
+"spans": [
+{
+"kind": "same",
+"text": "b, d a\n"
+}
+]
+},
+{
+"new": "b a c a. a. b, a",
+"old": "b a  a. a. b, a",
+"spans": [
+{
+"kind": "same",
+"text": "b a"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " c "
+},
+{
+"kind": "same",
+"text": "a. a. b, a"
+}
+]
+},
+{
+"new": " b b",
+"old": " a b b",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b b"
+}
+]
+},
+{
+"new": "a c b  a. d b, c b, a",
+"old": "a c b  a. d c b, a",
+"spans": [
+{
+"kind": "same",
+"text": "a c b  a. d "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "c b, a"
+}
+]
+},
+{
+"new": "b b,\nb, a\nb,  b,\nb",
+"old": "b b,\nb, a\nb,  b,\nb",
+"spans": [
+{
+"kind": "same",
+"text": "b b,\nb, a\nb,  b,\nb"
+}
+]
+},
+{
+"new": "",
+"old": "",
+"spans": []
+},
+{
+"new": " a",
+"old": " ",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": "a.",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "a\na  c b, b  d  a",
+"old": "a\na  c c b, b  d  a",
+"spans": [
+{
+"kind": "same",
+"text": "a\na  c "
+},
+{
+"kind": "removed",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b, b  d  a"
+}
+]
+},
+{
+"new": "d a. c d c  a\nd",
+"old": "b c a.\nb d d b, b, b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b c"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " a."
+},
+{
+"kind": "removed",
+"text": "\nb"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " d"
+},
+{
+"kind": "removed",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b, b,"
+},
+{
+"kind": "added",
+"text": "c  a\nd"
+}
+]
+},
+{
+"new": "c b, b  d  a a  b,  d\n",
+"old": "a\na b,",
+"spans": [
+{
+"kind": "removed",
+"text": "a\n"
+},
+{
+"kind": "added",
+"text": "c b, b  d  "
+},
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "added",
+"text": "a  "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "  d\n"
+}
+]
+},
+{
+"new": "c a  d\na",
+"old": "d a a c  a",
+"spans": [
+{
+"kind": "removed",
+"text": "d a"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " a"
+},
+{
+"kind": "removed",
+"text": " c"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "added",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "c c  a  a.\nb a  d\nb",
+"old": "a a b, b,",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "c  "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": " b,"
+},
+{
+"kind": "added",
+"text": "  a.\nb"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a  d\nb"
+}
+]
+},
+{
+"new": "c c b, d c  a.\n",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "c c b, d c  a.\n"
+}
+]
+},
+{
+"new": "d  b\nb a c",
+"old": "a a.",
+"spans": [
+{
+"kind": "added",
+"text": "d  b\nb "
+},
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "c\nb b, c d  b,",
+"old": "c\nb b,  d  b,",
+"spans": [
+{
+"kind": "same",
+"text": "c\nb b,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " c "
+},
+{
+"kind": "same",
+"text": "d  b,"
+}
+]
+},
+{
+"new": " b  d  d a",
+"old": "b,\na.",
+"spans": [
+{
+"kind": "removed",
+"text": "b,\na."
+},
+{
+"kind": "added",
+"text": " b  d  d a"
+}
+]
+},
+{
+"new": "a.  a d\nd  b b",
+"old": "a.  a d\nd  b b b",
+"spans": [
+{
+"kind": "same",
+"text": "a.  a d\nd  b b"
+},
+{
+"kind": "removed",
+"text": " b"
+}
+]
+},
+{
+"new": " a b a b, b a.  b, a",
+"old": " a b a. b, b a.  b, a",
+"spans": [
+{
+"kind": "same",
+"text": " a b "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " b, b a.  b, a"
+}
+]
+},
+{
+"new": "b, d\nb\nb d",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "b, d\nb\nb d"
+}
+]
+},
+{
+"new": "d",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": " b  a b,  c b",
+"old": " b  a b,  c  b",
+"spans": [
+{
+"kind": "same",
+"text": " b  a b,  c"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": " d  b, a.",
+"old": "b d c a",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " d"
+},
+{
+"kind": "removed",
+"text": " c"
+},
+{
+"kind": "added",
+"text": "  b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "a\nb a a",
+"old": "a\nb  a",
+"spans": [
+{
+"kind": "same",
+"text": "a\nb"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "b, b",
+"old": "b",
+"spans": [
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "c d d a a a d\n",
+"old": "c d a a a d\n",
+"spans": [
+{
+"kind": "same",
+"text": "c d "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a a a d\n"
+}
+]
+},
+{
+"new": "b, a",
+"old": "a",
+"spans": [
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": " a  b  a  a  c b,",
+"old": " a  b  a  a  a c b,",
+"spans": [
+{
+"kind": "same",
+"text": " a  b  a  a  "
+},
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "c b,"
+}
+]
+},
+{
+"new": "b, c d a\nb,\n",
+"old": "b, c a\nb,\n",
+"spans": [
+{
+"kind": "same",
+"text": "b, c "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a\nb,\n"
+}
+]
+},
+{
+"new": " c d a.",
+"old": "d  b  b b,",
+"spans": [
+{
+"kind": "added",
+"text": " c "
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": "  b  b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "b a",
+"old": "b  a",
+"spans": [
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "c",
+"old": "c",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "b b b  d\nb, b,\nb, c",
+"old": "b b  d\nb, b,\nb, c",
+"spans": [
+{
+"kind": "same",
+"text": "b b"
+},
+{
+"kind": "added",
+"text": " b"
+},
+{
+"kind": "same",
+"text": "  d\nb, b,\nb, c"
+}
+]
+},
+{
+"new": "d",
+"old": "b b",
+"spans": [
+{
+"kind": "removed",
+"text": "b b"
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": " a. b b,  a a  b  c c a",
+"old": " b b,  a a  b  c c a",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "b b,  a a  b  c c a"
+}
+]
+},
+{
+"new": "b,\nc a c a c a. a d",
+"old": "d\nc",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "c a c a "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "added",
+"text": " a. a d"
+}
+]
+},
+{
+"new": "a a  a. a",
+"old": "a a  a.  a",
+"spans": [
+{
+"kind": "same",
+"text": "a a  a."
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "d d d",
+"old": "d d",
+"spans": [
+{
+"kind": "same",
+"text": "d d"
+},
+{
+"kind": "added",
+"text": " d"
+}
+]
+},
+{
+"new": "b a.",
+"old": "b a",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "d c a  c a.  a",
+"old": "b c",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "c a  "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "added",
+"text": " a.  a"
+}
+]
+},
+{
+"new": "a.",
+"old": "b, a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": " d\nb, b,  c\nb  d d\nd a",
+"old": " a. d a b a\nb,",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": " a"
+},
+{
+"kind": "added",
+"text": "\nb,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b,  c\n"
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "  d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "d a"
+}
+]
+},
+{
+"new": " b  a.  b  d a c c",
+"old": " b  a.  b  d a c  c",
+"spans": [
+{
+"kind": "same",
+"text": " b  a.  b  d a c"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "d a a. b d b a a.",
+"old": "b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "d a a. b d b a a."
+}
+]
+},
+{
+"new": "d c a. b, d",
+"old": "c  b a.  b\nc\na. c a b",
+"spans": [
+{
+"kind": "removed",
+"text": "c  b"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a.  b\n"
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": "\na."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": "c c",
+"old": "c",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "added",
+"text": " c"
+}
+]
+},
+{
+"new": "b c b, b\nb, c\nc b,\nb,",
+"old": "b c d b\nb, c\nc b,\nb,",
+"spans": [
+{
+"kind": "same",
+"text": "b c "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " b\nb, c\nc b,\nb,"
+}
+]
+},
+{
+"new": " d\nc b  a",
+"old": " d\nc b  b\nb, a",
+"spans": [
+{
+"kind": "same",
+"text": " d\nc b  "
+},
+{
+"kind": "removed",
+"text": "b\nb, "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "a",
+"old": "a. a. b a.  b a",
+"spans": [
+{
+"kind": "removed",
+"text": "a. a. b a.  b "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "d b,\nc",
+"old": "d a b,\nc",
+"spans": [
+{
+"kind": "same",
+"text": "d "
+},
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b,\nc"
+}
+]
+},
+{
+"new": "\n",
+"old": "a a",
+"spans": [
+{
+"kind": "removed",
+"text": "a a"
+},
+{
+"kind": "added",
+"text": "\n"
+}
+]
+},
+{
+"new": "d  a. b  b\na.\nb,  a. a. a b,",
+"old": " a. b  b\na.\nb,  a. a. a b,",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "d  "
+},
+{
+"kind": "same",
+"text": "a. b  b\na.\nb,  a. a. a b,"
+}
+]
+},
+{
+"new": " a  b a b a b, c b,",
+"old": " a  b a b a b, b,",
+"spans": [
+{
+"kind": "same",
+"text": " a  b a b a b, "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": "b, b",
+"old": "a\na c",
+"spans": [
+{
+"kind": "removed",
+"text": "a\na"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "d\nd  b a.",
+"old": "d\nd  a.",
+"spans": [
+{
+"kind": "same",
+"text": "d\nd  "
+},
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": " \n",
+"old": "a.\na\nb a a a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\na\nb a a a."
+},
+{
+"kind": "added",
+"text": " \n"
+}
+]
+},
+{
+"new": " c a. b,  a b a a b, d\n",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": " c a. b,  a b a a b, d\n"
+}
+]
+},
+{
+"new": " c\na.  c\nb, d",
+"old": " c c  c",
+"spans": [
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "removed",
+"text": " c"
+},
+{
+"kind": "added",
+"text": "\na."
+},
+{
+"kind": "same",
+"text": "  c"
+},
+{
+"kind": "added",
+"text": "\nb, d"
+}
+]
+},
+{
+"new": "c",
+"old": "c\n",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": "\n"
+}
+]
+},
+{
+"new": "d",
+"old": "d a.",
+"spans": [
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": " a."
+}
+]
+},
+{
+"new": "c d\nc\nc\nb b d",
+"old": "b, d\nc\nc\nb b d",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " d\nc\nc\nb b d"
+}
+]
+},
+{
+"new": "a  d d c",
+"old": "a  d d c c",
+"spans": [
+{
+"kind": "same",
+"text": "a  d d c"
+},
+{
+"kind": "removed",
+"text": " c"
+}
+]
+},
+{
+"new": "b\na.\nb, c\nc\nb b b,",
+"old": "b\na.\nb, c\nc\nb  b,",
+"spans": [
+{
+"kind": "same",
+"text": "b\na.\nb, c\nc\nb"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " b "
+},
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": "b,\nb b a.",
+"old": "c  b,",
+"spans": [
+{
+"kind": "removed",
+"text": "c  "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "\nb b a."
+}
+]
+},
+{
+"new": "b b b  b",
+"old": "b b, b b  b",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "b b  b"
+}
+]
+},
+{
+"new": "d a. d b a.  a",
+"old": "c",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "d a. d b a.  a"
+}
+]
+},
+{
+"new": "b,\na.  b\nb b, d",
+"old": "b,\na.  b\nb b, d",
+"spans": [
+{
+"kind": "same",
+"text": "b,\na.  b\nb b, d"
+}
+]
+},
+{
+"new": "d c  d",
+"old": "d c  d",
+"spans": [
+{
+"kind": "same",
+"text": "d c  d"
+}
+]
+},
+{
+"new": "a. c",
+"old": "a. a\nd",
+"spans": [
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "removed",
+"text": "a\nd"
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "d a. a c  a. d",
+"old": "b,  b d\na\nc c",
+"spans": [
+{
+"kind": "removed",
+"text": "b,  b "
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": " a. "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "\nc"
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "added",
+"text": "  a. d"
+}
+]
+},
+{
+"new": "b,",
+"old": "b,",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": "c b  d",
+"old": "c  d",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "added",
+"text": " b"
+},
+{
+"kind": "same",
+"text": "  d"
+}
+]
+},
+{
+"new": "b, c  d",
+"old": " b,  b, d d",
+"spans": [
+{
+"kind": "removed",
+"text": " b,  "
+},
+{
+"kind": "same",
+"text": "b, "
+},
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "added",
+"text": "c  "
+},
+{
+"kind": "same",
+"text": "d"
+}
+]
+},
+{
+"new": "\n",
+"old": "b d a\nc a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b d a"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "c a."
+}
+]
+},
+{
+"new": "a. a.\na\nb, b  b,\n",
+"old": "c\na\nb b",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a. a."
+},
+{
+"kind": "same",
+"text": "\na\n"
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "added",
+"text": "  b,\n"
+}
+]
+},
+{
+"new": "b, a. c  b d  a. b,",
+"old": "b, a. c  b d  a. d\n",
+"spans": [
+{
+"kind": "same",
+"text": "b, a. c  b d  a. "
+},
+{
+"kind": "removed",
+"text": "d\n"
+},
+{
+"kind": "added",
+"text": "b,"
+}
+]
+},
+{
+"new": "c ",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "c "
+}
+]
+},
+{
+"new": "d b b, b a",
+"old": "d b b, a\na a",
+"spans": [
+{
+"kind": "same",
+"text": "d b b, "
+},
+{
+"kind": "removed",
+"text": "a\na"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " a"
+}
+]
+},
+{
+"new": "c d  c\nc",
+"old": "a c  a.\nb d",
+"spans": [
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": "  a.\nb"
+},
+{
+"kind": "same",
+"text": " d"
+},
+{
+"kind": "added",
+"text": "  c\nc"
+}
+]
+},
+{
+"new": "b, b,  a b",
+"old": "b,  a b",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": "  a b"
+}
+]
+},
+{
+"new": "d\na. d a a d\nb, a.",
+"old": "d\na. d a a d\nb, a.",
+"spans": [
+{
+"kind": "same",
+"text": "d\na. d a a d\nb, a."
+}
+]
+},
+{
+"new": "b",
+"old": " b",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "a.  a c c\nb, c d\n",
+"old": " a c c\nb, c d\n",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a.  "
+},
+{
+"kind": "same",
+"text": "a c c\nb, c d\n"
+}
+]
+},
+{
+"new": " b b, d a a a d",
+"old": "a d\nb,  d a  a.\nb, d",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d\n"
+},
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "d a"
+},
+{
+"kind": "removed",
+"text": "  a.\nb,"
+},
+{
+"kind": "added",
+"text": " a a"
+},
+{
+"kind": "same",
+"text": " d"
+}
+]
+},
+{
+"new": "d a b,",
+"old": "d a b,",
+"spans": [
+{
+"kind": "same",
+"text": "d a b,"
+}
+]
+},
+{
+"new": "d a a. a a\na  c b,",
+"old": "d a a a\na  c b,",
+"spans": [
+{
+"kind": "same",
+"text": "d a "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "a a\na  c b,"
+}
+]
+},
+{
+"new": "d b c b,  b,  d a.",
+"old": "d b c b,  d  d a.",
+"spans": [
+{
+"kind": "same",
+"text": "d b c b,  "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": "  d a."
+}
+]
+},
+{
+"new": "d ",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "d "
+}
+]
+},
+{
+"new": "a. d b, c c ",
+"old": "a. d b, c c  b",
+"spans": [
+{
+"kind": "same",
+"text": "a. d b, c c"
+},
+{
+"kind": "removed",
+"text": "  b"
+},
+{
+"kind": "added",
+"text": " "
+}
+]
+},
+{
+"new": "a. d  a. a.",
+"old": "b a.  c\na\na.  d b, c\na",
+"spans": [
+{
+"kind": "removed",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "c\na\n"
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": "  d b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c\na"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "b b c",
+"old": "d\na. a.",
+"spans": [
+{
+"kind": "removed",
+"text": "d\na."
+},
+{
+"kind": "added",
+"text": "b b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "d\na. c d d\na. c c b\n",
+"old": "b a  c c  a c\na c\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d\na."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a  "
+},
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "removed",
+"text": "c  a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a. c"
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "added",
+"text": " b"
+},
+{
+"kind": "same",
+"text": "\n"
+}
+]
+},
+{
+"new": "b",
+"old": "a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "b",
+"old": "b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "",
+"old": " a c",
+"spans": [
+{
+"kind": "removed",
+"text": " a c"
+}
+]
+},
+{
+"new": "d d b d a b a.",
+"old": "a b a b, a.\nd d",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d d"
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": " a "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " a."
+},
+{
+"kind": "removed",
+"text": "\nd d"
+}
+]
+},
+{
+"new": "a d d",
+"old": "d d",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "d d"
+}
+]
+},
+{
+"new": "b b c  a. d",
+"old": "b b b  a. d",
+"spans": [
+{
+"kind": "same",
+"text": "b b "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": "  a. d"
+}
+]
+},
+{
+"new": "b d c  d b\n",
+"old": "b d c  d b\n",
+"spans": [
+{
+"kind": "same",
+"text": "b d c  d b\n"
+}
+]
+},
+{
+"new": "a b\n",
+"old": "a b d b\n",
+"spans": [
+{
+"kind": "same",
+"text": "a b"
+},
+{
+"kind": "removed",
+"text": " d b"
+},
+{
+"kind": "same",
+"text": "\n"
+}
+]
+},
+{
+"new": "c\nb  c  a  b a.",
+"old": "c\nb  a\nc c  a  b a.",
+"spans": [
+{
+"kind": "same",
+"text": "c\nb  "
+},
+{
+"kind": "removed",
+"text": "a\nc "
+},
+{
+"kind": "same",
+"text": "c  a  b a."
+}
+]
+},
+{
+"new": "a a.  c d a. a. b a\nd",
+"old": "a a.  c b a. a. b a\nd",
+"spans": [
+{
+"kind": "same",
+"text": "a a.  c "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " a. a. b a\nd"
+}
+]
+},
+{
+"new": "b a. a b,",
+"old": "a",
+"spans": [
+{
+"kind": "added",
+"text": "b a. "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "added",
+"text": " b,"
+}
+]
+},
+{
+"new": "b",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": " a. c b,  d",
+"old": "b,  a. c b,  d",
+"spans": [
+{
+"kind": "removed",
+"text": "b,  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a. c b,  d"
+}
+]
+},
+{
+"new": "a b a c\na a c a.\nd\nb\n",
+"old": "b a c\na a c a.\nd\nb\n",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b a c\na a c a.\nd\nb\n"
+}
+]
+},
+{
+"new": " d\na. a a  b\na.",
+"old": " d\na. a a  b\na. b",
+"spans": [
+{
+"kind": "same",
+"text": " d\na. a a  b\na."
+},
+{
+"kind": "removed",
+"text": " b"
+}
+]
+},
+{
+"new": "b,  a.\na. d c d",
+"old": "b,  a.\na. d c d",
+"spans": [
+{
+"kind": "same",
+"text": "b,  a.\na. d c d"
+}
+]
+},
+{
+"new": "a.",
+"old": "d\na a. b, b",
+"spans": [
+{
+"kind": "removed",
+"text": "d\na "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": " b, b"
+}
+]
+},
+{
+"new": "b d",
+"old": "a. b d",
+"spans": [
+{
+"kind": "removed",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "b d"
+}
+]
+},
+{
+"new": "c d\na. d a. c  a. c\n",
+"old": "c\nc\na\na a\na  b c c",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": "\nc\na\na"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "a  b"
+},
+{
+"kind": "added",
+"text": "a. d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "  a."
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "added",
+"text": "\n"
+}
+]
+},
+{
+"new": "b\na.  a.",
+"old": "c  a.\nb  b\nb, d\nc\nd",
+"spans": [
+{
+"kind": "removed",
+"text": "c  a.\nb  "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "\nb, d\nc"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a.  a."
+}
+]
+},
+{
+"new": "a.",
+"old": "b a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": "d b, a. b, d b,",
+"old": "a. a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " b, d b,"
+}
+]
+},
+{
+"new": "a. a. b,  c d a  a.\na a d",
+"old": "a. a. b,  c d a  a.\na  d",
+"spans": [
+{
+"kind": "same",
+"text": "a. a. b,  c d a  a.\na"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a "
+},
+{
+"kind": "same",
+"text": "d"
+}
+]
+},
+{
+"new": "d  c c d\na.\nd\n",
+"old": "d  c c d\na.\nd\n",
+"spans": [
+{
+"kind": "same",
+"text": "d  c c d\na.\nd\n"
+}
+]
+},
+{
+"new": " d b\nc d\nd\nb",
+"old": " d b\nc d\nd\nb",
+"spans": [
+{
+"kind": "same",
+"text": " d b\nc d\nd\nb"
+}
+]
+},
+{
+"new": " c d a",
+"old": " c d a",
+"spans": [
+{
+"kind": "same",
+"text": " c d a"
+}
+]
+},
+{
+"new": "a  d\n",
+"old": "a.\nd\na.  d\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\nd\na."
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "  d\n"
+}
+]
+},
+{
+"new": "b a.  b,\na. b  d  d",
+"old": "b d a.  b,\na. b  d  d",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a.  b,\na. b  d  d"
+}
+]
+},
+{
+"new": "c a a. a b,",
+"old": "c a a. a b,",
+"spans": [
+{
+"kind": "same",
+"text": "c a a. a b,"
+}
+]
+},
+{
+"new": "a. a. a.",
+"old": "a. a.",
+"spans": [
+{
+"kind": "same",
+"text": "a. a."
+},
+{
+"kind": "added",
+"text": " a."
+}
+]
+},
+{
+"new": "a d a. b, b d\na. b,",
+"old": "\n",
+"spans": [
+{
+"kind": "added",
+"text": "a d a. b, b d"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "a. b,"
+}
+]
+},
+{
+"new": "d\n",
+"old": "a. d\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "d\n"
+}
+]
+},
+{
+"new": "a",
+"old": "b",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": "a  c b, c b c a. c d\nd",
+"old": " c b, c b c a. c d\nd",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a  "
+},
+{
+"kind": "same",
+"text": "c b, c b c a. c d\nd"
+}
+]
+},
+{
+"new": "b b b\nb a  c d a. d b",
+"old": "b b b\nb a  c  a. d b",
+"spans": [
+{
+"kind": "same",
+"text": "b b b\nb a  c"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " d "
+},
+{
+"kind": "same",
+"text": "a. d b"
+}
+]
+},
+{
+"new": "d a d\nc c",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "d a d\nc c"
+}
+]
+},
+{
+"new": "",
+"old": "b, a  c\nb  b  c",
+"spans": [
+{
+"kind": "removed",
+"text": "b, a  c\nb  b  c"
+}
+]
+},
+{
+"new": "c",
+"old": "a c",
+"spans": [
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "c b, d d\nb d",
+"old": "c b,  d\nb d",
+"spans": [
+{
+"kind": "same",
+"text": "c b,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " d "
+},
+{
+"kind": "same",
+"text": "d\nb d"
+}
+]
+},
+{
+"new": "b b\n",
+"old": "c\nb  a.\nb a\na\nc  a\nb",
+"spans": [
+{
+"kind": "removed",
+"text": "c\n"
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "  a.\nb"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a\na\nc  a\n"
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "\n"
+}
+]
+},
+{
+"new": "c\nc a b a c b,  c d",
+"old": "c\nc a a c b,  c d",
+"spans": [
+{
+"kind": "same",
+"text": "c\nc a "
+},
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a c b,  c d"
+}
+]
+},
+{
+"new": " c b a a. b, d",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": " c b a a. b, d"
+}
+]
+},
+{
+"new": "a.  b,\nc",
+"old": "c d a.",
+"spans": [
+{
+"kind": "removed",
+"text": "c d "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "  b,\nc"
+}
+]
+},
+{
+"new": "c a a\na. b a b b, d",
+"old": "c a a\na. b a b b, d",
+"spans": [
+{
+"kind": "same",
+"text": "c a a\na. b a b b, d"
+}
+]
+},
+{
+"new": "a. c  d",
+"old": "a. c  d b,",
+"spans": [
+{
+"kind": "same",
+"text": "a. c  d"
+},
+{
+"kind": "removed",
+"text": " b,"
+}
+]
+},
+{
+"new": " b  b",
+"old": " d\nb  b",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "b  b"
+}
+]
+},
+{
+"new": "b b, b a.\nb b, a.",
+"old": "c a c d b b b,  b,",
+"spans": [
+{
+"kind": "removed",
+"text": "c a c"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " b "
+},
+{
+"kind": "added",
+"text": "a.\n"
+},
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "b,  "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": " a."
+}
+]
+},
+{
+"new": "d a c b b,",
+"old": "a.  d\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a.  "
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": " a c b b,"
+}
+]
+},
+{
+"new": "c a  d",
+"old": "c  d",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "added",
+"text": " a"
+},
+{
+"kind": "same",
+"text": "  d"
+}
+]
+},
+{
+"new": "b,\nc b, a. d  b",
+"old": "b,\nc b,  d  b",
+"spans": [
+{
+"kind": "same",
+"text": "b,\nc b,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a. "
+},
+{
+"kind": "same",
+"text": "d  b"
+}
+]
+},
+{
+"new": "b,\nb,",
+"old": "b, a b, a",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": " a "
+},
+{
+"kind": "added",
+"text": "\n"
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": " a"
+}
+]
+},
+{
+"new": "b,\nc  b c\n",
+"old": "b,\nc  b c\n",
+"spans": [
+{
+"kind": "same",
+"text": "b,\nc  b c\n"
+}
+]
+},
+{
+"new": "b a a.  a",
+"old": "b a a.  a",
+"spans": [
+{
+"kind": "same",
+"text": "b a a.  a"
+}
+]
+},
+{
+"new": "b",
+"old": "b",
+"spans": [
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": " a a.\nd c b,",
+"old": "a",
+"spans": [
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "added",
+"text": " a.\nd c b,"
+}
+]
+},
+{
+"new": "c  a b, d a",
+"old": "a  a b, d a",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": "  a b, d a"
+}
+]
+},
+{
+"new": "d  b, d\na. a a. a.\nd",
+"old": "d  a. d\na. a a. a.\nd",
+"spans": [
+{
+"kind": "same",
+"text": "d  "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " d\na. a a. a.\nd"
+}
+]
+},
+{
+"new": "a. a.  d",
+"old": "a.\nd a. a.  d",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": "\nd a."
+},
+{
+"kind": "same",
+"text": " a.  d"
+}
+]
+},
+{
+"new": "b, b,\na.\na  b, d a.\na. b,",
+"old": "b, b\nb, b,",
+"spans": [
+{
+"kind": "same",
+"text": "b, "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "b,\na."
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "a  "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": " d a.\na."
+},
+{
+"kind": "same",
+"text": " b,"
+}
+]
+},
+{
+"new": "a.  a c\n",
+"old": "d",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a.  a c\n"
+}
+]
+},
+{
+"new": "d a.",
+"old": "a a b,",
+"spans": [
+{
+"kind": "removed",
+"text": "a a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "a b,",
+"old": "b,",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": "a",
+"old": "c\nb,\nc\n",
+"spans": [
+{
+"kind": "removed",
+"text": "c\nb,\nc\n"
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": " b,  a\nd\n",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": " b,  a\nd\n"
+}
+]
+},
+{
+"new": "",
+"old": "a",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+}
+]
+},
+{
+"new": "c\nb, d d b  a.  a a a.",
+"old": "c\nb, d a b  a.  a a a.",
+"spans": [
+{
+"kind": "same",
+"text": "c\nb, d "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b  a.  a a a."
+}
+]
+},
+{
+"new": "b\na. c d c a.",
+"old": "b\na. c a. c a.",
+"spans": [
+{
+"kind": "same",
+"text": "b\na. c "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " c a."
+}
+]
+},
+{
+"new": "c d a a.  c a d",
+"old": "c a a.  c a d",
+"spans": [
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a a.  c a d"
+}
+]
+},
+{
+"new": "a\nc a.\na.\n",
+"old": "a\nc a.\na.\n",
+"spans": [
+{
+"kind": "same",
+"text": "a\nc a.\na.\n"
+}
+]
+},
+{
+"new": "",
+"old": "b",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+}
+]
+},
+{
+"new": "b, c",
+"old": "b, c",
+"spans": [
+{
+"kind": "same",
+"text": "b, c"
+}
+]
+},
+{
+"new": " c\nb,  c",
+"old": " c\nb,  c",
+"spans": [
+{
+"kind": "same",
+"text": " c\nb,  c"
+}
+]
+},
+{
+"new": "b",
+"old": "a. b c b a  d  d",
+"spans": [
+{
+"kind": "removed",
+"text": "a. b c "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": " a  d  d"
+}
+]
+},
+{
+"new": "a. a c a. c\nc  c  b, d",
+"old": "a. a a. a. c\nc  c  b, d",
+"spans": [
+{
+"kind": "same",
+"text": "a. a "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " a. c\nc  c  b, d"
+}
+]
+},
+{
+"new": "b, b b, b\na a\nc a",
+"old": "b, b d",
+"spans": [
+{
+"kind": "same",
+"text": "b, b "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b, b\na a\nc a"
+}
+]
+},
+{
+"new": " b, b,  d\nb, b",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": " b, b,  d\nb, b"
+}
+]
+},
+{
+"new": " ",
+"old": " ",
+"spans": [
+{
+"kind": "same",
+"text": " "
+}
+]
+},
+{
+"new": "\n",
+"old": "c  a c\nb, a  a.",
+"spans": [
+{
+"kind": "removed",
+"text": "c  a c"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "b, a  a."
+}
+]
+},
+{
+"new": "a.",
+"old": "c",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "a b d a\nb a\na.",
+"old": "c b,\nc  a b,\nb,  a. c\na.\n",
+"spans": [
+{
+"kind": "removed",
+"text": "c b,\nc  "
+},
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "b d a"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "b,  a."
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "\na."
+},
+{
+"kind": "removed",
+"text": "\n"
+}
+]
+},
+{
+"new": "b d  b a b, a  b,\n",
+"old": " a. b, b a.",
+"spans": [
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d  b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a  b,\n"
+}
+]
+},
+{
+"new": "d  d a a b,  b c c  b,",
+"old": "d  d a a b,  b c c  b,",
+"spans": [
+{
+"kind": "same",
+"text": "d  d a a b,  b c c  b,"
+}
+]
+},
+{
+"new": "b",
+"old": "d b",
+"spans": [
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "b,\na. b,  b\na b,",
+"old": "b,\na.  b\na b,",
+"spans": [
+{
+"kind": "same",
+"text": "b,\na."
+},
+{
+"kind": "added",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": "  b\na b,"
+}
+]
+},
+{
+"new": "a. a.  b, b, a a a  b\n",
+"old": "b, a d  a  c  c a. b",
+"spans": [
+{
+"kind": "added",
+"text": "a. a.  "
+},
+{
+"kind": "same",
+"text": "b, "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d  "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "  c  c"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a  "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "\n"
+}
+]
+},
+{
+"new": "b,\nb\na.",
+"old": "b,\nb\na.",
+"spans": [
+{
+"kind": "same",
+"text": "b,\nb\na."
+}
+]
+},
+{
+"new": "b, c",
+"old": "c",
+"spans": [
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": " a c c\n",
+"old": " a c\n",
+"spans": [
+{
+"kind": "same",
+"text": " a c"
+},
+{
+"kind": "added",
+"text": " c"
+},
+{
+"kind": "same",
+"text": "\n"
+}
+]
+},
+{
+"new": "d",
+"old": "\n",
+"spans": [
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": " c\nd  b",
+"old": "d  c\nd  b",
+"spans": [
+{
+"kind": "removed",
+"text": "d  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "c\nd  b"
+}
+]
+},
+{
+"new": "a. b,\nb,  b a\na d\nc",
+"old": "a. b,\nb,  b b, a\na d\nc",
+"spans": [
+{
+"kind": "same",
+"text": "a. b,\nb,  b "
+},
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a\na d\nc"
+}
+]
+},
+{
+"new": "b,  a. a.\nd b,  c d",
+"old": "b,  a. a.\nd b,  c d",
+"spans": [
+{
+"kind": "same",
+"text": "b,  a. a.\nd b,  c d"
+}
+]
+},
+{
+"new": "b, b,",
+"old": "b,",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": " b,"
+}
+]
+},
+{
+"new": "a\nc",
+"old": "a.\nd\nb a\nc",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\nd\nb "
+},
+{
+"kind": "same",
+"text": "a\nc"
+}
+]
+},
+{
+"new": "b d c  c  a  b d c",
+"old": "b c  c  a  b d c",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "c  c  a  b d c"
+}
+]
+},
+{
+"new": " c d  b, a.",
+"old": " d d  b, a.",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " d  b, a."
+}
+]
+},
+{
+"new": "a\nb,  a b  c\nc b,",
+"old": "c  c a. a\nc a. c\nc",
+"spans": [
+{
+"kind": "removed",
+"text": "c  c a. "
+},
+{
+"kind": "same",
+"text": "a\n"
+},
+{
+"kind": "removed",
+"text": "c a."
+},
+{
+"kind": "added",
+"text": "b,  a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b  "
+},
+{
+"kind": "same",
+"text": "c\nc"
+},
+{
+"kind": "added",
+"text": " b,"
+}
+]
+},
+{
+"new": "d  b",
+"old": "d  b,\nc b",
+"spans": [
+{
+"kind": "same",
+"text": "d  "
+},
+{
+"kind": "removed",
+"text": "b,\nc "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "a  d",
+"old": "c a  d",
+"spans": [
+{
+"kind": "removed",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a  d"
+}
+]
+},
+{
+"new": "a.  d  d d  b d  d a. b, b,",
+"old": "a.  d  d  b d  d a. b, b,",
+"spans": [
+{
+"kind": "same",
+"text": "a.  d  d"
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "  b d  d a. b, b,"
+}
+]
+},
+{
+"new": "",
+"old": "a\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a\n"
+}
+]
+},
+{
+"new": "c\nc c  c a.  a.  b, c",
+"old": "d b, b, d a.  a. d b, c",
+"spans": [
+{
+"kind": "removed",
+"text": "d b, b,"
+},
+{
+"kind": "added",
+"text": "c\nc"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "c  c"
+},
+{
+"kind": "same",
+"text": " a.  a."
+},
+{
+"kind": "removed",
+"text": " d "
+},
+{
+"kind": "added",
+"text": "  "
+},
+{
+"kind": "same",
+"text": "b, c"
+}
+]
+},
+{
+"new": "b  b,\nb, b, a",
+"old": "a. c b b\nb, d",
+"spans": [
+{
+"kind": "removed",
+"text": "a. c b "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "  b,"
+},
+{
+"kind": "same",
+"text": "\nb, "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b, a"
+}
+]
+},
+{
+"new": "a\nd",
+"old": "c c d b a.\nd  b,  b a",
+"spans": [
+{
+"kind": "removed",
+"text": "c c d b a."
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "\nd"
+},
+{
+"kind": "removed",
+"text": "  b,  b a"
+}
+]
+},
+{
+"new": " b, d b, d b, a. d",
+"old": " b, d b, b\nb b, a. d",
+"spans": [
+{
+"kind": "same",
+"text": " b, d b, "
+},
+{
+"kind": "removed",
+"text": "b\nb"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b, a. d"
+}
+]
+},
+{
+"new": "b b, a d",
+"old": "b b, a d b\nc",
+"spans": [
+{
+"kind": "same",
+"text": "b b, a d"
+},
+{
+"kind": "removed",
+"text": " b\nc"
+}
+]
+},
+{
+"new": "b\nb, b  b",
+"old": "b, d",
+"spans": [
+{
+"kind": "added",
+"text": "b\n"
+},
+{
+"kind": "same",
+"text": "b, "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b  b"
+}
+]
+},
+{
+"new": "a c b, b,\na. c\n",
+"old": "a c b, b,\na. c\n",
+"spans": [
+{
+"kind": "same",
+"text": "a c b, b,\na. c\n"
+}
+]
+},
+{
+"new": "b d b",
+"old": "d b",
+"spans": [
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "d b"
+}
+]
+},
+{
+"new": "b,",
+"old": "b, a",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": " a"
+}
+]
+},
+{
+"new": "",
+"old": "c",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+}
+]
+},
+{
+"new": "d  a a\na. d d\nc c c",
+"old": "d  a a\na. d d\nc c c",
+"spans": [
+{
+"kind": "same",
+"text": "d  a a\na. d d\nc c c"
+}
+]
+},
+{
+"new": "c c b a a d a.\na",
+"old": "c c a a d a.\na",
+"spans": [
+{
+"kind": "same",
+"text": "c c "
+},
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a a d a.\na"
+}
+]
+},
+{
+"new": "",
+"old": "d\nb b\na.\n",
+"spans": [
+{
+"kind": "removed",
+"text": "d\nb b\na.\n"
+}
+]
+},
+{
+"new": "a b a  d\na. c\na b,",
+"old": "b a b a  d\na. c\na b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a b a  d\na. c\na b,"
+}
+]
+},
+{
+"new": "c a",
+"old": "a.\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\n"
+},
+{
+"kind": "added",
+"text": "c a"
+}
+]
+},
+{
+"new": "d\n",
+"old": "a d\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "d\n"
+}
+]
+},
+{
+"new": "b, b b, b, a",
+"old": "b b b, b, a",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " b b, b, a"
+}
+]
+},
+{
+"new": "b",
+"old": "b\n",
+"spans": [
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "\n"
+}
+]
+},
+{
+"new": "b,  b b, a  b,\nb  b,",
+"old": "b,  b b, a  b,\nb  d",
+"spans": [
+{
+"kind": "same",
+"text": "b,  b b, a  b,\nb  "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+}
+]
+},
+{
+"new": "b a.  a.",
+"old": "a",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b a.  a."
+}
+]
+},
+{
+"new": "a b",
+"old": "b",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "d\na d d  d",
+"old": "d\na d  d",
+"spans": [
+{
+"kind": "same",
+"text": "d\na d"
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "  d"
+}
+]
+},
+{
+"new": "a c c b,  d\nb d b d d",
+"old": "a c c b,  d\nb b d d",
+"spans": [
+{
+"kind": "same",
+"text": "a c c b,  d\nb "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "b d d"
+}
+]
+},
+{
+"new": " a.\nb a b",
+"old": " a.\nb d\na b",
+"spans": [
+{
+"kind": "same",
+"text": " a.\nb "
+},
+{
+"kind": "removed",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "a b"
+}
+]
+},
+{
+"new": "d  b b,  a\na. d c",
+"old": "b,\nb,  b b,  a\na. d c",
+"spans": [
+{
+"kind": "removed",
+"text": "b,\nb,"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": "  b b,  a\na. d c"
+}
+]
+},
+{
+"new": "c a  d a. b,\nb,",
+"old": "c a a.  d a. b,\nb,",
+"spans": [
+{
+"kind": "same",
+"text": "c a"
+},
+{
+"kind": "removed",
+"text": " a."
+},
+{
+"kind": "same",
+"text": "  d a. b,\nb,"
+}
+]
+},
+{
+"new": "a. a.\na. d",
+"old": "a.\na. d",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " a."
+},
+{
+"kind": "same",
+"text": "\na. d"
+}
+]
+},
+{
+"new": "d b, a. a.  a\nc",
+"old": "d b, c a.  a\nc",
+"spans": [
+{
+"kind": "same",
+"text": "d b, "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " a.  a\nc"
+}
+]
+},
+{
+"new": "c b, a",
+"old": "b, a",
+"spans": [
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b, a"
+}
+]
+},
+{
+"new": "b\nc  d b, c  b  d",
+"old": "b\nc  d b, c  c  d",
+"spans": [
+{
+"kind": "same",
+"text": "b\nc  d b, c  "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": "  d"
+}
+]
+},
+{
+"new": "a c\nd\nb, a a",
+"old": "a c\nd\nb,  a",
+"spans": [
+{
+"kind": "same",
+"text": "a c\nd\nb,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "a\na\nb,",
+"old": "d a\nb,\nc",
+"spans": [
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a\n"
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b,"
+}
+]
+},
+{
+"new": "d c",
+"old": "c",
+"spans": [
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "d b,  d c b, a.",
+"old": "d  d c b, a.",
+"spans": [
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "added",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": "  d c b, a."
+}
+]
+},
+{
+"new": " b d\n",
+"old": " d\n",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "d\n"
+}
+]
+},
+{
+"new": "b, a. b b, a. c b,  c b,",
+"old": "b, b, b b, a. c b,  c b,",
+"spans": [
+{
+"kind": "same",
+"text": "b, "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " b b, a. c b,  c b,"
+}
+]
+},
+{
+"new": "c\nb c c\na a\na",
+"old": "c\nb c c\na a\na c",
+"spans": [
+{
+"kind": "same",
+"text": "c\nb c c\na a\na"
+},
+{
+"kind": "removed",
+"text": " c"
+}
+]
+},
+{
+"new": "a.\na. a\nd d c c",
+"old": "a.\na. a\nd d c c",
+"spans": [
+{
+"kind": "same",
+"text": "a.\na. a\nd d c c"
+}
+]
+},
+{
+"new": "a.\nb, b a",
+"old": "a.\nb, b a",
+"spans": [
+{
+"kind": "same",
+"text": "a.\nb, b a"
+}
+]
+},
+{
+"new": "b, a. d  a.",
+"old": "b, a. d  a.",
+"spans": [
+{
+"kind": "same",
+"text": "b, a. d  a."
+}
+]
+},
+{
+"new": "",
+"old": "b,\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b,\n"
+}
+]
+},
+{
+"new": "a. a  b b",
+"old": "a. a  b b b,\n",
+"spans": [
+{
+"kind": "same",
+"text": "a. a  b b"
+},
+{
+"kind": "removed",
+"text": " b,\n"
+}
+]
+},
+{
+"new": "d b,\nc",
+"old": "b\nb, b, b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b\nb, b,"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b,"
+},
+{
+"kind": "added",
+"text": "\nc"
+}
+]
+},
+{
+"new": "b, c c a b, b, d b,  a a",
+"old": "b, c a b, b, d b,  a a",
+"spans": [
+{
+"kind": "same",
+"text": "b, c "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a b, b, d b,  a a"
+}
+]
+},
+{
+"new": "b a.\nc\nd c b",
+"old": "b a.\nc\nd c b, b",
+"spans": [
+{
+"kind": "same",
+"text": "b a.\nc\nd c "
+},
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "c b a b\na.  a a\n",
+"old": "b a b\na.  a a\n",
+"spans": [
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b a b\na.  a a\n"
+}
+]
+},
+{
+"new": "a. b, d a b d a\nb d  a.",
+"old": "a.  d a b d a\nb d  a.",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " b, "
+},
+{
+"kind": "same",
+"text": "d a b d a\nb d  a."
+}
+]
+},
+{
+"new": "  b,  a.",
+"old": " b,  b,  a.",
+"spans": [
+{
+"kind": "removed",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": "  b,  a."
+}
+]
+},
+{
+"new": "b a.\nd",
+"old": "b\n",
+"spans": [
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": " a."
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": "",
+"old": " b",
+"spans": [
+{
+"kind": "removed",
+"text": " b"
+}
+]
+},
+{
+"new": "a",
+"old": "a",
+"spans": [
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "a. a.  b, a. a a.  b b,",
+"old": "a. d  b, a. a a.  b b,",
+"spans": [
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": "  b, a. a a.  b b,"
+}
+]
+},
+{
+"new": "b, a c c",
+"old": "b, a a c c",
+"spans": [
+{
+"kind": "same",
+"text": "b, a "
+},
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "c c"
+}
+]
+},
+{
+"new": "d \n",
+"old": " \n",
+"spans": [
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " \n"
+}
+]
+},
+{
+"new": "d\na. b, b b, b, d\n",
+"old": "d\na. b, a b, b, d\n",
+"spans": [
+{
+"kind": "same",
+"text": "d\na. b, "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " b, b, d\n"
+}
+]
+},
+{
+"new": "c a d b",
+"old": "c a d b",
+"spans": [
+{
+"kind": "same",
+"text": "c a d b"
+}
+]
+},
+{
+"new": "c b a d\na b\nc a c a.\n",
+"old": "c b d\na b\nc a c a.\n",
+"spans": [
+{
+"kind": "same",
+"text": "c b "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "d\na b\nc a c a.\n"
+}
+]
+},
+{
+"new": "d b\nd\nb,",
+"old": "a  b a. b,\nb  a. b, b",
+"spans": [
+{
+"kind": "removed",
+"text": "a  b a."
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,\n"
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "  a. "
+},
+{
+"kind": "added",
+"text": "\nd\n"
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": " b"
+}
+]
+},
+{
+"new": "d a a b,",
+"old": "d c a b,",
+"spans": [
+{
+"kind": "same",
+"text": "d "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " a b,"
+}
+]
+},
+{
+"new": "b c d  b, d d c\n",
+"old": "a  c a a. a a a. b,  b,",
+"spans": [
+{
+"kind": "removed",
+"text": "a  c a"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d  b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,  b,"
+},
+{
+"kind": "added",
+"text": "c\n"
+}
+]
+},
+{
+"new": "b",
+"old": "a c c",
+"spans": [
+{
+"kind": "removed",
+"text": "a c c"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "a.\n",
+"old": "b, b b  a\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b, b b  a"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": "\n"
+}
+]
+},
+{
+"new": "b, b c\nb,",
+"old": "a b c\nb,",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " b c\nb,"
+}
+]
+},
+{
+"new": "c b,  c a b,  c\n",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "c b,  c a b,  c\n"
+}
+]
+},
+{
+"new": " c  d c\na",
+"old": "d a  a.  a  a  d b\n",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a  a.  a  a"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": "  d "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": " a. b",
+"old": "a.\nd a",
+"spans": [
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": "\nd"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "",
+"old": "d a  b, a c a b,",
+"spans": [
+{
+"kind": "removed",
+"text": "d a  b, a c a b,"
+}
+]
+},
+{
+"new": "d\nb b",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "d\nb b"
+}
+]
+},
+{
+"new": "",
+"old": "b, c b, a\nd\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b, c b, a\nd\n"
+}
+]
+},
+{
+"new": "b d a.  b, a. b  b",
+"old": "c a. a",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b d a.  b,"
+},
+{
+"kind": "same",
+"text": " a. "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b  b"
+}
+]
+},
+{
+"new": "a  b d\n",
+"old": "b a  b d\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a  b d\n"
+}
+]
+},
+{
+"new": "c\nd   b b\na d b\n",
+"old": "c\nd  a.\nb,  b b\na d b\n",
+"spans": [
+{
+"kind": "same",
+"text": "c\nd"
+},
+{
+"kind": "removed",
+"text": "  a.\nb,  "
+},
+{
+"kind": "added",
+"text": "   "
+},
+{
+"kind": "same",
+"text": "b b\na d b\n"
+}
+]
+},
+{
+"new": "a b a.  d a. b b,\n",
+"old": "b a.  d a. b b,\n",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b a.  d a. b b,\n"
+}
+]
+},
+{
+"new": "b b, d a.  c",
+"old": "b d a.  c",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "d a.  c"
+}
+]
+},
+{
+"new": "b, a.\nb  a\nc\nd b, b,",
+"old": "a. a.\nb  a\nc\nd b, b,",
+"spans": [
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " a.\nb  a\nc\nd b, b,"
+}
+]
+},
+{
+"new": "b, d b  a c",
+"old": "b, d b  a a.",
+"spans": [
+{
+"kind": "same",
+"text": "b, d b  a "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "b,  c a. b c a\nb",
+"old": "b,  c b c a\nb",
+"spans": [
+{
+"kind": "same",
+"text": "b,  c "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "b c a\nb"
+}
+]
+},
+{
+"new": "c b,  c d b, d a a.",
+"old": "c b,  c d b, d a a.",
+"spans": [
+{
+"kind": "same",
+"text": "c b,  c d b, d a a."
+}
+]
+},
+{
+"new": "c b, b",
+"old": "c b, b",
+"spans": [
+{
+"kind": "same",
+"text": "c b, b"
+}
+]
+},
+{
+"new": "a a\na.  a b b, a",
+"old": "a a\na.  b,\nc a b b, a",
+"spans": [
+{
+"kind": "same",
+"text": "a a\na.  "
+},
+{
+"kind": "removed",
+"text": "b,\nc "
+},
+{
+"kind": "same",
+"text": "a b b, a"
+}
+]
+},
+{
+"new": "",
+"old": " ",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+}
+]
+},
+{
+"new": "c\nd b\na. b",
+"old": "c c  b,  c a c c a",
+"spans": [
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": " c  b,  c a c"
+},
+{
+"kind": "added",
+"text": "\nd"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b\na."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": " b, b  a",
+"old": " b, b a  a",
+"spans": [
+{
+"kind": "same",
+"text": " b, b"
+},
+{
+"kind": "removed",
+"text": " a"
+},
+{
+"kind": "same",
+"text": "  a"
+}
+]
+},
+{
+"new": "",
+"old": "a  a.  b b\nb b,  b a.  a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a  a.  b b\nb b,  b a.  a."
+}
+]
+},
+{
+"new": "a. b b, b a d b,",
+"old": "a. b c b a d b,",
+"spans": [
+{
+"kind": "same",
+"text": "a. b "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " b a d b,"
+}
+]
+},
+{
+"new": "a\nc c c",
+"old": "a\nc c c",
+"spans": [
+{
+"kind": "same",
+"text": "a\nc c c"
+}
+]
+},
+{
+"new": " a c c a.\nc  a. a b,",
+"old": " a c a.\nc  a. a b,",
+"spans": [
+{
+"kind": "same",
+"text": " a c "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a.\nc  a. a b,"
+}
+]
+},
+{
+"new": "b d\na b, b, d\na d",
+"old": "b,  b, a.  b, a. a  a",
+"spans": [
+{
+"kind": "removed",
+"text": "b,  b,"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a.  "
+},
+{
+"kind": "added",
+"text": "d\na "
+},
+{
+"kind": "same",
+"text": "b, "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a  "
+},
+{
+"kind": "added",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "added",
+"text": " d"
+}
+]
+},
+{
+"new": "b  ",
+"old": " ",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b  "
+}
+]
+},
+{
+"new": "a.  b b  d c b  a. a",
+"old": "a.  b b  d c b  a. a",
+"spans": [
+{
+"kind": "same",
+"text": "a.  b b  d c b  a. a"
+}
+]
+},
+{
+"new": " b a. d d b, b, b, d",
+"old": " b a. d  b, b, b, d",
+"spans": [
+{
+"kind": "same",
+"text": " b a. d"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " d "
+},
+{
+"kind": "same",
+"text": "b, b, b, d"
+}
+]
+},
+{
+"new": "a.",
+"old": "a. c",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": " c"
+}
+]
+},
+{
+"new": "a. a b c",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "a. a b c"
+}
+]
+},
+{
+"new": "c  d b, a  b,\nb b, b c",
+"old": "c  d a a  b,\nb b, b c",
+"spans": [
+{
+"kind": "same",
+"text": "c  d "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " a  b,\nb b, b c"
+}
+]
+},
+{
+"new": "b, c c b,\nb,",
+"old": "b, c c b,\nb,",
+"spans": [
+{
+"kind": "same",
+"text": "b, c c b,\nb,"
+}
+]
+},
+{
+"new": "\n",
+"old": " d  b, b, c a",
+"spans": [
+{
+"kind": "removed",
+"text": " d  b, b, c a"
+},
+{
+"kind": "added",
+"text": "\n"
+}
+]
+},
+{
+"new": "c d",
+"old": "d",
+"spans": [
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "d"
+}
+]
+},
+{
+"new": "d c b, a. a.\na. d  d b,",
+"old": "d c b, a. a.\na. d  d b,",
+"spans": [
+{
+"kind": "same",
+"text": "d c b, a. a.\na. d  d b,"
+}
+]
+},
+{
+"new": "a b,\n",
+"old": "b,\n",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b,\n"
+}
+]
+},
+{
+"new": "a c  b  b, d c c\nb, d",
+"old": "a. a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c  b  b, d c c\nb, d"
+}
+]
+},
+{
+"new": " a\nc a a. a. a.  b\nb",
+"old": "a.  a.",
+"spans": [
+{
+"kind": "added",
+"text": " a\nc a "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a. "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "  b\nb"
+}
+]
+},
+{
+"new": " b  b\nb,  a\n",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": " b  b\nb,  a\n"
+}
+]
+},
+{
+"new": "b, b, a. b\nb",
+"old": "b, b, a. b\nb",
+"spans": [
+{
+"kind": "same",
+"text": "b, b, a. b\nb"
+}
+]
+},
+{
+"new": "a. d d a\nb,  b",
+"old": "b,",
+"spans": [
+{
+"kind": "added",
+"text": "a. d d a\n"
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "  b"
+}
+]
+},
+{
+"new": "a. b",
+"old": "a. d b",
+"spans": [
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "d\nd  c  a. d\na. a.\n",
+"old": "d b a.",
+"spans": [
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "\nd  c  a."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d\na."
+},
+{
+"kind": "same",
+"text": " a."
+},
+{
+"kind": "added",
+"text": "\n"
+}
+]
+},
+{
+"new": "a  a b,  c b, a.  b,",
+"old": "a  a b,  c b,  b,",
+"spans": [
+{
+"kind": "same",
+"text": "a  a b,  c b,"
+},
+{
+"kind": "added",
+"text": " a."
+},
+{
+"kind": "same",
+"text": "  b,"
+}
+]
+},
+{
+"new": "d\nc a. b, b,",
+"old": "d\nc a. b, b, b,",
+"spans": [
+{
+"kind": "same",
+"text": "d\nc a. b, b,"
+},
+{
+"kind": "removed",
+"text": " b,"
+}
+]
+},
+{
+"new": "a.  b, c b d d  d c\n",
+"old": "a.  b, c b a. d  d c\n",
+"spans": [
+{
+"kind": "same",
+"text": "a.  b, c b "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " d  d c\n"
+}
+]
+},
+{
+"new": "a d b,  a b a b",
+"old": "a c d b,  a b a b",
+"spans": [
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "removed",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "d b,  a b a b"
+}
+]
+},
+{
+"new": "a a",
+"old": " a. b  b b,  b,  d b, a.",
+"spans": [
+{
+"kind": "removed",
+"text": " a. b  b b,  b,  d b,"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": " a  b",
+"old": " a  b",
+"spans": [
+{
+"kind": "same",
+"text": " a  b"
+}
+]
+},
+{
+"new": "c d b",
+"old": "c d d",
+"spans": [
+{
+"kind": "same",
+"text": "c d "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "a. b c",
+"old": "b c",
+"spans": [
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "b c"
+}
+]
+},
+{
+"new": "a d a.  b,  c  a.\nb d",
+"old": "a  d a. b,  a. a\na. d b,",
+"spans": [
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "d a."
+},
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "  "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "  c"
+},
+{
+"kind": "same",
+"text": "  a."
+},
+{
+"kind": "removed",
+"text": " a"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " d"
+},
+{
+"kind": "removed",
+"text": " b,"
+}
+]
+},
+{
+"new": "b,\na\nb,",
+"old": "b,\na\nb,",
+"spans": [
+{
+"kind": "same",
+"text": "b,\na\nb,"
+}
+]
+},
+{
+"new": "b\na.  c d b, b\n",
+"old": "b\na.  c d b\n",
+"spans": [
+{
+"kind": "same",
+"text": "b\na.  c d "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "b\n"
+}
+]
+},
+{
+"new": "a\nd  b, a",
+"old": " ",
+"spans": [
+{
+"kind": "added",
+"text": "a\nd  b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": "c b\na.\nd",
+"old": "a",
+"spans": [
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "c b\na.\nd"
+}
+]
+},
+{
+"new": "a. c  b a. d  a a b  a.",
+"old": "d d  a b,",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a. c  b a."
+},
+{
+"kind": "same",
+"text": " d  a "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a b  a."
+}
+]
+},
+{
+"new": "b c\nb b, b,",
+"old": "c\nb b, b,",
+"spans": [
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "c\nb b, b,"
+}
+]
+},
+{
+"new": "d c b a. a",
+"old": "c b a. a",
+"spans": [
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "c b a. a"
+}
+]
+},
+{
+"new": "b, b,   d\nb",
+"old": "b, b,  b  d\nb",
+"spans": [
+{
+"kind": "same",
+"text": "b, b,"
+},
+{
+"kind": "removed",
+"text": "  b  "
+},
+{
+"kind": "added",
+"text": "   "
+},
+{
+"kind": "same",
+"text": "d\nb"
+}
+]
+},
+{
+"new": "a. b a d b  a. c",
+"old": "d  d",
+"spans": [
+{
+"kind": "added",
+"text": "a. b a "
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "added",
+"text": " b"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a. c"
+}
+]
+},
+{
+"new": "a b  a d",
+"old": "a b  a d a.",
+"spans": [
+{
+"kind": "same",
+"text": "a b  a d"
+},
+{
+"kind": "removed",
+"text": " a."
+}
+]
+},
+{
+"new": "b, c a. a b, b,\na  a\n",
+"old": "b, c a. c b, b,\na  a\n",
+"spans": [
+{
+"kind": "same",
+"text": "b, c a. "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " b, b,\na  a\n"
+}
+]
+},
+{
+"new": "d a b,\nb, c",
+"old": " a b,\nb, c",
+"spans": [
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " a b,\nb, c"
+}
+]
+},
+{
+"new": " c  d a\nb,  a a. d b,\n",
+"old": " b,\na. a\nb b",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,\na."
+},
+{
+"kind": "added",
+"text": "c  d"
+},
+{
+"kind": "same",
+"text": " a\n"
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "b,  a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "a. d b,\n"
+}
+]
+},
+{
+"new": "a.\na\nd  d\na b  b a",
+"old": "c a. b b a",
+"spans": [
+{
+"kind": "removed",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "\na\nd  d\na"
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "  "
+},
+{
+"kind": "same",
+"text": "b a"
+}
+]
+},
+{
+"new": "",
+"old": "a  a.  d",
+"spans": [
+{
+"kind": "removed",
+"text": "a  a.  d"
+}
+]
+},
+{
+"new": "c",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "",
+"old": "d\n",
+"spans": [
+{
+"kind": "removed",
+"text": "d\n"
+}
+]
+},
+{
+"new": " a a\nd a.\n",
+"old": " d a\nd a.\n",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " a\nd a.\n"
+}
+]
+},
+{
+"new": "c a. c a\nb,",
+"old": "a. c a\nb,",
+"spans": [
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a. c a\nb,"
+}
+]
+},
+{
+"new": "a d b, b,  d a.",
+"old": "a d b, b,  a d a.",
+"spans": [
+{
+"kind": "same",
+"text": "a d b, b,  "
+},
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "d a."
+}
+]
+},
+{
+"new": " d b b, d\nb,  c a  a.  c",
+"old": " b b, d\nb,  c a  a.  c",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "b b, d\nb,  c a  a.  c"
+}
+]
+},
+{
+"new": "b,",
+"old": "b, b,",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": " b,"
+}
+]
+},
+{
+"new": "b b\nb, c b b,",
+"old": "b b\nb, c b,",
+"spans": [
+{
+"kind": "same",
+"text": "b b\nb, c "
+},
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": "c ",
+"old": " ",
+"spans": [
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " "
+}
+]
+},
+{
+"new": "a a",
+"old": "a\n",
+"spans": [
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": " a"
+}
+]
+},
+{
+"new": "b,\na. c b,\na. c",
+"old": "b,\na.  b,\na. c",
+"spans": [
+{
+"kind": "same",
+"text": "b,\na."
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " c "
+},
+{
+"kind": "same",
+"text": "b,\na. c"
+}
+]
+},
+{
+"new": "b\na  d\nb a. c b, c c",
+"old": "b\na  d\nb a. c b,  c",
+"spans": [
+{
+"kind": "same",
+"text": "b\na  d\nb a. c b,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " c "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "d c b, c b,",
+"old": "d c  c b,",
+"spans": [
+{
+"kind": "same",
+"text": "d c"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " b, "
+},
+{
+"kind": "same",
+"text": "c b,"
+}
+]
+},
+{
+"new": "b  b,",
+"old": "b  b, b,\n",
+"spans": [
+{
+"kind": "same",
+"text": "b  b,"
+},
+{
+"kind": "removed",
+"text": " b,\n"
+}
+]
+},
+{
+"new": " d a.\nb, b c  a d",
+"old": " a.\nb, b c  a d",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a.\nb, b c  a d"
+}
+]
+},
+{
+"new": "b c\na c  a.  a.",
+"old": " c  b b b, c a c",
+"spans": [
+{
+"kind": "removed",
+"text": " c  b "
+},
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "\n"
+},
+{
+"kind": "same",
+"text": "a c"
+},
+{
+"kind": "added",
+"text": "  a.  a."
+}
+]
+},
+{
+"new": "b,\na. c b b  a.\nc a\nc",
+"old": " d d b, a c b,",
+"spans": [
+{
+"kind": "added",
+"text": "b,\na."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "b  a.\nc"
+},
+{
+"kind": "same",
+"text": " a"
+},
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "added",
+"text": "\n"
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": " b,"
+}
+]
+},
+{
+"new": "a.",
+"old": "a.",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": "a a d b, c  b",
+"old": "a a d b,  b",
+"spans": [
+{
+"kind": "same",
+"text": "a a d b,"
+},
+{
+"kind": "added",
+"text": " c"
+},
+{
+"kind": "same",
+"text": "  b"
+}
+]
+},
+{
+"new": "b,  d a  d a.\nb\nd",
+"old": "b,  d a  d a.\nb\nd",
+"spans": [
+{
+"kind": "same",
+"text": "b,  d a  d a.\nb\nd"
+}
+]
+},
+{
+"new": "a\n",
+"old": "c",
+"spans": [
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a\n"
+}
+]
+},
+{
+"new": "a.  c c a. b, a\na.",
+"old": "a.  c a. b, a\na.",
+"spans": [
+{
+"kind": "same",
+"text": "a.  c "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a. b, a\na."
+}
+]
+},
+{
+"new": "a.\na. c a. a b,\nb, b b,",
+"old": "a.\na. c a. a b,\nb, b b,",
+"spans": [
+{
+"kind": "same",
+"text": "a.\na. c a. a b,\nb, b b,"
+}
+]
+},
+{
+"new": "b b, a  b b,  b, d",
+"old": "b  a b, b,\nd",
+"spans": [
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "  a"
+},
+{
+"kind": "same",
+"text": " b,"
+},
+{
+"kind": "added",
+"text": " a  b"
+},
+{
+"kind": "same",
+"text": " b,"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "  b, "
+},
+{
+"kind": "same",
+"text": "d"
+}
+]
+},
+{
+"new": "b b, c b, c\nb\nb\nc a.",
+"old": "b b, b, c\nb\nb\nc a.",
+"spans": [
+{
+"kind": "same",
+"text": "b b, "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b, c\nb\nb\nc a."
+}
+]
+},
+{
+"new": "a.\na. d b,",
+"old": "a.\na. b,",
+"spans": [
+{
+"kind": "same",
+"text": "a.\na. "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": " b  a  a. b c a. b c a",
+"old": "b b, a\na. a.\nb, c b",
+"spans": [
+{
+"kind": "removed",
+"text": "b b,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "b  "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "  "
+},
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "removed",
+"text": "a.\nb,"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "added",
+"text": " a."
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "added",
+"text": " c a"
+}
+]
+},
+{
+"new": "a. b, a b a",
+"old": "a. a b a",
+"spans": [
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a b a"
+}
+]
+},
+{
+"new": " d  d b d b, d b",
+"old": " d  d b c\nb b, d b",
+"spans": [
+{
+"kind": "same",
+"text": " d  d b "
+},
+{
+"kind": "removed",
+"text": "c\nb"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b, d b"
+}
+]
+},
+{
+"new": "d d",
+"old": "c  b,",
+"spans": [
+{
+"kind": "removed",
+"text": "c  b,"
+},
+{
+"kind": "added",
+"text": "d d"
+}
+]
+},
+{
+"new": "d\na. c  a",
+"old": "b, c\na",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "d\na."
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "removed",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "  "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "d",
+"old": "a.\na.",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\na."
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": "d  b b  b\nb b  d\n",
+"old": "d  b b  b\nb b  d\n",
+"spans": [
+{
+"kind": "same",
+"text": "d  b b  b\nb b  d\n"
+}
+]
+},
+{
+"new": "a d\na.",
+"old": "d\na.",
+"spans": [
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "d\na."
+}
+]
+},
+{
+"new": "a\nd c\nb\nb c d b, b,",
+"old": "a\nd c\nb\nb c d b, b,",
+"spans": [
+{
+"kind": "same",
+"text": "a\nd c\nb\nb c d b, b,"
+}
+]
+},
+{
+"new": "b c a",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "b c a"
+}
+]
+},
+{
+"new": "d a c d",
+"old": "a c d",
+"spans": [
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a c d"
+}
+]
+},
+{
+"new": "b,\nd d c  a\na.  b,",
+"old": "b,\nd c  a\na.  b,",
+"spans": [
+{
+"kind": "same",
+"text": "b,\nd "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "c  a\na.  b,"
+}
+]
+},
+{
+"new": "a. d",
+"old": "b, a. d",
+"spans": [
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a. d"
+}
+]
+},
+{
+"new": "d a b,  b,",
+"old": "d a b,  b, b\n",
+"spans": [
+{
+"kind": "same",
+"text": "d a b,  b,"
+},
+{
+"kind": "removed",
+"text": " b\n"
+}
+]
+},
+{
+"new": " a b,  b,",
+"old": " b,  b,",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b,  b,"
+}
+]
+},
+{
+"new": "a c",
+"old": " a c",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a c"
+}
+]
+},
+{
+"new": " b, a.  b,\nb,  a",
+"old": "b,",
+"spans": [
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": " a.  b,\nb,  a"
+}
+]
+},
+{
+"new": " c b  d\nc b\na. d",
+"old": "d  a  b  b d  d\na.\n",
+"spans": [
+{
+"kind": "removed",
+"text": "d  a  b  b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "c b"
+},
+{
+"kind": "same",
+"text": "  d\n"
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "c b"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "a. d"
+}
+]
+},
+{
+"new": " a\na  a",
+"old": " a\na  a",
+"spans": [
+{
+"kind": "same",
+"text": " a\na  a"
+}
+]
+},
+{
+"new": "a c  d a. c a. a.  c",
+"old": " b  a a a. b,\n",
+"spans": [
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a. c"
+},
+{
+"kind": "same",
+"text": " a. "
+},
+{
+"kind": "removed",
+"text": "b,\n"
+},
+{
+"kind": "added",
+"text": "a.  c"
+}
+]
+},
+{
+"new": " d",
+"old": " d",
+"spans": [
+{
+"kind": "same",
+"text": " d"
+}
+]
+},
+{
+"new": "d c  a.",
+"old": "b\nd c  a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b\n"
+},
+{
+"kind": "same",
+"text": "d c  a."
+}
+]
+},
+{
+"new": "b d a a.\nc c",
+"old": "b a a.\nc c",
+"spans": [
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a a.\nc c"
+}
+]
+},
+{
+"new": " d a. b\nb, a.",
+"old": " a. b\nb, a.",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a. b\nb, a."
+}
+]
+},
+{
+"new": "b,",
+"old": "b, c\n",
+"spans": [
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": " c\n"
+}
+]
+},
+{
+"new": "d  b, a. b",
+"old": "d  b,  b",
+"spans": [
+{
+"kind": "same",
+"text": "d  b,"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " a. "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "a.  b  b\nc\nd a",
+"old": "a.  b  b\nc\nd a",
+"spans": [
+{
+"kind": "same",
+"text": "a.  b  b\nc\nd a"
+}
+]
+},
+{
+"new": "a. d a\nb b,\nb c a b\n",
+"old": "c  d c\nc a.",
+"spans": [
+{
+"kind": "removed",
+"text": "c  "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "d "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "added",
+"text": "b b,\nb "
+},
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a b\n"
+}
+]
+},
+{
+"new": "b  d d  a b ",
+"old": "b  d d  a b  c",
+"spans": [
+{
+"kind": "same",
+"text": "b  d d  a b"
+},
+{
+"kind": "removed",
+"text": "  c"
+},
+{
+"kind": "added",
+"text": " "
+}
+]
+},
+{
+"new": "d b",
+"old": "d b c\n",
+"spans": [
+{
+"kind": "same",
+"text": "d b"
+},
+{
+"kind": "removed",
+"text": " c\n"
+}
+]
+},
+{
+"new": "b,  a. d a.  c d b b,\nb,",
+"old": "b,  a. d a.  c d b b,\nb,",
+"spans": [
+{
+"kind": "same",
+"text": "b,  a. d a.  c d b b,\nb,"
+}
+]
+},
+{
+"new": "b, a\nc\na c b, b, d\nd",
+"old": "b, a\nc\na c b, b, d\nd",
+"spans": [
+{
+"kind": "same",
+"text": "b, a\nc\na c b, b, d\nd"
+}
+]
+},
+{
+"new": "a d a  b,  a. d b",
+"old": "b b b b  b, b b,  d b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b b"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "b, b "
+},
+{
+"kind": "same",
+"text": "b,  "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "d "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "c b, ",
+"old": "c b,  d",
+"spans": [
+{
+"kind": "same",
+"text": "c b,"
+},
+{
+"kind": "removed",
+"text": "  d"
+},
+{
+"kind": "added",
+"text": " "
+}
+]
+},
+{
+"new": "c a",
+"old": "c a a",
+"spans": [
+{
+"kind": "same",
+"text": "c a"
+},
+{
+"kind": "removed",
+"text": " a"
+}
+]
+},
+{
+"new": "d d\na  a.\nd d d",
+"old": "d\nc d d\na  a.\nd d d",
+"spans": [
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": "\nc d"
+},
+{
+"kind": "same",
+"text": " d\na  a.\nd d d"
+}
+]
+},
+{
+"new": "d a\nd\nc d c\nd  a d",
+"old": "d a\nd\nc d c\nd  a b,",
+"spans": [
+{
+"kind": "same",
+"text": "d a\nd\nc d c\nd  a "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": "a c b,",
+"old": "b, d  a.\nb\nb,  c\na b, b",
+"spans": [
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d  a.\nb\nb,  "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": "\na"
+},
+{
+"kind": "same",
+"text": " b,"
+},
+{
+"kind": "removed",
+"text": " b"
+}
+]
+},
+{
+"new": "a. a.\nb b  a.  c a.",
+"old": "a. a.\nb b  a.  c d a.",
+"spans": [
+{
+"kind": "same",
+"text": "a. a.\nb b  a.  c "
+},
+{
+"kind": "removed",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": "c b\n",
+"old": "b\n",
+"spans": [
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b\n"
+}
+]
+},
+{
+"new": "a. b",
+"old": "b",
+"spans": [
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "b"
+}
+]
+},
+{
+"new": "d b",
+"old": "d b",
+"spans": [
+{
+"kind": "same",
+"text": "d b"
+}
+]
+},
+{
+"new": "d\nc\n",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "d\nc\n"
+}
+]
+},
+{
+"new": " c  b,",
+"old": " c  b,",
+"spans": [
+{
+"kind": "same",
+"text": " c  b,"
+}
+]
+},
+{
+"new": "a. b\nc b b, b a c b,",
+"old": "a. b\nc b b, b a c b,",
+"spans": [
+{
+"kind": "same",
+"text": "a. b\nc b b, b a c b,"
+}
+]
+},
+{
+"new": " a",
+"old": "d a",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " a"
+}
+]
+},
+{
+"new": "a. ",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "a. "
+}
+]
+},
+{
+"new": " b, d c  c c b,",
+"old": " b, d c  c b,",
+"spans": [
+{
+"kind": "same",
+"text": " b, d c  c "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b,"
+}
+]
+},
+{
+"new": "a. a  a\nd  c c",
+"old": "a. a  a\nd  c  c",
+"spans": [
+{
+"kind": "same",
+"text": "a. a  a\nd  c"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "d\na. b b,\na  b, c\nd b\n",
+"old": "b, a. d c  a. c",
+"spans": [
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "added",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b,\na"
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "added",
+"text": "\nd b\n"
+}
+]
+},
+{
+"new": "b, b, a c  a b  c",
+"old": "b, b, a c  b  c",
+"spans": [
+{
+"kind": "same",
+"text": "b, b, a c  "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b  c"
+}
+]
+},
+{
+"new": "a a. b, a.",
+"old": "a a. a.",
+"spans": [
+{
+"kind": "same",
+"text": "a a. "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": " d  a  a.\nb b",
+"old": "b\na.",
+"spans": [
+{
+"kind": "removed",
+"text": "b\n"
+},
+{
+"kind": "added",
+"text": " d  a  "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "\nb b"
+}
+]
+},
+{
+"new": " c b\nc  b\n",
+"old": " c b\nc  b\n",
+"spans": [
+{
+"kind": "same",
+"text": " c b\nc  b\n"
+}
+]
+},
+{
+"new": "b, c  b b  a d",
+"old": "b, c  b b  b d",
+"spans": [
+{
+"kind": "same",
+"text": "b, c  b b  "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " d"
+}
+]
+},
+{
+"new": "c b, a a.",
+"old": "c b, a.",
+"spans": [
+{
+"kind": "same",
+"text": "c b, "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": "b ",
+"old": "",
+"spans": [
+{
+"kind": "added",
+"text": "b "
+}
+]
+},
+{
+"new": "b, c b, b, a.  a. b,  a a. a.",
+"old": "b, c b, a.  a. b,  a a. a.",
+"spans": [
+{
+"kind": "same",
+"text": "b, c b, "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a.  a. b,  a a. a."
+}
+]
+},
+{
+"new": " a. b, c  c a c a.",
+"old": "a. d d c  a c b,  b,",
+"spans": [
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "a. "
+},
+{
+"kind": "removed",
+"text": "d d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " c  "
+},
+{
+"kind": "added",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a c "
+},
+{
+"kind": "removed",
+"text": "b,  b,"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "a a. b, c",
+"old": "a a. a c",
+"spans": [
+{
+"kind": "same",
+"text": "a a. "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " c"
+}
+]
+},
+{
+"new": " c b, c",
+"old": " c b, b b b  c a c",
+"spans": [
+{
+"kind": "same",
+"text": " c b, "
+},
+{
+"kind": "removed",
+"text": "b b b  c a "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "a. a. d  c b a.",
+"old": "a\nd  c a.",
+"spans": [
+{
+"kind": "removed",
+"text": "a\n"
+},
+{
+"kind": "added",
+"text": "a. a. "
+},
+{
+"kind": "same",
+"text": "d  c"
+},
+{
+"kind": "added",
+"text": " b"
+},
+{
+"kind": "same",
+"text": " a."
+}
+]
+},
+{
+"new": " b b\nb",
+"old": " b b\nb",
+"spans": [
+{
+"kind": "same",
+"text": " b b\nb"
+}
+]
+},
+{
+"new": " d",
+"old": "b, b d\nd a\n",
+"spans": [
+{
+"kind": "removed",
+"text": "b, b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d\n"
+},
+{
+"kind": "same",
+"text": "d"
+},
+{
+"kind": "removed",
+"text": " a\n"
+}
+]
+},
+{
+"new": "a. d d",
+"old": "b, a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " d d"
+}
+]
+},
+{
+"new": "b a  d b\na. b,",
+"old": "a  d b\na. b,",
+"spans": [
+{
+"kind": "added",
+"text": "b "
+},
+{
+"kind": "same",
+"text": "a  d b\na. b,"
+}
+]
+},
+{
+"new": "a a  d  c c\na d a",
+"old": "a b,  d  c c\na d a",
+"spans": [
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": "  d  c c\na d a"
+}
+]
+},
+{
+"new": "b, a. a\nd  a. c",
+"old": "b, a. a\nd  a. c d\nc",
+"spans": [
+{
+"kind": "same",
+"text": "b, a. a\nd  a. c"
+},
+{
+"kind": "removed",
+"text": " d\nc"
+}
+]
+},
+{
+"new": " a b,\nc",
+"old": " b b,\nc",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " b,\nc"
+}
+]
+},
+{
+"new": " a. a.\na. a. b",
+"old": "a  a. d d  b a.  b\nd\n",
+"spans": [
+{
+"kind": "removed",
+"text": "a  a."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d  b"
+},
+{
+"kind": "added",
+"text": "a.\na."
+},
+{
+"kind": "same",
+"text": " a."
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "\nd\n"
+}
+]
+},
+{
+"new": "b a  b, b a  d",
+"old": "b a  b a  d",
+"spans": [
+{
+"kind": "same",
+"text": "b a  "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "b a  d"
+}
+]
+},
+{
+"new": "b\nb,\nd",
+"old": "b\nb,\nd",
+"spans": [
+{
+"kind": "same",
+"text": "b\nb,\nd"
+}
+]
+},
+{
+"new": "a d a b,\na.\n",
+"old": "a d a b,\na.\n",
+"spans": [
+{
+"kind": "same",
+"text": "a d a b,\na.\n"
+}
+]
+},
+{
+"new": "a. a  a. b d  a  b\na.",
+"old": "a.  a. b d  a  b\na.",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " a"
+},
+{
+"kind": "same",
+"text": "  a. b d  a  b\na."
+}
+]
+},
+{
+"new": "",
+"old": " b, d  d a. c",
+"spans": [
+{
+"kind": "removed",
+"text": " b, d  d a. c"
+}
+]
+},
+{
+"new": "b, a b, d b,  d  a",
+"old": "b, a b, d b,  d  a",
+"spans": [
+{
+"kind": "same",
+"text": "b, a b, d b,  d  a"
+}
+]
+},
+{
+"new": "a.",
+"old": "b, a  b,\nd\nb b,",
+"spans": [
+{
+"kind": "removed",
+"text": "b, a  b,\nd\nb b,"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "c c\na c  a. b,",
+"old": "c d\nb\nc c\na c  a. b,",
+"spans": [
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "removed",
+"text": "d\nb\nc "
+},
+{
+"kind": "same",
+"text": "c\na c  a. b,"
+}
+]
+},
+{
+"new": "a.\nb\nc",
+"old": "a.\nb\nc a.",
+"spans": [
+{
+"kind": "same",
+"text": "a.\nb\nc"
+},
+{
+"kind": "removed",
+"text": " a."
+}
+]
+},
+{
+"new": "c d b c  a.\na. b b,",
+"old": "b\nb  b b, b  c  d  b a",
+"spans": [
+{
+"kind": "removed",
+"text": "b\nb  b"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "removed",
+"text": "  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "c  "
+},
+{
+"kind": "removed",
+"text": "d  "
+},
+{
+"kind": "added",
+"text": "a.\na. "
+},
+{
+"kind": "same",
+"text": "b "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "b,"
+}
+]
+},
+{
+"new": "b, b,\nb, a. a",
+"old": "c b,  b c b c\nd a.",
+"spans": [
+{
+"kind": "removed",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "removed",
+"text": "  b c b"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " a."
+},
+{
+"kind": "added",
+"text": " a"
+}
+]
+},
+{
+"new": "a\nd b  b, d c a  b,",
+"old": "a\nd b  a. d c a  b,",
+"spans": [
+{
+"kind": "same",
+"text": "a\nd b  "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " d c a  b,"
+}
+]
+},
+{
+"new": "c c\na a.",
+"old": "c c\na a a.",
+"spans": [
+{
+"kind": "same",
+"text": "c c\na "
+},
+{
+"kind": "removed",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "a."
+}
+]
+},
+{
+"new": "",
+"old": "b,\na.",
+"spans": [
+{
+"kind": "removed",
+"text": "b,\na."
+}
+]
+},
+{
+"new": "b a. b c b,",
+"old": " a.\nd a.  a.  b",
+"spans": [
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " a."
+},
+{
+"kind": "removed",
+"text": "\nd"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a.  a.  "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": " c b,"
+}
+]
+},
+{
+"new": " d  b",
+"old": "d a.",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d  b"
+}
+]
+},
+{
+"new": "b",
+"old": "c\nb  c a. a.  b, a.\nb,\n",
+"spans": [
+{
+"kind": "removed",
+"text": "c\n"
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "removed",
+"text": "  c a. a.  b, a.\nb,\n"
+}
+]
+},
+{
+"new": "a\na d b  c a b,",
+"old": "a\na b  c a b,",
+"spans": [
+{
+"kind": "same",
+"text": "a\na "
+},
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "b  c a b,"
+}
+]
+},
+{
+"new": "d a.\na. d b b b, b,\n",
+"old": "d a.\na. d b c b, b,\n",
+"spans": [
+{
+"kind": "same",
+"text": "d a.\na. d b "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " b, b,\n"
+}
+]
+},
+{
+"new": "a a b",
+"old": "a.\na b b, b,  b,",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\n"
+},
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "removed",
+"text": "b b,"
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b,  b,"
+},
+{
+"kind": "added",
+"text": "b"
+}
+]
+},
+{
+"new": "c",
+"old": "b\nb,",
+"spans": [
+{
+"kind": "removed",
+"text": "b\nb,"
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "a.  a d b,\n",
+"old": "a.  a d b,\n",
+"spans": [
+{
+"kind": "same",
+"text": "a.  a d b,\n"
+}
+]
+},
+{
+"new": "c c  b, d\na.  a.",
+"old": "a.\nb c  b,  c\na  a",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\nb"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " c  b,"
+},
+{
+"kind": "removed",
+"text": "  c"
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a."
+},
+{
+"kind": "same",
+"text": "  "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": " d d d a. b,",
+"old": " d d d a. b,",
+"spans": [
+{
+"kind": "same",
+"text": " d d d a. b,"
+}
+]
+},
+{
+"new": "c\nd\nb, b,\nb, d",
+"old": "b b a",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "c\nd\nb,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "b,\nb,"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "a"
+},
+{
+"kind": "added",
+"text": "d"
+}
+]
+},
+{
+"new": "a d\nc  b",
+"old": "a d\nc b,\na  b",
+"spans": [
+{
+"kind": "same",
+"text": "a d\nc"
+},
+{
+"kind": "removed",
+"text": " b,\na"
+},
+{
+"kind": "same",
+"text": "  b"
+}
+]
+},
+{
+"new": "c a. d\na c c b a. d\nb,",
+"old": "c d\na c c b a. d\nb,",
+"spans": [
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "added",
+"text": "a. "
+},
+{
+"kind": "same",
+"text": "d\na c c b a. d\nb,"
+}
+]
+},
+{
+"new": "b,  a. a d c a a\na",
+"old": "c a. a\nc",
+"spans": [
+{
+"kind": "added",
+"text": "b,  a. a d "
+},
+{
+"kind": "same",
+"text": "c "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "a"
+},
+{
+"kind": "same",
+"text": " a\n"
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a"
+}
+]
+},
+{
+"new": "a\nc a. c b b,  d",
+"old": "a\nc a. c b b,  d",
+"spans": [
+{
+"kind": "same",
+"text": "a\nc a. c b b,  d"
+}
+]
+},
+{
+"new": " b, d\na.\nb c",
+"old": " b, d\na.\nb a\na.\na",
+"spans": [
+{
+"kind": "same",
+"text": " b, d\na.\nb "
+},
+{
+"kind": "removed",
+"text": "a\na.\na"
+},
+{
+"kind": "added",
+"text": "c"
+}
+]
+},
+{
+"new": "\n",
+"old": "b b, b,\nb c  a.",
+"spans": [
+{
+"kind": "removed",
+"text": "b b, b,"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "b c  a."
+}
+]
+},
+{
+"new": "a b d\n",
+"old": "c a  c b\na",
+"spans": [
+{
+"kind": "removed",
+"text": "c "
+},
+{
+"kind": "same",
+"text": "a"
+},
+{
+"kind": "removed",
+"text": "  c"
+},
+{
+"kind": "same",
+"text": " b"
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "\n"
+},
+{
+"kind": "removed",
+"text": "a"
+}
+]
+},
+{
+"new": " c  b  d c  d a.",
+"old": " c  b  d c  d a.",
+"spans": [
+{
+"kind": "same",
+"text": " c  b  d c  d a."
+}
+]
+},
+{
+"new": "d a",
+"old": "a",
+"spans": [
+{
+"kind": "added",
+"text": "d "
+},
+{
+"kind": "same",
+"text": "a"
+}
+]
+},
+{
+"new": "b, a.  d d b a.",
+"old": "b, a.  d d a. a.",
+"spans": [
+{
+"kind": "same",
+"text": "b, a.  d d "
+},
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "b"
+},
+{
+"kind": "same",
+"text": " a."
+}
+]
+},
+{
+"new": " c a c",
+"old": "d  a.  d",
+"spans": [
+{
+"kind": "removed",
+"text": "d  a.  d"
+},
+{
+"kind": "added",
+"text": " c a c"
+}
+]
+},
+{
+"new": " b, b,  a  a\na\nd a\nb,",
+"old": " b,  a  a\na\nd a\nb,",
+"spans": [
+{
+"kind": "same",
+"text": " b,"
+},
+{
+"kind": "added",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": "  a  a\na\nd a\nb,"
+}
+]
+},
+{
+"new": "b\nc a c\na a b, a\nb, a",
+"old": "b\nc a c\na b, a\nb, a",
+"spans": [
+{
+"kind": "same",
+"text": "b\nc a c\na "
+},
+{
+"kind": "added",
+"text": "a "
+},
+{
+"kind": "same",
+"text": "b, a\nb, a"
+}
+]
+},
+{
+"new": "a\nd b,  a c d a.",
+"old": " b,  b\na b,  c\nc\nd c c",
+"spans": [
+{
+"kind": "added",
+"text": "a\nd"
+},
+{
+"kind": "same",
+"text": " b,  "
+},
+{
+"kind": "removed",
+"text": "b\n"
+},
+{
+"kind": "same",
+"text": "a "
+},
+{
+"kind": "removed",
+"text": "b,  "
+},
+{
+"kind": "same",
+"text": "c"
+},
+{
+"kind": "removed",
+"text": "\nc\nd"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": " b, a a.",
+"old": " d a a.",
+"spans": [
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "b,"
+},
+{
+"kind": "same",
+"text": " a a."
+}
+]
+},
+{
+"new": "c  a d a.  b",
+"old": " ",
+"spans": [
+{
+"kind": "added",
+"text": "c  a d"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "added",
+"text": "a.  b"
+}
+]
+},
+{
+"new": " b,  a. d\nd a",
+"old": "c  b  b,",
+"spans": [
+{
+"kind": "removed",
+"text": "c  b  "
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b,"
+},
+{
+"kind": "added",
+"text": "  a. d\nd a"
+}
+]
+},
+{
+"new": "d",
+"old": " d",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "same",
+"text": "d"
+}
+]
+},
+{
+"new": " b b,  b  c\nd",
+"old": "a.\nb",
+"spans": [
+{
+"kind": "removed",
+"text": "a.\n"
+},
+{
+"kind": "added",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b"
+},
+{
+"kind": "added",
+"text": " b,  b  c\nd"
+}
+]
+},
+{
+"new": "b  c\nb,\na.\nc b,\nb, a",
+"old": " b  c\nb,\na.\nc b,\nb, a",
+"spans": [
+{
+"kind": "removed",
+"text": " "
+},
+{
+"kind": "same",
+"text": "b  c\nb,\na.\nc b,\nb, a"
+}
+]
+},
+{
+"new": " b a. c  b  a b, b, c",
+"old": " b a. c  b  a b, c",
+"spans": [
+{
+"kind": "same",
+"text": " b a. c  b  a b, "
+},
+{
+"kind": "added",
+"text": "b, "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "a.  a. b, b\nc a d a a.",
+"old": "d b, a  d d a\nd\na c",
+"spans": [
+{
+"kind": "removed",
+"text": "d"
+},
+{
+"kind": "added",
+"text": "a.  a."
+},
+{
+"kind": "same",
+"text": " b,"
+},
+{
+"kind": "added",
+"text": " b\nc"
+},
+{
+"kind": "same",
+"text": " a"
+},
+{
+"kind": "removed",
+"text": "  d"
+},
+{
+"kind": "same",
+"text": " d a"
+},
+{
+"kind": "removed",
+"text": "\nd\na"
+},
+{
+"kind": "same",
+"text": " "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "c c  a.  b d",
+"old": "c c  a. b,  b d",
+"spans": [
+{
+"kind": "same",
+"text": "c c  a."
+},
+{
+"kind": "removed",
+"text": " b,"
+},
+{
+"kind": "same",
+"text": "  b d"
+}
+]
+},
+{
+"new": "d d",
+"old": "a. d",
+"spans": [
+{
+"kind": "removed",
+"text": "a."
+},
+{
+"kind": "added",
+"text": "d"
+},
+{
+"kind": "same",
+"text": " d"
+}
+]
+},
+{
+"new": "a.",
+"old": " b",
+"spans": [
+{
+"kind": "removed",
+"text": " b"
+},
+{
+"kind": "added",
+"text": "a."
+}
+]
+},
+{
+"new": "a. d  a.\nb, b,\nb, c",
+"old": "a.  a.\nb, b,\nb, c",
+"spans": [
+{
+"kind": "same",
+"text": "a."
+},
+{
+"kind": "added",
+"text": " d"
+},
+{
+"kind": "same",
+"text": "  a.\nb, b,\nb, c"
+}
+]
+},
+{
+"new": "b, d  d",
+"old": "b, d  d",
+"spans": [
+{
+"kind": "same",
+"text": "b, d  d"
+}
+]
+},
+{
+"new": "c d  a b",
+"old": "b,  b, d  c",
+"spans": [
+{
+"kind": "removed",
+"text": "b,  b,"
+},
+{
+"kind": "added",
+"text": "c"
+},
+{
+"kind": "same",
+"text": " d  "
+},
+{
+"kind": "removed",
+"text": "c"
+},
+{
+"kind": "added",
+"text": "a b"
+}
+]
+},
+{
+"new": "a. a. d\nb  c",
+"old": "a. a. d\nb  a\na c",
+"spans": [
+{
+"kind": "same",
+"text": "a. a. d\nb  "
+},
+{
+"kind": "removed",
+"text": "a\na "
+},
+{
+"kind": "same",
+"text": "c"
+}
+]
+},
+{
+"new": "d\na.\na\na. c b, a.\na. b,",
+"old": "b c",
+"spans": [
+{
+"kind": "removed",
+"text": "b"
+},
+{
+"kind": "added",
+"text": "d\na.\na\na."
+},
+{
+"kind": "same",
+"text": " c"
+},
+{
+"kind": "added",
+"text": " b, a.\na. b,"
+}
+]
+}
+]
+}

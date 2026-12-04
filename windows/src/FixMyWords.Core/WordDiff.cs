@@ -8,8 +8,9 @@ public enum DiffKind { Same, Removed, Added }
 public sealed record DiffSpan(DiffKind Kind, string Text);
 
 /// Word-by-word diff. Splits into words and the whitespace between them, so spacing survives, then diffs the tokens
-/// with Myers' algorithm. The Mac app uses Swift's own `difference(from:)`; both give a minimal edit script, but when
-/// two minimal scripts exist they may pick different ones. Removed spans come before added spans at the same place.
+/// with Myers' algorithm. The Mac app uses Swift's own `difference(from:)`; both give a shortest edit script, but when
+/// several shortest scripts exist they can pick different ones (about 1 random input in 10 in the tests; see
+/// SwiftDiffTieTests). Removed spans come before added spans at the same place.
 public static class WordDiff
 {
     /// Selections longer than this (in characters) skip the highlighted view and show the plain result.

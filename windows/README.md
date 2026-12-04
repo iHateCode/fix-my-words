@@ -1,9 +1,25 @@
 # Windows app: core library
 
+## Status (2026-12-04)
+
+**What exists.** A cross-platform C# core library and its tests (`windows/src/FixMyWords.Core`, `windows/tests`), the shared data files and test cases in `shared/`, and three decision records (`docs/adr/0003` to `0005`). The WinForms shell is built on a separate branch and is not part of this folder on this branch.
+
+**What has never been built or run on Windows.** Everything Windows-specific: the shell, the tray icon, the hotkey, reading the selection, pasting, Credential Manager, the encrypted history, start at login. The core compiled and its tests passed on a Mac (86 at the last run); the work after that was committed without any build or test. The shared test cases are not yet run against the core. The Mac app's Stage 0 change (loading files from `shared/`) was never built in a real Mac app either, because the machine had no Xcode.
+
+**The first five things to check on a real PC:**
+
+1. **It builds and starts.** Build the solution, start the app, and see the tray icon. Check that the default shortcut registers and that a clashing shortcut gives the "in use" message.
+2. **A whole fix works in Notepad.** Save a key (Credential Manager), use Test key, select text, press the shortcut, pick Proofread, accept, and see the text replaced. Look at the clipboard afterwards: it must be back as it was.
+3. **Reading the selection in the apps the README names.** Word, Outlook and Teams first, then Chrome, Edge, Slack and VS Code. For each: does the UI Automation read return the right text, and does the guarded Ctrl+C fallback run when it does not?
+4. **Paste safety.** Does focus return to the right window with the selection still selected? Is nothing typed if a modifier key is held when the shortcut is pressed? Does moving to another window before accepting give "Copy" instead of a paste? Does Win+V clipboard history keep the captured text?
+5. **Administrator windows, and stored data.** Select text in an elevated window and check the app says so instead of failing silently. Then open `history.json` as another Windows user: it must not be readable. Check start at login in the registry and that turning it off removes it.
+
+---
+
 `src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export and history. The WinForms shell (tray, hotkey, reading and pasting text, panels, Credential Manager) is built on top of it and is not in this folder yet.
 
 ```sh
-dotnet test windows/FixMyWords.sln     # 76 tests, no network
+dotnet test windows/FixMyWords.sln     # 86 tests at the last run, no network
 ```
 
 The core loads `shared/system-prompt.txt`, `commands.json` and `errors.json` from the repo's `shared/` folder. The csproj copies them to `shared/` next to `FixMyWords.Core.dll` (`SharedFiles.Folder`). A test checks the copies equal `shared/`. Change a prompt, command or message in `shared/` only.
@@ -70,9 +86,30 @@ FixResult r = await runner.RunAsync(
 
 `HistoryStore(directory)`: `Entries` (newest first), `Add(original, result, commandName)`, `Clear()`, `Search(query)`, `IsEnabled` (not saved by the core; the shell remembers it). Entries older than 30 days are removed when the store opens and on each `Add`. Plain JSON in `history.json`, no keys. Use a per-user folder such as `%LOCALAPPDATA%\FixMyWords`.
 
+## Catalogue and key test
+
+`OpenRouterCatalogue(HttpClient, OpenRouterSettings?)`:
+
+- `ModelsAsync()` returns `IReadOnlyList<CatalogueModel>` sorted by name (ordinal). `CatalogueModel`: `Id`, `Name`, `Efforts` (the thinking levels to offer), `DefaultEffort`, `CatalogueModel.AllEfforts`.
+- `TestKeyAsync(apiKey)` returns normally for a working key. Otherwise it throws `AiException` (401, 402, 429; any other status is `Server`). A network failure surfaces as `HttpRequestException`, as on the Mac, where `FixFailure.From` gives "Something went wrong.".
+
+## Gaps against the Swift core (`Packages/FixMyWordsCore`), file by file
+
+| Swift file | Status in C# |
+| --- | --- |
+| `AI/AIClient.swift`, `AI/OpenRouterClient.swift`, `AI/PromptBuilder.swift` | Ported. `OpenRouterClient.invalidate()` has no equivalent: the shell owns the `HttpClient`. |
+| `Commands/*` | Ported. The Mac app sets a broken `commands.json` aside; the Windows core only falls back to the built-ins and leaves the broken file where it is (the shell may rename it). |
+| `Diff/WordDiff.swift` | Ported with Myers' algorithm. **Known gap:** when several shortest diffs exist, Swift's `difference(from:)` can pick a different one. In 500 random tie-heavy inputs, 447 matched exactly; every one was equally short. The cause was not found: a literal port of the paper's algorithm, with and without common-prefix and common-suffix trimming, forward or reversed, did not match Swift on ties. |
+| `History/HistoryStore.swift` | Ported. `IsEnabled` is not saved by the core (Mac: `UserDefaults` key `historyEnabled`); the shell saves it. The Mac sets the file to owner-only (0600); Windows relies on a per-user folder. |
+| `Session/FixFailure.swift` | Ported; messages come from `errors.json` (`windows` entries). |
+| `Session/FixSession.swift` | The retry and backup rules, clean-up, edges, no-changes, instant-apply and the diff limit are in `FixRunner`. **Not ported (shell work):** the state machine for the panel (streaming, review, pasteRefused, done), `Accept`, the paste itself, the paste-refused path, `copyResult`, Cancel. The shell must call `HistoryStore.Add` after a successful paste and after Copy, as the Mac does. A paste-refused result must not be added to history. |
+| `AppSettings.swift` | Not ported: it is `UserDefaults` storage. The shell must store the main and backup model id and thinking level (a model with no thinking setting is `Effort = null`; missing means "use `ModelChoice.DefaultPrimary` / `DefaultBackup`"). The Mac's debug-only overrides for the server address, the timeout and the key service have no equivalent. |
+| `Secrets/KeychainStore.swift` | Shell: Credential Manager. |
+| `Text/TextAccess.swift`, `Text/SystemTextAccess.swift`, `Text/ClipboardSnapshot.swift` | Shell: reading the selection, the paste with its focus check, and the clipboard save and restore. The core only defines `CaptureException` for the errors. |
+
 ## Not in the core yet
 
-Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credential Manager, start at login, administrator-window detection, the model list fetch (`/models`) and the Test key call.
+Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credential Manager, start at login, administrator-window detection.
 
 ## Windows app: choices worth knowing
 
@@ -82,3 +119,7 @@ Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credent
 - **First run.** With no key stored, the app opens Settings on the key box and sends nothing to the network until a key exists. The model list is fetched only once a key is stored.
 - **One copy.** A second launch shows "Fix My Words is already running" and exits.
 - **High DPI.** The app manifest asks for per-monitor DPI awareness (version 2). Panels scale to the screen they open on.
+
+## Tests
+
+The tests were last run at 86 passing. After that, no build or test was run (the Admiral's instruction). The shared cases in `shared/tests/` are not yet run against the C# core: that test class was not written.

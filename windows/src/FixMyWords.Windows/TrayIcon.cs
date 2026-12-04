@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 
 namespace FixMyWords.Windows;
 
@@ -26,8 +27,17 @@ public static class TrayIcon
             using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.DrawString("F", font, Brushes.White, new RectangleF(0, 1, 32, 32), format);
         }
-        // Clone so the icon owns its own handle and the bitmap can go.
-        using var temp = Icon.FromHandle(bitmap.GetHicon());
-        return (Icon)temp.Clone();
+        // Clone so the icon owns its own handle, then free the handle GetHicon made: Icon.FromHandle does
+        // not own it, so disposing the temporary icon would not.
+        var handle = bitmap.GetHicon();
+        try
+        {
+            using var temp = Icon.FromHandle(handle);
+            return (Icon)temp.Clone();
+        }
+        finally { DestroyIcon(handle); }
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
 }

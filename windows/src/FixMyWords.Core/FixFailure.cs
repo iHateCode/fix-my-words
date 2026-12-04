@@ -10,7 +10,7 @@ public enum FailureAction { OpenSettings, OpenOpenRouter, OpenSystemSettings, Re
 public sealed record FixFailure(string Message, FailureAction? Action)
 {
     /// This app's key in errors.json's `perSystem` maps.
-    public const string System = "windows";
+    public const string SystemKey = "windows";
 
     public static FixFailure From(Exception error)
     {
@@ -33,7 +33,7 @@ public sealed record FixFailure(string Message, FailureAction? Action)
             case CaptureException: kind = "nothingSelected"; break;
             default: kind = "other"; break;
         }
-        return ErrorTable.Shared.Outcome(kind, reason, System);
+        return ErrorTable.Shared.Outcome(kind, reason, SystemKey);
     }
 }
 

@@ -13,10 +13,11 @@ public sealed class ShortcutBox : Panel
     public static event Action<bool>? RecordingChanged;
 
     private readonly Recorder _box = new() { Left = 0, Top = 0, Width = 200 };
-    private readonly Button _suggest = new() { Left = 206, Top = -1, Width = 110, Height = 25, Text = Strings.Suggestions };
+    private readonly Button _suggest = new() { Left = 206, Top = 0, Width = 110, Height = 23, Text = Strings.Suggestions };
     private readonly Label _message = new() { Left = 0, Top = 27, Width = 365, Height = 32, AccessibleRole = AccessibleRole.StaticText };
     private readonly ContextMenuStrip _menu = new();
     private string? _committed;
+    private string? _saved; // what SetValue was given: Backspace on a box that cannot be empty puts this back
 
     /// <summary>The shortcut shown, as a label, or null for none.</summary>
     public string? Value => _committed;
@@ -28,9 +29,6 @@ public sealed class ShortcutBox : Panel
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public IReadOnlySet<string> Taken { get; set; } = new HashSet<string>();
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] public string TakenMessage { get; init; } = Strings.ShortcutUsed;
 
-    /// <summary>The controls that take the focus, in tab order, for <see cref="A11y.Order"/>.</summary>
-    public Control[] Stops => new Control[] { _box, _suggest };
-
     public ShortcutBox(string accessibleName, string? initialLabel)
     {
         Width = 365;
@@ -38,6 +36,8 @@ public sealed class ShortcutBox : Panel
         _box.Named(accessibleName, Strings.ShortcutPressKeys);
         _suggest.Named(Strings.Suggestions + ": " + accessibleName);
         _box.PlaceholderText = Strings.ShortcutRecorderHint;
+        _box.TabIndex = 0; // tab order inside this panel; the panel itself is ordered by the form
+        _suggest.TabIndex = 1;
         SetValue(initialLabel);
 
         foreach (var s in Core.SafeShortcuts.All)
@@ -57,6 +57,7 @@ public sealed class ShortcutBox : Panel
     public void SetValue(string? label)
     {
         _committed = label is not null && Core.Shortcut.TryParse(label, out var s) && Core.SafeShortcuts.IsSafe(s!) ? s!.Label : null;
+        _saved = _committed;
         _box.Text = _committed ?? "";
         _message.Text = "";
     }
@@ -69,7 +70,7 @@ public sealed class ShortcutBox : Panel
         if (plain && (key == Keys.Back || key == Keys.Delete))
         {
             if (AllowEmpty) { _committed = null; _box.Text = ""; _message.Text = ""; }
-            else Reset();
+            else { _committed = _saved; Reset(); }
             return;
         }
 
@@ -78,8 +79,18 @@ public sealed class ShortcutBox : Panel
         if (keyData.HasFlag(Keys.Alt)) modifiers |= Core.ShortcutModifiers.Alt;
         if (keyData.HasFlag(Keys.Shift)) modifiers |= Core.ShortcutModifiers.Shift;
         if (WindowsKeyDown()) modifiers |= Core.ShortcutModifiers.Windows;
-        Commit(new Core.Shortcut(modifiers, key.ToString()));
+        Commit(new Core.Shortcut(modifiers, KeyName(key)));
     }
+
+    // Some Keys values have two names and ToString picks one the spec does not use.
+    private static string KeyName(Keys key) => key switch
+    {
+        Keys.PageDown => "PageDown",
+        Keys.OemQuestion => "OemQuestion",
+        Keys.OemOpenBrackets => "OemOpenBrackets",
+        Keys.OemCloseBrackets => "OemCloseBrackets",
+        _ => key.ToString(),
+    };
 
     // The Windows key does not reach ProcessCmdKey, so ask the keyboard state.
     private static bool WindowsKeyDown() =>

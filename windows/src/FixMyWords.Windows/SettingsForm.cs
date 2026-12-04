@@ -19,6 +19,7 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _primaryThinking = Thinking(126);
     private readonly ComboBox _backup = Model(176);
     private readonly ComboBox _backupThinking = Thinking(176);
+    private bool _loadingModels;
     private Button _test = null!, _saveButton = null!;
     private bool _hasKey; // a key is in Credential Manager; Test key needs one
     private ShortcutBox _hotkey = null!; // built in BuildGeneral, from the saved shortcut
@@ -150,7 +151,7 @@ public sealed class SettingsForm : Form
         save.Named(Strings.Save);
         explain.Named(Strings.FirstRunExplanation);
         link.Named(Strings.GetAKey);
-        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey.Stops[0], _hotkey.Stops[1], _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
+        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -228,6 +229,8 @@ public sealed class SettingsForm : Form
 
     private async Task LoadModelsAsync()
     {
+        if (_loadingModels) return; // one load at a time, or each model id would be listed twice
+        _loadingModels = true;
         try
         {
             var models = await new Core.OpenRouterCatalogue(_http, _openRouter).ModelsAsync();
@@ -248,6 +251,7 @@ public sealed class SettingsForm : Form
                 A11y.Announce(_guide, Strings.GuideModelListFailed);
             }
         }
+        finally { _loadingModels = false; }
     }
 
     private async Task TestKeyAsync()

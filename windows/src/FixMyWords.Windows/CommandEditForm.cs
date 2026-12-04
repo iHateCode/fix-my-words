@@ -50,7 +50,7 @@ public sealed class CommandEditForm : Form
         _instant.Named(Strings.ApplyInstantly);
         ok.Named(Strings.Save);
         cancel.Named(Strings.Cancel);
-        A11y.Order(_name, _instruction, _instant, _hotkey.Stops[0], _hotkey.Stops[1], ok, cancel);
+        A11y.Order(_name, _instruction, _instant, _hotkey, ok, cancel);
 
         Controls.AddRange(new Control[]
         {

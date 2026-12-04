@@ -24,7 +24,7 @@ public sealed class PreviewForm : Form
     /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
     public Task<Core.FailureAction?> Outcome => _closed.Task;
 
-    /// <summary>True when the user pressed Accept on a finished result.</summary>
+    /// <summary>True when the user pressed Accept on a finished result, or Copy after a refused paste.</summary>
     public bool Accepted { get; private set; }
 
     /// <summary>Raised when the user cancels or closes while the fix is still running.</summary>
@@ -144,6 +144,23 @@ public sealed class PreviewForm : Form
         A11y.Announce(this, message);
         _cancel.Text = Strings.Close;
         _cancel.Focus();
+    }
+
+    /// <summary>
+    /// The paste was refused: says so, shows the result, and offers Copy in place of Accept.
+    /// Nothing is on the clipboard until the user presses Copy.
+    /// </summary>
+    public void ShowPasteRefused(string result)
+    {
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Text = Strings.PasteRefused + Environment.NewLine + Environment.NewLine + result; // plain text only
+        _accept.Text = Strings.Copy;
+        _accept.Named(Strings.Copy);
+        _accept.Enabled = true;
+        _cancel.Text = Strings.Close;
+        _accept.Focus();
+        A11y.Announce(this, Strings.PasteRefused);
     }
 
     private void AppendSpan(Core.DiffSpan span)

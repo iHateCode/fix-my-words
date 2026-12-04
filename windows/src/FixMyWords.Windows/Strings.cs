@@ -16,7 +16,6 @@ public static class Strings
 
     // Messages (tray balloons)
     public const string AdminWindow = "Fix My Words can't read text from administrator windows.";
-    public const string PasteSkipped = "The text box changed, so nothing was pasted. The result is copied: press Ctrl+V to paste it.";
 
     // Hotkeys
     public const string ShortcutInUse = "That shortcut is in use by another app. Pick a different one in Settings.";
@@ -27,6 +26,8 @@ public static class Strings
     // Panels
     public const string Accept = "Accept";
     public const string Cancel = "Cancel";
+    public const string Copy = "Copy";
+    public const string PasteRefused = "Nothing was pasted, because your text box changed or couldn't be confirmed.";
     public const string NoChanges = "No changes needed.";
     public const string ActionOpenSettings = "Open Settings";
     public const string ActionOpenOpenRouter = "Open OpenRouter";

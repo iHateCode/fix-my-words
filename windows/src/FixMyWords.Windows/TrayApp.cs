@@ -196,7 +196,7 @@ public sealed class TrayApp : ApplicationContext
 
             if (result.Status is Core.FixStatus.Applied)
             {
-                await DeliverAsync(selected, result.Result, command, target);
+                await DeliverAsync(selected, result.Result, command, target, cursor);
                 return null;
             }
 
@@ -216,21 +216,32 @@ public sealed class TrayApp : ApplicationContext
 
             var action = await panel.Outcome;
             if (action != null) return action;
-            if (panel.Accepted) await DeliverAsync(selected, result.Result, command, target);
+            if (panel.Accepted) await DeliverAsync(selected, result.Result, command, target, cursor);
             return null;
         }
         finally { panel?.Dispose(); }
     }
 
-    /// <summary>Pastes the result, or, if the user has moved on, copies it instead and says so.</summary>
-    private async Task DeliverAsync(string original, string result, Core.Command command, TargetInfo target)
+    /// <summary>
+    /// Pastes the result and saves it to history. If the paste is refused (the user has moved on, or Windows
+    /// blocked the keys), nothing is pasted or saved and the user's clipboard is left as it was. A panel then
+    /// offers Copy; only a Copy puts the result on the clipboard and saves it to history, as on the Mac.
+    /// </summary>
+    private async Task DeliverAsync(string original, string result, Core.Command command, TargetInfo target, Point cursor)
     {
-        if (!await _clipboard.PasteTextAsync(result, target))
+        if (await _clipboard.PasteTextAsync(result, target))
         {
-            _clipboard.CopyText(result);
-            Log.Note("paste", "skipped: target no longer focused");
-            Notify(Strings.PasteSkipped);
+            if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
+            return;
         }
+
+        Log.Note("paste", "refused");
+        using var panel = new PreviewForm(cursor);
+        panel.Show();
+        panel.ShowPasteRefused(result);
+        await panel.Outcome;
+        if (!panel.Accepted) return;
+        _clipboard.CopyText(result);
         if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
     }
 

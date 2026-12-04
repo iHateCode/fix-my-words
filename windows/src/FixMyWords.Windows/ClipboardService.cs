@@ -43,7 +43,8 @@ public sealed class ClipboardService
 
     /// <summary>
     /// Pastes <paramref name="text"/> as plain text into the target, then restores the clipboard.
-    /// Returns false, pasting nothing, when the target window or control no longer has the focus.
+    /// Returns false, pasting nothing, when the target window or control no longer has the focus, or when
+    /// Windows refuses the key presses. The user's clipboard is put back in every case.
     /// </summary>
     public async Task<bool> PasteTextAsync(string text, TargetInfo target)
     {
@@ -56,14 +57,14 @@ public sealed class ClipboardService
         try
         {
             SetPlainText(text);
-            SendChord(VK_CONTROL, VK_V);
+            if (!SendChord(VK_CONTROL, VK_V)) return false; // blocked, for example by a higher-trust window
             await Task.Delay(250); // let the target read the clipboard before we restore it
+            return true;
         }
         finally { Restore(saved); }
-        return true;
     }
 
-    /// <summary>Leaves the result on the clipboard as plain text, kept out of clipboard history, for the user to paste.</summary>
+    /// <summary>Puts the result on the clipboard as plain text, kept out of clipboard history. Only when the user presses Copy.</summary>
     public void CopyText(string text) => SetPlainText(text);
 
     private static void SetPlainText(string text)
@@ -115,7 +116,8 @@ public sealed class ClipboardService
         return false;
     }
 
-    private static void SendChord(ushort modifier, ushort key)
+    /// <summary>Returns false when Windows did not take every key press.</summary>
+    private static bool SendChord(ushort modifier, ushort key)
     {
         INPUT Key(ushort vk, bool up) => new()
         {
@@ -123,7 +125,7 @@ public sealed class ClipboardService
             u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0 } },
         };
         var inputs = new[] { Key(modifier, false), Key(key, false), Key(key, true), Key(modifier, true) };
-        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
     }
 
     // Save every format that can be read. Formats converted on demand may fail; those are skipped.

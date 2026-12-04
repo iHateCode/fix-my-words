@@ -9,7 +9,7 @@ Files that both the Mac app (Swift) and the future Windows app (C#) load. A chan
 | `errors.json` | One row per error kind: the message and the button | Each app's failure message code | JSON, see below |
 | `tests/` | Shared test cases: input, expected output, one-line reason | Each app's unit tests | JSON |
 
-Only `tests/` does not exist yet.
+`tests/` has its own README, which also says which diff method both apps must copy.
 
 ## How the Swift package loads these files
 

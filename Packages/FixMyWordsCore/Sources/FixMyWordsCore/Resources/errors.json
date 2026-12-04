@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "actions": {
+    "openSettings": "Open the app's Settings window",
+    "openOpenRouter": "Open https://openrouter.ai/settings/credits",
+    "openSystemSettings": "Open the system privacy page for the permission",
+    "retry": "Try the same fix again"
+  },
+  "errors": [
+    {
+      "kind": "noKey",
+      "covers": ["AIError.noKey"],
+      "message": "No OpenRouter key yet.",
+      "action": "openSettings"
+    },
+    {
+      "kind": "unauthorized",
+      "covers": ["AIError.unauthorized"],
+      "message": "OpenRouter didn't accept your key.",
+      "action": "openSettings"
+    },
+    {
+      "kind": "outOfCredit",
+      "covers": ["AIError.outOfCredit"],
+      "message": "Your OpenRouter credit or spending limit has run out.",
+      "action": "openOpenRouter"
+    },
+    {
+      "kind": "refused",
+      "covers": ["AIError.badRequest", "AIError.blocked"],
+      "message": "OpenRouter refused this request.",
+      "messageWithReason": "OpenRouter refused this request: {reason}",
+      "action": "openSettings"
+    },
+    {
+      "kind": "noAnswer",
+      "covers": ["AIError.rateLimited", "AIError.server", "AIError.network", "AIError.emptyAnswer", "AIError.incomplete", "AIError.badResponse"],
+      "message": "OpenRouter didn't answer.",
+      "action": "retry"
+    },
+    {
+      "kind": "timedOut",
+      "covers": ["AIError.timedOut"],
+      "message": "OpenRouter took longer than 60 seconds.",
+      "action": "retry"
+    },
+    {
+      "kind": "noPermission",
+      "covers": ["CaptureError.noPermission"],
+      "perSystem": {
+        "mac": {
+          "message": "Fix My Words needs Accessibility permission.",
+          "action": "openSystemSettings"
+        },
+        "windows": {
+          "message": "Fix My Words can't reach the text in this window. If the app is running as administrator, close it and try again.",
+          "action": null
+        }
+      }
+    },
+    {
+      "kind": "nothingSelected",
+      "covers": ["CaptureError.nothingSelected", "CaptureError.copyTimedOut"],
+      "message": "Select some text first.",
+      "action": null
+    },
+    {
+      "kind": "other",
+      "covers": ["any other error"],
+      "message": "Something went wrong.",
+      "action": "retry"
+    }
+  ]
+}

@@ -6,10 +6,10 @@ Files that both the Mac app (Swift) and the future Windows app (C#) load. A chan
 | --- | --- | --- | --- |
 | `system-prompt.txt` | The system prompt sent with every request | Each app's prompt builder | Plain UTF-8 text, no trailing newline |
 | `commands.json` | The five built-in commands, with their fixed ids | Each app's built-in command list | JSON, same shape as the command file (`version`, `commands`) |
-| `errors.json` | One row per error kind: the message and the button | Each app's failure message code | JSON |
+| `errors.json` | One row per error kind: the message and the button | Each app's failure message code | JSON, see below |
 | `tests/` | Shared test cases: input, expected output, one-line reason | Each app's unit tests | JSON |
 
-Only `README.md`, `system-prompt.txt` and `commands.json` exist so far. The other files are added piece by piece.
+Only `tests/` does not exist yet.
 
 ## How the Swift package loads these files
 
@@ -21,3 +21,11 @@ A Swift package can only bundle files inside its own folder, so it cannot read `
 - When you change a file here, copy it over the package copy in the same commit. The test fails if you forget.
 
 A symlink was not used: the Mac app build goes through Xcode, and a symlinked resource may be bundled as a dangling link.
+
+## `errors.json`
+
+`errors` is a list of rows. Each row has a `kind`, a `covers` list (the Mac error cases it stands for, as a guide for the Windows app), and either `message` and `action`, or a `perSystem` map with a `message` and `action` for each of `mac` and `windows`.
+
+- `action` is one of the names under `actions`, or `null` for no button (the panel then closes after 2 seconds).
+- `messageWithReason` is used instead of `message` when the error carries a reason; `{reason}` is replaced by that text.
+- Only the `noPermission` row differs per system. The `mac` text is today's Mac message. The `windows` text is a first draft written for this file, not yet shown in any app: the Windows work should confirm or change it.

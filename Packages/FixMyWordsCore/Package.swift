@@ -10,7 +10,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "FixMyWordsCore", dependencies: ["KeyboardShortcuts"],
-                resources: [.copy("Resources/system-prompt.txt"), .copy("Resources/commands.json")]),
+                resources: [.copy("Resources/system-prompt.txt"), .copy("Resources/commands.json"),
+                            .copy("Resources/errors.json")]),
         .testTarget(name: "FixMyWordsCoreTests", dependencies: ["FixMyWordsCore"]),
     ]
 )

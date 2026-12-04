@@ -49,3 +49,10 @@ let sharedFolder = URL(fileURLWithPath: #filePath)
     }
     #expect(BuiltInCommands.defaultCommand(for: "nope") == nil)
 }
+
+@Test func bundledCopiesAreIdenticalToSharedFiles() throws {
+    for (name, ext) in [("system-prompt", "txt"), ("commands", "json"), ("errors", "json")] {
+        let shared = try Data(contentsOf: sharedFolder.appendingPathComponent("\(name).\(ext)"))
+        #expect(SharedResources.data(name, ext) == shared, "\(name).\(ext)")
+    }
+}

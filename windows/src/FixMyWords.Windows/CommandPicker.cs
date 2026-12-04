@@ -12,7 +12,7 @@ public sealed class CommandPicker : Form
     public CommandPicker(IReadOnlyList<Core.Command> commands, Point cursor)
     {
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
-        Text = "Fix My Words";
+        Text = Strings.AppName;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         TopMost = true;
@@ -20,7 +20,7 @@ public sealed class CommandPicker : Form
         Size = new Size(240, 40 + commands.Count * 20);
 
         foreach (var c in commands) _list.Items.Add(c);
-        _list.Format += (_, e) => e.Value = ((Core.Command)e.ListItem!).Name is { Length: > 0 } n ? n : "Untitled";
+        _list.Format += (_, e) => e.Value = ((Core.Command)e.ListItem!).Name is { Length: > 0 } n ? n : Strings.Untitled;
         _list.FormattingEnabled = true;
         _list.SelectedIndex = 0;
         Controls.Add(_list);

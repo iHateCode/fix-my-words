@@ -2,39 +2,57 @@ using Core = FixMyWords.Core;
 
 namespace FixMyWords.Windows;
 
-/// <summary>Settings: General tab (key, models, shortcut, start at login) and Commands tab.</summary>
+/// <summary>Settings: General tab (key, models, thinking, shortcut, history, start at login) and Commands tab.</summary>
 public sealed class SettingsForm : Form
 {
     private readonly AppSettings _settings;
     private readonly Core.CommandStore _store;
+    private readonly HistoryStore _historyStore;
     private readonly HttpClient _http;
 
     // General
     private readonly TextBox _key = new() { UseSystemPasswordChar = true, Left = 12, Top = 28, Width = 340 };
     // Editable drop-downs: pick from the OpenRouter list, or type any model id. Empty uses the built-in default.
-    private readonly ComboBox _primary = new() { Left = 12, Top = 78, Width = 340, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
-    private readonly ComboBox _backup = new() { Left = 12, Top = 128, Width = 340, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
-    private readonly Dictionary<string, string?> _efforts = new(); // model id to its default thinking level
+    private readonly ComboBox _primary = Model(78);
+    private readonly ComboBox _primaryThinking = Thinking(78);
+    private readonly ComboBox _backup = Model(128);
+    private readonly ComboBox _backupThinking = Thinking(128);
     private readonly ComboBox _hotkey = new() { Left = 12, Top = 178, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly CheckBox _startup = new() { Left = 12, Top = 212, Width = 340, Text = "Start Fix My Words at login" };
+    private readonly CheckBox _history = new() { Left = 12, Top = 212, Width = 340, Text = Strings.KeepHistory };
+    private readonly CheckBox _startup = new() { Left = 12, Top = 238, Width = 340, Text = Strings.StartAtLogin };
+    private readonly Dictionary<string, Core.CatalogueModel> _catalogue = new();
 
     // Commands
     private readonly ListBox _list = new() { Left = 12, Top = 12, Width = 230, Height = 230, IntegralHeight = false };
 
-    public SettingsForm(AppSettings settings, Core.CommandStore store, HttpClient http)
+    private static ComboBox Model(int top) => new()
     {
-        _http = http;
+        Left = 12, Top = top, Width = 200, DropDownStyle = ComboBoxStyle.DropDown,
+        AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems,
+    };
+
+    private static ComboBox Thinking(int top) => new() { Left = 222, Top = top, Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
+
+    private sealed record Level(string Id)
+    {
+        public override string ToString() => Strings.Thinking(Id);
+    }
+
+    public SettingsForm(AppSettings settings, Core.CommandStore store, HistoryStore history, HttpClient http)
+    {
         _settings = settings;
         _store = store;
-        Text = "Fix My Words settings";
+        _historyStore = history;
+        _http = http;
+        Text = Strings.SettingsTitle;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(400, 340);
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
-        var general = new TabPage("General");
-        var commands = new TabPage("Commands");
+        var general = new TabPage(Strings.TabGeneral);
+        var commands = new TabPage(Strings.TabCommands);
         tabs.TabPages.Add(general);
         tabs.TabPages.Add(commands);
         Controls.Add(tabs);
@@ -46,29 +64,61 @@ public sealed class SettingsForm : Form
     private void BuildGeneral(TabPage page)
     {
         _startup.Checked = StartupRegistration.IsEnabled();
-        _key.PlaceholderText = CredentialStore.Read() is null ? "OpenRouter API key" : "Key saved. Type to replace.";
+        _history.Checked = _settings.HistoryEnabled;
+        _key.PlaceholderText = CredentialStore.Read() is null ? Strings.KeyPlaceholder : Strings.KeySavedPlaceholder;
         foreach (var h in AppSettings.Hotkeys) _hotkey.Items.Add(h.Label);
         _hotkey.SelectedItem = _settings.Hotkey;
         if (_hotkey.SelectedIndex < 0) _hotkey.SelectedIndex = 0;
+
         _primary.Text = _settings.PrimaryModel;
         _backup.Text = _settings.BackupModel;
+        ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, _settings.PrimaryEffort);
+        ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, _settings.BackupEffort);
+        // Picking another model changes which levels it offers.
+        _primary.TextChanged += (_, _) => ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, null);
+        _backup.TextChanged += (_, _) => ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, null);
 
-        var test = new Button { Text = "Test key", Left = 12, Top = 270, Width = 90 };
+        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 270, Width = 90 };
         test.Click += async (_, _) => await TestKeyAsync(test);
-        var save = new Button { Text = "Save", Left = 277, Top = 270, Width = 75 };
+        var save = new Button { Text = Strings.Save, Left = 277, Top = 270, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
 
         page.Controls.AddRange(new Control[]
         {
-            new Label { Left = 12, Top = 10, AutoSize = true, Text = "OpenRouter key (stored in Windows Credential Manager)" }, _key,
-            new Label { Left = 12, Top = 60, AutoSize = true, Text = "Main model" }, _primary,
-            new Label { Left = 12, Top = 110, AutoSize = true, Text = "Backup model" }, _backup,
-            new Label { Left = 12, Top = 160, AutoSize = true, Text = "Shortcut that opens the command list" }, _hotkey,
-            _startup, test, save,
+            new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelKey }, _key,
+            new Label { Left = 12, Top = 60, AutoSize = true, Text = Strings.LabelMainModel }, _primary,
+            new Label { Left = 222, Top = 60, AutoSize = true, Text = Strings.LabelThinking }, _primaryThinking,
+            new Label { Left = 12, Top = 110, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
+            new Label { Left = 222, Top = 110, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
+            new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
+            _history, _startup, test, save,
         });
         _ = LoadModelsAsync(); // fills the drop-downs; typing a model id works without it
     }
+
+    // Fills the thinking box with the levels this model offers, as the Mac settings do.
+    // Not offered (or the list not loaded): the box is disabled and no level is sent for a model the user chose.
+    private void ShowLevels(ComboBox model, ComboBox thinking, string defaultId, string? saved)
+    {
+        var id = model.Text.Trim().Length > 0 ? model.Text.Trim() : defaultId;
+        thinking.Items.Clear();
+        if (_catalogue.TryGetValue(id, out var m) && m.Efforts.Count > 0)
+        {
+            foreach (var level in m.Efforts) thinking.Items.Add(new Level(level));
+            var wanted = saved != null && m.Efforts.Contains(saved) ? saved : m.DefaultEffort;
+            thinking.SelectedItem = thinking.Items.Cast<Level>().FirstOrDefault(l => l.Id == wanted);
+            thinking.Enabled = true;
+        }
+        else
+        {
+            thinking.Items.Add(Strings.ThinkingNotOffered);
+            thinking.SelectedIndex = 0;
+            thinking.Enabled = false;
+        }
+    }
+
+    private string? ChosenLevel(ComboBox thinking) => thinking.Enabled && thinking.SelectedItem is Level l ? l.Id : null;
 
     private async Task LoadModelsAsync()
     {
@@ -76,25 +126,27 @@ public sealed class SettingsForm : Form
         {
             var models = await new Core.OpenRouterCatalogue(_http).ModelsAsync();
             if (IsDisposed) return;
-            foreach (var m in models) _efforts[m.Id] = m.DefaultEffort;
+            foreach (var m in models) _catalogue[m.Id] = m;
             var ids = models.Select(m => (object)m.Id).ToArray();
             _primary.Items.AddRange(ids);
             _backup.Items.AddRange(ids);
+            ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, _settings.PrimaryEffort);
+            ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, _settings.BackupEffort);
         }
-        catch { /* offline: the boxes stay free text */ }
+        catch { /* offline: the boxes stay free text and the thinking boxes stay off */ }
     }
 
     private async Task TestKeyAsync(Button button)
     {
         var key = _key.Text.Trim().Length > 0 ? _key.Text.Trim() : CredentialStore.Read();
-        if (string.IsNullOrEmpty(key)) { MessageBox.Show("Type a key first.", "Fix My Words"); return; }
+        if (string.IsNullOrEmpty(key)) { MessageBox.Show(Strings.TypeAKey, Strings.AppName); return; }
         button.Enabled = false;
         try
         {
             await new Core.OpenRouterCatalogue(_http).TestKeyAsync(key);
-            MessageBox.Show("The key works.", "Fix My Words");
+            MessageBox.Show(Strings.KeyWorks, Strings.AppName);
         }
-        catch (Exception e) { MessageBox.Show(Core.FixFailure.From(e).Message, "Fix My Words"); }
+        catch (Exception e) { MessageBox.Show(Core.FixFailure.From(e).Message, Strings.AppName); }
         finally { button.Enabled = true; }
     }
 
@@ -105,26 +157,29 @@ public sealed class SettingsForm : Form
             var label = (string)_hotkey.SelectedItem!;
             if (_settings.CommandHotkeys.ContainsValue(label))
             {
-                MessageBox.Show("A command already uses that shortcut. Pick another.", "Fix My Words");
+                MessageBox.Show(Strings.ShortcutUsedByCommand, Strings.AppName);
                 return;
             }
             if (_key.Text.Trim().Length > 0) CredentialStore.Save(_key.Text.Trim());
             StartupRegistration.SetEnabled(_startup.Checked);
             _settings.Hotkey = label;
-            // The saved level stays only when the model did not change; a new model gets its listed level, or none.
-            var oldPrimary = _settings.PrimaryModel;
-            var oldBackup = _settings.BackupModel;
             _settings.PrimaryModel = _primary.Text.Trim();
             _settings.BackupModel = _backup.Text.Trim();
-            if (_efforts.TryGetValue(_settings.PrimaryModel, out var pe)) _settings.PrimaryEffort = pe;
-            else if (_settings.PrimaryModel != oldPrimary) _settings.PrimaryEffort = null;
-            if (_efforts.TryGetValue(_settings.BackupModel, out var be)) _settings.BackupEffort = be;
-            else if (_settings.BackupModel != oldBackup) _settings.BackupEffort = null;
+            _settings.PrimaryEffort = ChosenLevel(_primaryThinking);
+            _settings.BackupEffort = ChosenLevel(_backupThinking);
+
+            var turnedOff = _settings.HistoryEnabled && !_history.Checked;
+            _settings.HistoryEnabled = _history.Checked;
             _settings.Save();
+            // Off means nothing is written from now on; ask about what is already stored.
+            if (turnedOff && _historyStore.Entries.Count > 0 &&
+                MessageBox.Show(Strings.DeleteStoredHistory, Strings.AppName, MessageBoxButtons.YesNo) == DialogResult.Yes)
+                _historyStore.Clear();
+
             _key.Clear();
-            _key.PlaceholderText = "Key saved. Type to replace.";
+            _key.PlaceholderText = Strings.KeySavedPlaceholder;
         }
-        catch (Exception e) { MessageBox.Show(e.Message, "Fix My Words"); }
+        catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private void BuildCommands(TabPage page)
@@ -139,18 +194,18 @@ public sealed class SettingsForm : Form
         page.Controls.AddRange(new Control[]
         {
             _list,
-            B("Add", 12, (_, _) => Add()),
-            B("Edit", 44, (_, _) => Edit()),
-            B("Delete", 76, (_, _) => Delete()),
-            B("Reset this one", 108, (_, _) => Reset(all: false)),
-            B("Reset all", 140, (_, _) => Reset(all: true)),
-            B("Import…", 188, (_, _) => Import()),
-            B("Export…", 220, (_, _) => Export()),
+            B(Strings.Add, 12, (_, _) => Add()),
+            B(Strings.Edit, 44, (_, _) => Edit()),
+            B(Strings.Delete, 76, (_, _) => Delete()),
+            B(Strings.ResetThis, 108, (_, _) => Reset(all: false)),
+            B(Strings.ResetAll, 140, (_, _) => Reset(all: true)),
+            B(Strings.Import, 188, (_, _) => Import()),
+            B(Strings.Export, 220, (_, _) => Export()),
         });
         page.Controls.Add(new Label
         {
             Left = 12, Top = 250, Width = 365, Height = 40,
-            Text = "Shortcuts are saved with this PC's settings, not in exported files. Import replaces the whole list.",
+            Text = Strings.CommandsNote,
         });
         Refill();
     }
@@ -166,7 +221,7 @@ public sealed class SettingsForm : Form
     private sealed record Item(Core.Command Command, string? Hotkey)
     {
         public override string ToString() =>
-            (Command.Name.Length > 0 ? Command.Name : "Untitled") + (Hotkey is null ? "" : "   (" + Hotkey + ")");
+            (Command.Name.Length > 0 ? Command.Name : Strings.Untitled) + (Hotkey is null ? "" : "   (" + Hotkey + ")");
     }
 
     private Core.Command? Selected => (_list.SelectedItem as Item)?.Command;
@@ -194,8 +249,8 @@ public sealed class SettingsForm : Form
     private void Delete()
     {
         if (Selected is not { } command) return;
-        if (_store.Commands.Count == 1) { MessageBox.Show("Keep at least one command.", "Fix My Words"); return; }
-        if (MessageBox.Show("Delete \"" + command.Name + "\"?", "Fix My Words", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (_store.Commands.Count == 1) { MessageBox.Show(Strings.KeepOneCommand, Strings.AppName); return; }
+        if (MessageBox.Show(Strings.ConfirmDelete(command.Name), Strings.AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         Save(_store.Commands.Where(c => c.Id != command.Id).ToList(), null, null, removedId: command.Id);
     }
 
@@ -205,22 +260,22 @@ public sealed class SettingsForm : Form
         {
             if (all)
             {
-                if (MessageBox.Show("Replace all commands with the built-in ones?", "Fix My Words", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                if (MessageBox.Show(Strings.ConfirmResetAll, Strings.AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                 _store.Save(Core.BuiltInCommands.All);
             }
             else if (Selected is { BuiltInId: not null } command) _store.ResetToDefault(command);
-            else { MessageBox.Show("Only built-in commands have a default to go back to.", "Fix My Words"); return; }
+            else { MessageBox.Show(Strings.OnlyBuiltInsReset, Strings.AppName); return; }
             PruneHotkeys();
             Refill(Selected?.Id);
         }
-        catch (Exception e) { MessageBox.Show(e.Message, "Fix My Words"); }
+        catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private void Import()
     {
-        using var dialog = new OpenFileDialog { Filter = "Command files (*.json)|*.json|All files|*.*" };
+        using var dialog = new OpenFileDialog { Filter = Strings.CommandFileFilter };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        if (MessageBox.Show("Importing replaces all your commands. Continue?", "Fix My Words", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (MessageBox.Show(Strings.ConfirmImport, Strings.AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         try
         {
             _store.ImportFile(dialog.FileName);
@@ -231,21 +286,21 @@ public sealed class SettingsForm : Form
         {
             MessageBox.Show(e.Kind switch
             {
-                Core.CommandImportErrorKind.UnsupportedVersion => "That file is from a newer version of Fix My Words.",
-                Core.CommandImportErrorKind.Empty => "That file has no commands.",
-                Core.CommandImportErrorKind.InvalidCommand => "The command \"" + e.Detail + "\" is too long.",
-                _ => "That is not a command file.",
-            }, "Fix My Words");
+                Core.CommandImportErrorKind.UnsupportedVersion => Strings.ImportNewerVersion,
+                Core.CommandImportErrorKind.Empty => Strings.ImportEmpty,
+                Core.CommandImportErrorKind.InvalidCommand => Strings.ImportTooLong(e.Detail),
+                _ => Strings.ImportNotACommandFile,
+            }, Strings.AppName);
         }
-        catch (IOException e) { MessageBox.Show(e.Message, "Fix My Words"); }
+        catch (IOException e) { MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private void Export()
     {
-        using var dialog = new SaveFileDialog { Filter = "Command files (*.json)|*.json", FileName = "fix-my-words-commands.json" };
+        using var dialog = new SaveFileDialog { Filter = "Command files (*.json)|*.json", FileName = Strings.ExportFileName };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try { _store.ExportFile(dialog.FileName); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MessageBox.Show(e.Message, "Fix My Words"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private void Save(IReadOnlyList<Core.Command> updated, Guid? id, string? hotkey, Guid? removedId = null)
@@ -262,7 +317,7 @@ public sealed class SettingsForm : Form
             _settings.Save();
             Refill(id);
         }
-        catch (Exception e) { MessageBox.Show(e.Message, "Fix My Words"); }
+        catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     // After a reset or an import, drop shortcuts of commands that no longer exist.

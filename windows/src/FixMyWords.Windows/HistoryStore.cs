@@ -13,8 +13,9 @@ public sealed class HistoryStore
 
     public HistoryStore()
     {
-        _entries = Read().Where(e => DateTime.UtcNow - e.Time < MaxAge).ToList();
-        Write();
+        var all = Read();
+        _entries = all.Where(e => DateTime.UtcNow - e.Time < MaxAge).ToList();
+        if (_entries.Count != all.Count) Write(); // rewrite only when something expired
     }
 
     public IReadOnlyList<HistoryEntry> Entries => _entries;

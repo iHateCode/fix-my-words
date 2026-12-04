@@ -14,6 +14,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- UI Automation client (System.Windows.Automation) ships with the WPF part of the desktop runtime. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <ProjectReference Include="../FixMyWords.Core/FixMyWords.Core.csproj" />
   </ItemGroup>
 

@@ -27,8 +27,8 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
         }
         var error = new Win32Exception().NativeErrorCode;
         return error == NativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED
-            ? "That shortcut is in use by another app. Pick a different one in Settings."
-            : "Could not register the shortcut (error " + error + ").";
+            ? Strings.ShortcutInUse
+            : Strings.ShortcutFailed(error);
     }
 
     public void UnregisterAll()

@@ -22,11 +22,12 @@ public sealed class CoreFixEngine : IFixEngine
         return await _runner.RunAsync(apiKey, text, command, primary, backup, quietRetry, partial, ct);
     }
 
-    // Empty means the default. A model the user typed or picked gets the effort Settings saved for it (maybe none).
+    // Empty means the default model. The thinking level is the one saved in Settings; none saved means the default
+    // model's own level, or no level for a model the user chose.
     private static Core.ModelChoice Choose(string id, string? effort, Core.ModelChoice fallback)
     {
         id = id.Trim();
-        if (id.Length == 0 || id == fallback.Id) return fallback;
+        if (id.Length == 0 || id == fallback.Id) return new Core.ModelChoice(fallback.Id, effort ?? fallback.Effort);
         return new Core.ModelChoice(id, effort);
     }
 }

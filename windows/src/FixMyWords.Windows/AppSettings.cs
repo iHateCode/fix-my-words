@@ -28,6 +28,9 @@ public sealed class AppSettings
     /// <summary>Command id to shortcut label. A command with a shortcut runs at once, with no picker.</summary>
     public Dictionary<string, string> CommandHotkeys { get; set; } = new();
 
+    /// <summary>Off means nothing is written to the history.</summary>
+    public bool HistoryEnabled { get; set; } = true;
+
     /// <summary>Empty means the built-in default.</summary>
     public string PrimaryModel { get; set; } = "";
     public string BackupModel { get; set; } = "";

@@ -25,7 +25,7 @@ public static class CredentialStore
                 Persist = NativeMethods.CRED_PERSIST_LOCAL_MACHINE,
             };
             if (!NativeMethods.CredWrite(ref cred, 0))
-                throw new InvalidOperationException("Could not save the key (error " + Marshal.GetLastWin32Error() + ").");
+                throw new InvalidOperationException(Strings.KeyNotSaved(Marshal.GetLastWin32Error()));
         }
         finally
         {

@@ -1,0 +1,115 @@
+namespace FixMyWords.Windows;
+
+/// <summary>
+/// Every sentence the Windows shell shows, in one place so the wording is easy to review.
+/// Error messages for failed fixes are not here: they come from shared/errors.json.
+/// </summary>
+public static class Strings
+{
+    public const string AppName = "Fix My Words";
+
+    // Tray
+    public static string TrayHint(string shortcut) => "Select text, then press " + shortcut;
+    public const string MenuHistory = "History";
+    public const string MenuSettings = "Settings";
+    public const string MenuQuit = "Quit";
+
+    // Messages (tray balloons)
+    public const string AdminWindow = "Fix My Words can't read text from administrator windows.";
+    public const string PasteSkipped = "The text box changed, so nothing was pasted. The result is copied: press Ctrl+V to paste it.";
+
+    // Hotkeys
+    public const string ShortcutInUse = "That shortcut is in use by another app. Pick a different one in Settings.";
+    public static string ShortcutFailed(int error) => "Could not register the shortcut (error " + error + ").";
+    public const string ShortcutUsedByCommand = "A command already uses that shortcut. Pick another.";
+    public const string ShortcutUsed = "That shortcut is already used. Pick another.";
+
+    // Panels
+    public const string Accept = "Accept";
+    public const string Cancel = "Cancel";
+    public const string NoChanges = "No changes needed.";
+    public const string ActionOpenSettings = "Open Settings";
+    public const string ActionOpenOpenRouter = "Open OpenRouter";
+    public const string ActionOpenWindowsSettings = "Open Windows settings";
+    public const string ActionRetry = "Retry";
+    public const string Untitled = "Untitled";
+
+    // Credentials
+    public static string KeyNotSaved(int error) => "Could not save the key (error " + error + ").";
+
+    // Settings: general
+    public const string SettingsTitle = "Fix My Words settings";
+    public const string TabGeneral = "General";
+    public const string TabCommands = "Commands";
+    public const string LabelKey = "OpenRouter key (stored in Windows Credential Manager)";
+    public const string KeyPlaceholder = "OpenRouter API key";
+    public const string KeySavedPlaceholder = "Key saved. Type to replace.";
+    public const string LabelMainModel = "Main model";
+    public const string LabelBackupModel = "Backup model";
+    public const string LabelThinking = "Thinking";
+    public const string ThinkingNotOffered = "Not offered";
+    public const string LabelShortcut = "Shortcut that opens the command list";
+    public const string StartAtLogin = "Start Fix My Words at login";
+    public const string KeepHistory = "Keep a history of fixes";
+    public const string TestKey = "Test key";
+    public const string Save = "Save";
+    public const string TypeAKey = "Type a key first.";
+    public const string KeyWorks = "The key works.";
+    public const string DeleteStoredHistory = "History is now off. Delete the fixes already stored?";
+
+    // Thinking levels, as on the Mac
+    public static string Thinking(string level) => level switch
+    {
+        "none" => "Off",
+        "minimal" => "Minimal",
+        "low" => "Low",
+        "medium" => "Medium",
+        "high" => "High",
+        "xhigh" => "Extra high",
+        "max" => "Max",
+        _ => level,
+    };
+
+    // Settings: commands
+    public const string Add = "Add";
+    public const string Edit = "Edit";
+    public const string Delete = "Delete";
+    public const string ResetThis = "Reset this one";
+    public const string ResetAll = "Reset all";
+    public const string Import = "Import…";
+    public const string Export = "Export…";
+    public const string CommandsNote = "Shortcuts are saved with this PC's settings, not in exported files. Import replaces the whole list.";
+    public const string KeepOneCommand = "Keep at least one command.";
+    public static string ConfirmDelete(string name) => "Delete \"" + name + "\"?";
+    public const string ConfirmResetAll = "Replace all commands with the built-in ones?";
+    public const string OnlyBuiltInsReset = "Only built-in commands have a default to go back to.";
+    public const string ConfirmImport = "Importing replaces all your commands. Continue?";
+    public const string ImportNewerVersion = "That file is from a newer version of Fix My Words.";
+    public const string ImportEmpty = "That file has no commands.";
+    public static string ImportTooLong(string name) => "The command \"" + name + "\" is too long.";
+    public const string ImportNotACommandFile = "That is not a command file.";
+    public const string CommandFileFilter = "Command files (*.json)|*.json|All files|*.*";
+    public const string ExportFileName = "fix-my-words-commands.json";
+
+    // Command editor
+    public const string NewCommand = "New command";
+    public const string EditCommand = "Edit command";
+    public const string LabelName = "Name";
+    public const string LabelInstruction = "Instruction";
+    public const string ApplyInstantly = "Apply instantly (paste without the review step)";
+    public const string LabelCommandShortcut = "Shortcut (runs this command at once)";
+    public const string NoShortcut = "None";
+    public const string WriteInstruction = "Write an instruction first.";
+
+    // History
+    public const string HistoryTitle = "Fix My Words history";
+    public const string HistorySearch = "Search history";
+    public const string ColumnWhen = "When";
+    public const string ColumnCommand = "Command";
+    public const string ColumnOriginal = "Original";
+    public const string ColumnResult = "Result";
+    public const string ClearHistory = "Clear history";
+    public const string ConfirmClearHistory = "Delete all saved fixes?";
+    public const string HistoryOff = "History is off (see Settings).";
+    public static string HistoryDetail(string original, string result) => "Original:\r\n" + original + "\r\n\r\nResult:\r\n" + result;
+}

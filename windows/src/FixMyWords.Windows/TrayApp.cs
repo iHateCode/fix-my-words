@@ -32,19 +32,19 @@ public sealed class TrayApp : ApplicationContext
         // window holding the selection cannot be found reliably. The hotkey is the way to fix text.
         _hint = new ToolStripMenuItem { Enabled = false };
         menu.Items.Add(_hint);
-        menu.Items.Add("History", null, (_, _) => { using var f = new HistoryForm(_history); f.ShowDialog(); });
-        menu.Items.Add("Settings", null, (_, _) => OpenSettings());
+        menu.Items.Add(Strings.MenuHistory, null, (_, _) => { using var f = new HistoryForm(_history, _settings); f.ShowDialog(); });
+        menu.Items.Add(Strings.MenuSettings, null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Quit", null, (_, _) => ExitThread());
+        menu.Items.Add(Strings.MenuQuit, null, (_, _) => ExitThread());
 
-        _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = "Fix My Words", ContextMenuStrip = menu, Visible = true };
+        _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = Strings.AppName, ContextMenuStrip = menu, Visible = true };
 
         _hotkeys.Pressed += async id =>
         {
-            var window = NativeMethods.GetForegroundWindow();
-            if (id == PickerHotkeyId) { await FixAsync(window, null); return; }
+            var target = TargetInfo.Capture(); // before any panel of ours takes the focus
+            if (id == PickerHotkeyId) { await FixAsync(target, null); return; }
             if (_commandHotkeyIds.TryGetValue(id, out var commandId) && _commands.Commands.FirstOrDefault(c => c.Id == commandId) is { } command)
-                await FixAsync(window, command);
+                await FixAsync(target, command);
         };
         RegisterHotkeys();
     }
@@ -56,7 +56,7 @@ public sealed class TrayApp : ApplicationContext
         var problems = new List<string>();
 
         var main = Find(_settings.Hotkey) ?? AppSettings.Hotkeys[0];
-        _hint.Text = "Select text, then press " + main.Label;
+        _hint.Text = Strings.TrayHint(main.Label);
         if (_hotkeys.Register(PickerHotkeyId, main.Modifiers, main.Key) is { } p) problems.Add(p);
 
         var id = FirstCommandHotkeyId;
@@ -67,7 +67,7 @@ public sealed class TrayApp : ApplicationContext
             else _commandHotkeyIds[id] = command.Id;
             id++;
         }
-        if (problems.Count > 0) _tray.ShowBalloonTip(5000, "Fix My Words", problems[0], ToolTipIcon.Warning);
+        if (problems.Count > 0) _tray.ShowBalloonTip(5000, Strings.AppName, problems[0], ToolTipIcon.Warning);
     }
 
     private static (string Label, Keys Modifiers, Keys Key)? Find(string label)
@@ -78,21 +78,22 @@ public sealed class TrayApp : ApplicationContext
 
     private void OpenSettings()
     {
-        using var f = new SettingsForm(_settings, _commands, _http);
+        using var f = new SettingsForm(_settings, _commands, _history, _http);
         f.ShowDialog();
         RegisterHotkeys(); // commands and shortcuts may have changed, saved or not
     }
 
-    private async Task FixAsync(IntPtr window, Core.Command? preset)
+    private async Task FixAsync(TargetInfo target, Core.Command? preset)
     {
         if (_busy) return;
         _busy = true;
         try
         {
-            if (ElevationCheck.IsBlocked(window)) { Notify(ElevationCheck.Message); return; }
+            if (ElevationCheck.IsBlocked(target.Window)) { Notify(Strings.AdminWindow); return; }
 
+            // Panels open at the text caret when the app reports one, else at the mouse.
             NativeMethods.GetCursorPos(out var p);
-            var cursor = new Point(p.X, p.Y);
+            var cursor = target.Caret ?? new Point(p.X, p.Y);
 
             var key = CredentialStore.Read();
             if (string.IsNullOrEmpty(key))
@@ -120,7 +121,7 @@ public sealed class TrayApp : ApplicationContext
             var quietRetry = true;
             while (true)
             {
-                var action = await RunOnceAsync(selected, command, key, quietRetry, window, cursor);
+                var action = await RunOnceAsync(selected, command, key, quietRetry, target, cursor);
                 if (action != Core.FailureAction.Retry) { HandleAction(action); break; }
                 quietRetry = false; // the Retry button: main model once, then the backup
             }
@@ -130,7 +131,7 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>One attempt. Returns the failure button the user pressed, or null.</summary>
-    private async Task<Core.FailureAction?> RunOnceAsync(string selected, Core.Command command, string key, bool quietRetry, IntPtr window, Point cursor)
+    private async Task<Core.FailureAction?> RunOnceAsync(string selected, Core.Command command, string key, bool quietRetry, TargetInfo target, Point cursor)
     {
         using var cts = new CancellationTokenSource();
         PreviewForm? panel = null;
@@ -158,8 +159,7 @@ public sealed class TrayApp : ApplicationContext
 
             if (result.Status is Core.FixStatus.Applied)
             {
-                await _clipboard.PasteTextAsync(result.Result, window);
-                _history.Add(selected, result.Result, command.Name);
+                await DeliverAsync(selected, result.Result, command, target);
                 return null;
             }
 
@@ -174,14 +174,21 @@ public sealed class TrayApp : ApplicationContext
 
             var action = await panel.Outcome;
             if (action != null) return action;
-            if (panel.Accepted)
-            {
-                await _clipboard.PasteTextAsync(result.Result, window);
-                _history.Add(selected, result.Result, command.Name);
-            }
+            if (panel.Accepted) await DeliverAsync(selected, result.Result, command, target);
             return null;
         }
         finally { panel?.Dispose(); }
+    }
+
+    /// <summary>Pastes the result, or, if the user has moved on, copies it instead and says so.</summary>
+    private async Task DeliverAsync(string original, string result, Core.Command command, TargetInfo target)
+    {
+        if (!await _clipboard.PasteTextAsync(result, target))
+        {
+            _clipboard.CopyText(result);
+            Notify(Strings.PasteSkipped);
+        }
+        if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
     }
 
     private async Task<Core.FailureAction?> ShowFailureAsync(Core.FixFailure failure, Point cursor)
@@ -208,7 +215,7 @@ public sealed class TrayApp : ApplicationContext
         catch { /* nothing to open it with: ignore */ }
     }
 
-    private void Notify(string message) => _tray.ShowBalloonTip(4000, "Fix My Words", message, ToolTipIcon.Info);
+    private void Notify(string message) => _tray.ShowBalloonTip(4000, Strings.AppName, message, ToolTipIcon.Info);
 
     protected override void Dispose(bool disposing)
     {

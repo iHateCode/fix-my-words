@@ -5,8 +5,6 @@ namespace FixMyWords.Windows;
 /// <summary>Windows blocks input into windows of a higher-trust process, and the failure is silent. Detect it.</summary>
 public static class ElevationCheck
 {
-    public const string Message = "Fix My Words can't read text from administrator windows.";
-
     /// <summary>True when the window's process is elevated and this one is not.</summary>
     public static bool IsBlocked(IntPtr window)
     {

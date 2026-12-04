@@ -13,8 +13,8 @@ public sealed class PreviewForm : Form
         ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical,
         Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = SystemColors.Window,
     };
-    private readonly Button _accept = new() { Text = "Accept", DialogResult = DialogResult.OK, AutoSize = true, Enabled = false };
-    private readonly Button _cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+    private readonly Button _accept = new() { Text = Strings.Accept, DialogResult = DialogResult.OK, AutoSize = true, Enabled = false };
+    private readonly Button _cancel = new() { Text = Strings.Cancel, DialogResult = DialogResult.Cancel, AutoSize = true };
     private readonly Button _action = new() { AutoSize = true, Visible = false };
     private readonly TaskCompletionSource<Core.FailureAction?> _closed = new();
     private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 2000 };
@@ -31,7 +31,7 @@ public sealed class PreviewForm : Form
 
     public PreviewForm(Point cursor)
     {
-        Text = "Fix My Words";
+        Text = Strings.AppName;
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -85,12 +85,12 @@ public sealed class PreviewForm : Form
         _accept.Focus();
     }
 
-    /// <summary>Shows "No changes needed." and closes after 2 seconds.</summary>
+    /// <summary>Shows Strings.NoChanges and closes after 2 seconds.</summary>
     public void ShowNoChanges()
     {
         if (IsDisposed) return;
         _finished = true;
-        _text.Text = "No changes needed.";
+        _text.Text = Strings.NoChanges;
         _autoClose.Start();
     }
 
@@ -104,10 +104,10 @@ public sealed class PreviewForm : Form
 
         _action.Text = action switch
         {
-            Core.FailureAction.OpenSettings => "Open Settings",
-            Core.FailureAction.OpenOpenRouter => "Open OpenRouter",
-            Core.FailureAction.OpenSystemSettings => "Open Windows settings",
-            _ => "Retry",
+            Core.FailureAction.OpenSettings => Strings.ActionOpenSettings,
+            Core.FailureAction.OpenOpenRouter => Strings.ActionOpenOpenRouter,
+            Core.FailureAction.OpenSystemSettings => Strings.ActionOpenWindowsSettings,
+            _ => Strings.ActionRetry,
         };
         _action.Visible = true;
         _action.Click += (_, _) =>

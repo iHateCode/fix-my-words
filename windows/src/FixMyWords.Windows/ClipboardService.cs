@@ -14,9 +14,13 @@ public sealed class ClipboardService
 {
     private static readonly ushort[] StrayKeys = { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN };
 
-    /// <summary>Returns the selected text, or null when nothing was copied.</summary>
+    /// <summary>
+    /// Returns the selected text, or null when nothing was selected. Tries UI Automation first, which
+    /// leaves the clipboard alone, then falls back to a guarded Ctrl+C.
+    /// </summary>
     public async Task<string?> ReadSelectionAsync()
     {
+        if (await UiaSelection.TryReadAsync() is { Length: > 0 } viaUia) return viaUia;
         if (!await WaitForKeysUpAsync()) return null;
 
         var saved = Save();
@@ -37,25 +41,37 @@ public sealed class ClipboardService
         finally { Restore(saved); }
     }
 
-    /// <summary>Puts <paramref name="text"/> on the clipboard as plain text, pastes, restores the clipboard.</summary>
-    public async Task PasteTextAsync(string text, IntPtr targetWindow)
+    /// <summary>
+    /// Pastes <paramref name="text"/> as plain text into the target, then restores the clipboard.
+    /// Returns false, pasting nothing, when the target window or control no longer has the focus.
+    /// </summary>
+    public async Task<bool> PasteTextAsync(string text, TargetInfo target)
     {
-        if (targetWindow != IntPtr.Zero) SetForegroundWindow(targetWindow);
-        await Task.Delay(80); // let focus settle before sending keys
-        if (!await WaitForKeysUpAsync()) return;
+        if (target.Window != IntPtr.Zero) SetForegroundWindow(target.Window);
+        await Task.Delay(80); // let focus settle before checking and sending keys
+        if (!target.StillFocused()) return false;
+        if (!await WaitForKeysUpAsync()) return false;
 
         var saved = Save();
         try
         {
-            var data = new DataObject();
-            data.SetText(text, TextDataFormat.UnicodeText); // plain text only, no rich formats
-            ExcludeFromHistory(data);
-            Retry(() => { Clipboard.SetDataObject(data, copy: true); return 0; });
-
+            SetPlainText(text);
             SendChord(VK_CONTROL, VK_V);
             await Task.Delay(250); // let the target read the clipboard before we restore it
         }
         finally { Restore(saved); }
+        return true;
+    }
+
+    /// <summary>Leaves the result on the clipboard as plain text, kept out of clipboard history, for the user to paste.</summary>
+    public void CopyText(string text) => SetPlainText(text);
+
+    private static void SetPlainText(string text)
+    {
+        var data = new DataObject();
+        data.SetText(text, TextDataFormat.UnicodeText); // plain text only, no rich formats
+        ExcludeFromHistory(data);
+        Retry(() => { Clipboard.SetDataObject(data, copy: true); return 0; });
     }
 
     /// <summary>

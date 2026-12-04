@@ -120,6 +120,9 @@ Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credent
 - **One copy.** A second launch shows "Fix My Words is already running" and exits.
 - **High DPI.** The app manifest asks for per-monitor DPI awareness (version 2). Panels scale to the screen they open on.
 
+- **Update check (off by default).** Settings has a "Check for new versions" box. When it is on, the app looks at the public GitHub releases list for `iHateCode/fix-my-words` at most once a day. It sends no key and no personal data, only a plain request with a fixed program name. If a newer Windows release exists, a tray balloon appears; clicking it opens the release page in the browser. Nothing is downloaded or installed. The app treats a release as a Windows release when its **tag or name contains "windows"** (for example tag `windows-v1.1.0`) and takes the version number from the tag. Drafts and pre-releases are ignored. A release without "windows" in its tag or name, such as a Mac release, is never offered. The scheme is in `UpdateCheck.cs`.
+- **Copy diagnostics.** Settings has a "Copy diagnostics" button for bug reports. It copies the app version, Windows version, architecture, .NET version, the main and backup model, whether a key is stored (yes or no only) and the last 20 lines of the log. The log holds errors only (type names and codes). The key, your text, results and history are never included.
+
 ### Uninstalling
 
 The uninstaller does not remove your OpenRouter key from Windows Credential Manager. Before you uninstall, open Settings and press **Remove key**. It asks first, then deletes the key. Your history and commands in `%LOCALAPPDATA%\FixMyWords` are also left behind; delete that folder if you want them gone.

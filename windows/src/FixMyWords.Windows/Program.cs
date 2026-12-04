@@ -11,8 +11,11 @@ internal static class Program
     }));
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        // The uninstaller runs this when the user asks it to delete their data. No window, no other work.
+        if (args.Length == 1 && args[0] == "--remove-key") { CredentialStore.Delete(); return; }
+
         // One copy at a time: a second launch would fail to register the hotkey anyway.
         using var mutex = new Mutex(true, "FixMyWords.Windows.SingleInstance", out var first);
         if (!first)

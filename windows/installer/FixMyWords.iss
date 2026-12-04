@@ -70,23 +70,29 @@ Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#RunValue}"; Va
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName} now"; Flags: nowait postinstall skipifsilent
 
 [Code]
-procedure CurrentUninstallStepChanged(CurrentUninstallStep: TUninstallStep);
+var
+  DeleteData: Boolean;
+
+{ Inno Setup calls this by name: it must be spelled CurUninstallStepChanged. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
+  ResultCode: Integer;
 begin
-  if CurrentUninstallStep = usUninstall then
+  DataDir := ExpandConstant('{localappdata}\FixMyWords');
+  if CurUninstallStep = usUninstall then
   begin
     { The app may have added the Run key itself (Settings > Start at login), so remove it whatever way it got there. }
     RegDeleteValue(HKCU, '{#RunKey}', '{#RunValue}');
+    { Settings, commands, history and the key. A silent uninstall never deletes them. The default button is No. }
+    DeleteData := (not UninstallSilent) and
+      (MsgBox('Also delete your Fix My Words settings, commands and history, and your OpenRouter key?' + #13#10#13#10 +
+              DataDir + #13#10 + 'The key in Windows Credential Manager (FixMyWords/OpenRouterKey)',
+              mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES);
+    { The app deletes its own key, while its files are still installed. }
+    if DeleteData then
+      Exec(ExpandConstant('{app}\{#AppExe}'), '--remove-key', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end
-  else if CurrentUninstallStep = usPostUninstall then
-  begin
-    DataDir := ExpandConstant('{localappdata}\FixMyWords');
-    { Settings, commands and history. A silent uninstall never deletes them. The default button is No. }
-    if DirExists(DataDir) and (not UninstallSilent) then
-      if MsgBox('Also delete your Fix My Words settings, commands and history?' + #13#10#13#10 + DataDir + #13#10#13#10 +
-                'Your OpenRouter key is kept in Windows Credential Manager and is not removed.',
-                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-        DelTree(DataDir, True, True, True);
-  end;
+  else if (CurUninstallStep = usPostUninstall) and DeleteData and DirExists(DataDir) then
+    DelTree(DataDir, True, True, True);
 end;

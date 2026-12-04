@@ -144,7 +144,7 @@ Hotkey (`HotkeyWindow`), reading the selection (`UiaSelection`, then a guarded C
 
 ### Uninstalling
 
-The uninstaller does not remove your OpenRouter key from Windows Credential Manager. Before you uninstall, open Settings and press **Remove key**. It asks first, then deletes the key. Your history and commands in `%LOCALAPPDATA%\FixMyWords` are also left behind; delete that folder if you want them gone.
+The uninstaller asks whether to delete your settings, commands and history in `%LOCALAPPDATA%\FixMyWords` and your OpenRouter key in Windows Credential Manager. The default answer is No, and a silent uninstall keeps them. To delete them, it runs `FixMyWords.exe --remove-key` for the key, then deletes the folder. You can also remove the key at any time with **Remove key** in Settings. None of this has been tried on a PC.
 
 ## Tests
 

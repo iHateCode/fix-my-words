@@ -19,7 +19,7 @@ public static partial class ModelIdCheck
     {
         var text = id?.Trim() ?? "";
         if (text.Length == 0) return "(default)";
-        if (text.Length > MaxLength || text.StartsWith("sk-", StringComparison.OrdinalIgnoreCase)) return "(custom)";
+        if (text.Length > MaxLength || text.Contains("sk-", StringComparison.OrdinalIgnoreCase)) return "(custom)";
         return Shape().IsMatch(text) ? text : "(custom)";
     }
 }

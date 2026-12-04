@@ -12,6 +12,8 @@ public class ModelIdCheckTests
     [InlineData(null, "(default)")]
     [InlineData("sk-or-v1-0123456789abcdef0123456789abcdef", "(custom)")]
     [InlineData("sk-or/v1-abc", "(custom)")]
+    [InlineData("x/sk-or-abc", "(custom)")]
+    [InlineData("x/SK-or-abc", "(custom)")]
     [InlineData("my secret note", "(custom)")]
     [InlineData("no-slash-here", "(custom)")]
     [InlineData("a/b c", "(custom)")]

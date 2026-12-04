@@ -11,6 +11,8 @@ namespace FixMyWords.Windows;
 public static class Log
 {
     private const long MaxBytes = 1024 * 1024;
+    private const long HardMaxBytes = 4L * 1024 * 1024;
+    private static bool _stopped; // set under Gate
     private const string NoRun = "------";
     private static readonly object Gate = new();
     private static readonly AsyncLocal<string?> CurrentRun = new();
@@ -69,10 +71,20 @@ public static class Log
                 var file = new FileInfo(FilePath);
                 // Over the cap: keep the old file as log.old.txt (replacing the last one) and start again.
                 // If log.old.txt is locked the move fails; keep appending to log.txt rather than dropping every later line.
+                if (_stopped) return;
                 if (file.Exists && file.Length > MaxBytes)
                 {
                     try { File.Move(FilePath, Path.Combine(Folder, "log.old.txt"), overwrite: true); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // Still locked and the file keeps growing: past the hard cap, say so once and stop writing.
+                        if (file.Length > HardMaxBytes)
+                        {
+                            _stopped = true;
+                            File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  NOTE   {CurrentRun.Value ?? NoRun}  log  stopped: over 4 MB and log.old.txt is locked{Environment.NewLine}");
+                            return;
+                        }
+                    }
                 }
                 File.AppendAllText(FilePath,
                     $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {level,-5}  {CurrentRun.Value ?? NoRun}  {line}{Environment.NewLine}");

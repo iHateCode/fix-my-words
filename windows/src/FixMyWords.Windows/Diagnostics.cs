@@ -21,8 +21,8 @@ public static class Diagnostics
             ? openRouter.BaseUrl.AbsoluteUri + " (test server, debug build)" : "OpenRouter"));
         sb.AppendLine("Key stored: " + (CredentialStore.Read() is null ? "no" : "yes"));
         sb.AppendLine();
-        sb.AppendLine("Last log lines (errors only):");
-        foreach (var line in Log.LastLines(20)) sb.AppendLine(line);
+        sb.AppendLine("Last log lines (steps, notes and errors; no text, key or results):");
+        foreach (var line in Log.LastLines(100)) sb.AppendLine(line);
         return sb.ToString();
     }
 

@@ -36,6 +36,13 @@ internal static class Program
         // Read once, here, and handed to everything that talks to OpenRouter.
         var openRouter = FixMyWords.Core.EndpointPolicy.Settings(
             Environment.GetEnvironmentVariable(FixMyWords.Core.EndpointPolicy.Variable), TestServerAllowed);
-        Application.Run(new TrayApp(AppSettings.Load(), Http, openRouter, settings => new CoreFixEngine(Http, openRouter, settings)));
+        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
+        Log.Info("startup", $"app={version} windows={Environment.OSVersion.Version} dotnet={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} " +
+            $"arch={System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}");
+        var settings = AppSettings.Load();
+        Log.Info("startup", $"settings loaded key={(CredentialStore.Read() is null ? "no" : "yes")} history={settings.HistoryEnabled} " +
+            $"updates={settings.CheckForUpdates} testServer={FixMyWords.Core.EndpointPolicy.IsOverridden(openRouter)}");
+        Application.Run(new TrayApp(settings, Http, openRouter, s => new CoreFixEngine(Http, openRouter, s)));
+        Log.Info("exit", "app closed");
     }
 }

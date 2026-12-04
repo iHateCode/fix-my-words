@@ -192,6 +192,7 @@ public sealed class SettingsForm : Form
         try
         {
             CredentialStore.Delete();
+            Log.Info("settings", "key removed");
             _key.Clear();
             _hasKey = CredentialStore.Read() is not null;
             UpdateKeyButtons();
@@ -235,7 +236,9 @@ public sealed class SettingsForm : Form
         _loadingModels = true;
         try
         {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var models = await new Core.OpenRouterCatalogue(_http, _openRouter).ModelsAsync();
+            Log.Info("settings", $"model list loaded count={models.Count} ms={clock.ElapsedMilliseconds}");
             if (IsDisposed) return;
             foreach (var m in models) _catalogue[m.Id] = m;
             var ids = models.Select(m => (object)m.Id).ToArray();
@@ -264,11 +267,12 @@ public sealed class SettingsForm : Form
         try
         {
             await new Core.OpenRouterCatalogue(_http, _openRouter).TestKeyAsync(key);
+            Log.Info("settings", "Test key result=ok");
             MessageBox.Show(Strings.KeyWorks, Strings.AppName);
         }
         catch (Exception e)
         {
-            Log.Error("key test", e);
+            Log.Error("settings Test key result=error", e);
             // A company proxy or TLS inspection gets its own explanation.
             MessageBox.Show(DiagnosticHandler.Message(DiagnosticHandler.Take()) ?? Core.FixFailure.From(e).Message, Strings.AppName);
         }
@@ -288,6 +292,7 @@ public sealed class SettingsForm : Form
             var newKey = _key.Text.Trim().Length > 0;
             if (newKey) CredentialStore.Save(_key.Text.Trim());
             StartupRegistration.SetEnabled(_startup.Checked);
+            if (label != _settings.Hotkey) Log.Info("settings", $"main shortcut changed to {Log.Safe(label)}");
             _settings.Hotkey = label;
             _settings.PrimaryModel = _primary.Text.Trim();
             _settings.BackupModel = _backup.Text.Trim();
@@ -299,6 +304,9 @@ public sealed class SettingsForm : Form
             _historyStore.IsEnabled = _history.Checked;
             _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
+            Log.Info("settings", $"Save newKey={newKey} main={Log.Safe(_settings.PrimaryModel)} mainEffort={Log.Safe(_settings.PrimaryEffort)} " +
+                $"backup={Log.Safe(_settings.BackupModel)} backupEffort={Log.Safe(_settings.BackupEffort)} history={_settings.HistoryEnabled} " +
+                $"startup={_startup.Checked} updates={_settings.CheckForUpdates}");
             _hotkey.SetValue(label); // Backspace now goes back to what was just saved
             ShortcutsChanged?.Invoke();
             // Off means nothing is written from now on; ask about what is already stored.
@@ -313,7 +321,7 @@ public sealed class SettingsForm : Form
             ShowGuide();
             if (_catalogue.Count == 0 && CredentialStore.Read() is not null) _ = LoadModelsAsync();
         }
-        catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
+        catch (Exception e) { Log.Error("settings Save", e); MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private void BuildCommands(TabPage page)
@@ -448,8 +456,10 @@ public sealed class SettingsForm : Form
             _store.Save(updated);
             if (id is { } key)
             {
+                var had = _settings.CommandHotkeys.TryGetValue(key.ToString(), out var before) ? before : null;
                 if (hotkey is null) _settings.CommandHotkeys.Remove(key.ToString());
                 else _settings.CommandHotkeys[key.ToString()] = hotkey;
+                if (had != hotkey) Log.Info("settings", $"command {key} shortcut changed to {(hotkey is null ? "(none)" : Log.Safe(hotkey))}");
             }
             if (removedId is { } gone) _settings.CommandHotkeys.Remove(gone.ToString());
             _settings.Save();

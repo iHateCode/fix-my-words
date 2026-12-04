@@ -103,11 +103,10 @@ internal sealed class PanelHeader : Panel
         PanelChrome.DragFormBy(this);
     }
 
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _titleFont.Dispose();
         base.Dispose(disposing);
+        if (disposing) _titleFont.Dispose(); // after the title label that uses it
     }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]

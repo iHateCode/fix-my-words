@@ -236,7 +236,8 @@ public sealed class TrayApp : ApplicationContext
         }
 
         Log.Note("paste", "refused");
-        using var panel = new PreviewForm(cursor);
+        // Opened without taking the focus: the user may be typing elsewhere, and a key must not press Copy.
+        using var panel = new PreviewForm(cursor, activate: false);
         panel.Show();
         panel.ShowPasteRefused(result);
         await panel.Outcome;

@@ -19,6 +19,7 @@ public sealed class PreviewForm : Form
     private readonly TaskCompletionSource<Core.FailureAction?> _closed = new();
     private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 2000 };
     private readonly Point _anchor;
+    private readonly bool _activate;
     private bool _finished;
 
     /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
@@ -30,15 +31,20 @@ public sealed class PreviewForm : Form
     /// <summary>Raised when the user cancels or closes while the fix is still running.</summary>
     public event Action? Cancelled;
 
-    public PreviewForm(Point cursor)
+    /// <param name="activate">
+    /// False opens the panel without taking the focus, so keys the user types in another window cannot press
+    /// its buttons. A click still works, and once clicked the panel is active as usual (Esc closes it).
+    /// </param>
+    public PreviewForm(Point cursor, bool activate = true)
     {
+        _activate = activate;
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.AppName;
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
-        TopMost = true;
+        if (activate) TopMost = true; // the TopMost property activates the window; see CreateParams otherwise
         Size = new Size(420, 220);
         AcceptButton = _accept;
         CancelButton = _cancel;
@@ -148,7 +154,9 @@ public sealed class PreviewForm : Form
 
     /// <summary>
     /// The paste was refused: says so, shows the result, and offers Copy in place of Accept.
-    /// Nothing is on the clipboard until the user presses Copy.
+    /// Nothing is on the clipboard until the user presses Copy. Copy is not given the focus: the user may be
+    /// typing in another window, and focusing a control would also activate the panel. Open the panel with
+    /// activate: false.
     /// </summary>
     public void ShowPasteRefused(string result)
     {
@@ -159,7 +167,6 @@ public sealed class PreviewForm : Form
         _accept.Named(Strings.Copy);
         _accept.Enabled = true;
         _cancel.Text = Strings.Close;
-        _accept.Focus();
         A11y.Announce(this, Strings.PasteRefused);
     }
 
@@ -182,6 +189,20 @@ public sealed class PreviewForm : Form
                 break;
         }
         _text.AppendText(span.Text);
+    }
+
+    protected override bool ShowWithoutActivation => !_activate;
+
+    // Without activation, stay on top through the window style: setting TopMost would activate the window.
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int WS_EX_TOPMOST = 0x00000008;
+            var cp = base.CreateParams;
+            if (!_activate) cp.ExStyle |= WS_EX_TOPMOST;
+            return cp;
+        }
     }
 
     // Placed in OnLoad, after the form has scaled to this screen's DPI, so Width and Height are real pixels.

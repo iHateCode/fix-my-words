@@ -73,3 +73,55 @@ FixResult r = await runner.RunAsync(
 ## Not in the core yet
 
 Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credential Manager, start at login, administrator-window detection, the model list fetch (`/models`) and the Test key call.
+
+## Testing on Windows
+
+Two small tools live in `tools/`. They are not in `FixMyWords.sln` yet (add them with `dotnet sln add` once the shell work has settled).
+
+### FakeOpenRouter (runs on Mac or Windows)
+
+```sh
+dotnet run --project windows/tools/FakeOpenRouter -- --port 5099 --case normal
+```
+
+Serves the recorded answers in `shared/tests/ai-streams.json`, the same ones the shared unit tests use, at `http://127.0.0.1:5099/api/v1`. Options: `--case <id>` (the default reply), `--delay-ms <n>` (pause between stream lines, to watch streaming), `--cases <path>`.
+
+- `POST /api/v1/chat/completions` replays a case. A request header `X-Fake-Case: http-429` picks another case for that request. Case ids: `GET /cases` (for example `normal`, `mid-stream-error`, `http-401`, `http-402`, `http-429`, `empty-answer`, `finish-length`).
+- `GET /api/v1/models` returns two models. `GET /api/v1/key` returns 200 for `Bearer sk-or-uitest` and 401 for any other key.
+- `GET /requests` lists what was asked (model, `reasoning.effort`, instruction, text); `DELETE /requests` clears it. Like the Mac `StubOpenRouter`, this shows which model was called.
+- The stream is fixed by the case; the answer does not depend on the text sent. `normal` always answers "They're going".
+
+Checked with curl on a Mac: stream, an HTTP 429 case, the key check, the model list and the request log.
+
+### Pointing the app at it: a gap
+
+`OpenRouterSettings.BaseUrl` exists in the core, but nothing sets it. `CoreFixEngine` (shell) builds `new OpenRouterClient(http)` and the model list and Test key calls use default settings, so the shell always talks to `https://openrouter.ai/api/v1/`. **There is no override today.** Plain `http` on a loopback address cannot be redirected with the hosts file, because the app uses HTTPS. The smallest fix, not made here because the core and shell belong to others: read an environment variable such as `FIXMYWORDS_OPENROUTER_BASE_URL` where `OpenRouterSettings` is created, and pass the settings to `OpenRouterClient` and `OpenRouterCatalogue`. Until then FakeOpenRouter is usable only from tests that build their own `OpenRouterClient` with `new OpenRouterSettings { BaseUrl = new("http://127.0.0.1:5099/api/v1/") }`.
+
+### TestPad (Windows only; builds on any OS)
+
+```sh
+dotnet build windows/tools/TestPad        # run on Windows: TestPad.exe --text "teh cat"
+```
+
+The twin of the Mac `TestPad`: a plain multi-line text box to fix text in. "Pad" (automation id `pad1`) and "Second pad" (`pad2`, somewhere to move focus for the paste guard test). `--text "..."` fills Pad; `--bottom-gap 40` lifts Pad that many pixels above the bottom of the work area (panel placement near the screen edge). Only built, not run: this Mac cannot run WinForms. The Mac "Copy-only pad" (a box that hides its selection from accessibility, so the app must use the Ctrl+C fallback) has no twin yet.
+
+### Manual test checklist
+
+Sources: plan section 4 (the hard Windows problems) and Stage 5. Use a real PC; GitHub's Windows runners have no Word or Outlook. For each app: select a sentence, press the shortcut, pick Proofread, press Return to paste. Note: read OK, text correct, paste replaced the selection, time taken.
+
+**Apps** (the scouts' lists combined): Word, Outlook, Teams, Chrome, Edge, Slack, Notepad, VS Code.
+
+- [ ] Read: with the selection read through UI Automation, and again with the guarded Ctrl+C fallback.
+- [ ] Chrome and Edge: the first read may come back empty (UIA wakes the page's accessibility). Try it twice and note both.
+- [ ] Paste back replaces the selection. If the app clears the selection when focus leaves, the fix must not end up next to the original (S4).
+- [ ] Held keys: hold Shift while pressing the shortcut. The app must not paste or copy with stray keys down.
+- [ ] Shortcut already in use by another app: the app says so. The default shortcut does not clash in Chrome or Edge (Ctrl+Shift+W closes the window there). Ctrl+Alt combinations: type @, € and { on a European keyboard layout.
+- [ ] Panel appears next to the caret; try an app that reports no caret (falls back to the mouse position). Try Pad near the bottom edge (`--bottom-gap`).
+- [ ] **Administrator window:** run Notepad as administrator, select text, press the shortcut. The app must say it cannot reach that window. It must not fail silently. Does the shortcut fire at all?
+- [ ] **Clipboard restore:** put text and an image on the clipboard, do a fix, check both are back. Do a fix with another app changing the clipboard during the fix: the app must not overwrite that.
+- [ ] **Win+V clipboard history (the leak):** turn on clipboard history (and cloud sync if possible). Fix text in Chrome, Edge, Teams, Slack, VS Code (they receive Ctrl+C). Open Win+V: is the original selection there? Is the pasted result there? Record which; the README privacy text must match.
+- [ ] Missing key, wrong key and no credit show their messages and buttons (use FakeOpenRouter cases once the base URL can be set).
+- [ ] Apply instantly pastes without review. "No changes needed." closes the panel.
+- [ ] History: entries older than 30 days are gone after the next save; Clear deletes all; the history folder is readable only by the user.
+- [ ] Start at login on and off; Pause turns off the shortcut.
+- [ ] Work PC (gate question): does company software block the app or the key injection?

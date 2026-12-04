@@ -88,3 +88,36 @@ public class WordDiffTests
     public void CharacterCountCountsTextElements() =>
         Assert.Equal(2, WordDiff.CharacterCount("éx"));
 }
+
+public class SwiftDiffTieTests
+{
+    /// 500 random inputs, many with ties, diffed by the Mac app's own WordDiff.swift (Data/swift-word-diff.json).
+    /// Known gap: when several shortest diffs exist, Swift's `difference(from:)` and this Myers port can pick
+    /// different ones (about 1 input in 10 here). Both are always shortest, so the changed-token count is
+    /// identical and both texts rebuild exactly. This test fixes that behaviour; a change that lowers the
+    /// exact-match count below the floor, or breaks minimality, fails it.
+    [Fact]
+    public void EveryDiffIsAsShortAsTheMacOneAndMostMatchExactly()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "swift-word-diff.json")));
+        int count = 0, exact = 0;
+        foreach (var c in doc.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            count++;
+            var o = c.GetProperty("old").GetString()!;
+            var n = c.GetProperty("new").GetString()!;
+            var swift = c.GetProperty("spans").EnumerateArray()
+                .Select(s => new DiffSpan(Enum.Parse<DiffKind>(s.GetProperty("kind").GetString()!, true), s.GetProperty("text").GetString()!)).ToList();
+            var mine = WordDiff.Spans(o, n);
+            Assert.Equal(ChangedTokens(swift), ChangedTokens(mine));
+            Assert.Equal(o, string.Concat(mine.Where(x => x.Kind != DiffKind.Added).Select(x => x.Text)));
+            Assert.Equal(n, string.Concat(mine.Where(x => x.Kind != DiffKind.Removed).Select(x => x.Text)));
+            if (swift.SequenceEqual(mine)) exact++;
+        }
+        Assert.Equal(500, count);
+        Assert.True(exact >= 440, $"only {exact} of 500 match the Mac diff exactly");
+    }
+
+    private static int ChangedTokens(IEnumerable<DiffSpan> spans) =>
+        spans.Where(s => s.Kind != DiffKind.Same).Sum(s => WordDiff.Tokens(s.Text).Count);
+}

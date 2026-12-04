@@ -31,9 +31,10 @@ public sealed class ClipboardService
 
     /// <summary>
     /// Returns the selected text, or null when nothing was selected. Tries UI Automation first, which
-    /// leaves the clipboard alone, then falls back to a guarded Ctrl+C.
+    /// leaves the clipboard alone, then falls back to a guarded Ctrl+C. Any clipboard change after the
+    /// Ctrl+C is taken as the copy, even one from another app (see NoteClipboardOwner).
     /// </summary>
-    public async Task<string?> ReadSelectionAsync()
+    public async Task<string?> ReadSelectionAsync(IntPtr targetWindow)
     {
         if (await UiaSelection.TryReadAsync() is { Length: > 0 } viaUia) return viaUia;
         if (!await WaitForKeysUpAsync()) return null;
@@ -48,6 +49,7 @@ public sealed class ClipboardService
             for (var i = 0; i < 25 && GetClipboardSequenceNumber() == before; i++)
                 await Task.Delay(20);
             if (GetClipboardSequenceNumber() == before) return null;
+            NoteClipboardOwner(targetWindow);
 
             var text = Retry(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
             if (text != null) await RemoveFromHistoryAsync(text);
@@ -202,6 +204,32 @@ public sealed class ClipboardService
             Retry(() => { Clipboard.SetDataObject(data, copy: true); return 0; });
         }
         catch (Exception e) { Log.Error("clipboard restore", e); /* best effort: never throw while restoring */ }
+    }
+
+    // Evidence only, never a refusal: some apps write the clipboard from a different process from the window
+    // that has the focus (browsers, UWP apps, remote desktop), so a strict owner check would break them. When
+    // the owner is not the target's process, log both process names (never the text), so PC tests can show
+    // whether a stricter check is safe. Until then a clipboard manager that writes at the same moment could
+    // have its text taken as the selection.
+    private static void NoteClipboardOwner(IntPtr targetWindow)
+    {
+        try
+        {
+            var owner = GetClipboardOwner();
+            GetWindowThreadProcessId(targetWindow, out var targetPid);
+            uint ownerPid = 0;
+            if (owner != IntPtr.Zero) GetWindowThreadProcessId(owner, out ownerPid);
+            if (ownerPid != 0 && ownerPid == targetPid) return;
+            Log.Note("copy owner", $"owner {ProcessName(ownerPid)}, target {ProcessName(targetPid)}");
+        }
+        catch (Exception e) { Log.Error("copy owner", e); }
+    }
+
+    private static string ProcessName(uint pid)
+    {
+        if (pid == 0) return "(none)";
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.ProcessName; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return "(gone)"; }
     }
 
     // The clipboard is shared and often briefly locked by another process.

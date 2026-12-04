@@ -74,6 +74,8 @@ internal static class NativeMethods
 
     [DllImport("advapi32.dll")] public static extern void CredFree(IntPtr buffer);
 
+    [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
+
     // Elevation check
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

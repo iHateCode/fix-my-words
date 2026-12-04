@@ -163,13 +163,12 @@ public sealed class PreviewForm : Form
     public void ShowPartial(string textSoFar)
     {
         if (IsDisposed) return;
-        if (textSoFar.Length > 0) StopWorking(); // the first text replaces the spinner
         _text.Text = textSoFar;
     }
 
     /// <summary>
-    /// Shows the spinner and "Working…" while the request runs and no text has arrived, and tells a screen reader
-    /// once. It does not move the focus. It goes away on the first text, a result, a failure, Cancel or closing.
+    /// Shows the spinner and "Working…" while the request runs and the text streams in, and tells a screen reader
+    /// once. It does not move the focus. It stays while the text streams in, like the Mac's, and goes away when the result is complete, on a failure, Cancel or closing.
     /// </summary>
     public void ShowWorking()
     {

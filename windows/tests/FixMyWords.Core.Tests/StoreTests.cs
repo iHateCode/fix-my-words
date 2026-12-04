@@ -213,6 +213,44 @@ public class StoredFileTests
 {
     private sealed record Prefs(bool History = true, string Name = "");
 
+    private static Prefs LoadPrefs(string path, IFileProtector protector) =>
+        StoredFile.LoadSettings(path, protector, () => new Prefs(), () => new Prefs(History: false));
+
+    [Fact]
+    public void ADamagedSettingsFileKeepsHistoryOffOnEveryLaterLaunch()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var protector = new FakeProtector();
+        File.WriteAllText(path, "{ broken");
+
+        Assert.False(LoadPrefs(path, protector).History); // first launch: set aside
+        Assert.True(File.Exists(path + ".bad"));
+        Assert.False(File.Exists(path));
+        Assert.False(LoadPrefs(path, protector).History); // next launch: no file, but history still off
+        Assert.False(LoadPrefs(path, protector).History);
+    }
+
+    [Fact]
+    public void SavingSettingsAgainEndsTheHistoryOffRule()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "settings.json");
+        var protector = new FakeProtector();
+        File.WriteAllText(path, "{ broken");
+        LoadPrefs(path, protector);
+
+        StoredFile.Write(path, System.Text.Json.JsonSerializer.Serialize(new Prefs(true, "saved")), protector);
+        Assert.Equal(new Prefs(true, "saved"), LoadPrefs(path, protector));
+    }
+
+    [Fact]
+    public void NoSettingsFileAndNothingSetAsideGivesTheDefaults()
+    {
+        using var dir = new TempDir();
+        Assert.True(LoadPrefs(Path.Combine(dir.Path, "settings.json"), new FakeProtector()).History);
+    }
+
     [Fact]
     public void MissingFileGivesTheMissingValueAndSetsNothingAside()
     {

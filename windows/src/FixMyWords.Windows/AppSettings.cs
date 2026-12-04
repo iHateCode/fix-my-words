@@ -41,12 +41,13 @@ public sealed class AppSettings
 
     /// <summary>
     /// No file: the defaults. A file that cannot be read is set aside as settings.json.bad, and history stays
-    /// off, so a user who turned it off never has their text stored again without being told.
+    /// off on this and every later launch until the settings are saved again, so a user who turned it off never
+    /// has their text stored again without being told (Core.StoredFile.LoadSettings).
     /// </summary>
     public static AppSettings Load() =>
-        FixMyWords.Core.StoredFile.LoadJson(FilePath, DpapiProtector.Instance, () => new AppSettings(), () =>
+        FixMyWords.Core.StoredFile.LoadSettings(FilePath, DpapiProtector.Instance, () => new AppSettings(), () =>
         {
-            Log.Note("settings", "unreadable; history kept off");
+            Log.Note("settings", "unreadable now or set aside earlier; history kept off");
             return new AppSettings { HistoryEnabled = false };
         });
 

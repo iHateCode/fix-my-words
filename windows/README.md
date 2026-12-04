@@ -14,7 +14,7 @@
 
 **What has been built and tested, and what has not (2026-12-04).**
 
-- The core and its unit tests build and pass on a Mac: 156 tests, including the shared cases in `shared/tests/`.
+- The core and its unit tests build and pass on a Mac: 159 tests, including the shared cases in `shared/tests/`.
 - The shell compiles on a Mac (`EnableWindowsTargeting`), but it has never run. Nothing Windows-specific has run on Windows: the tray icon, the hotkey, reading the selection, pasting, the panels, Credential Manager, the encrypted files and start at login.
 - The installer, the publish script and profiles, and the CI workflow have never been tried.
 - The shared test cases in `shared/tests/` run against the C# core (`SharedCasesTests`). The parts of a session case that belong to the shell (the panel, the paste and the clipboard) are not covered.
@@ -33,7 +33,7 @@
 `src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export, history, safe file storage, the clipboard restore rule, the test-server address rule, the safe shortcut list and the selection length limit. The WinForms shell in `src/FixMyWords.Windows` (tray, hotkey, reading and pasting text, panels, Settings, history, Credential Manager) is built on top of it.
 
 ```sh
-dotnet test windows/tests/FixMyWords.Core.Tests   # 156 tests on 2026-12-04, no network
+dotnet test windows/tests/FixMyWords.Core.Tests   # 159 tests on 2026-12-04, no network
 dotnet build windows/src/FixMyWords.Windows       # compiles on a Mac too; runs only on Windows
 ```
 
@@ -108,7 +108,7 @@ The app passes `DpapiProtector`, so `history.json` is encrypted with DPAPI (Wind
 - `IFileProtector` (`Protect`, `Unprotect`) turns a file's bytes into what is stored on disk. `FileProtector.None` stores them as they are; the shell's `DpapiProtector` encrypts them for the signed-in user.
 - `StoredFile.Write(path, text, protector)` writes `<path>.tmp`, then moves it over the file, so a crash never leaves half a file.
 - `StoredFile.LoadJson<T>(path, protector, whenMissing, whenDamaged)`: a missing file gives `whenMissing()`; a file that cannot be decrypted or parsed is moved to `<path>.bad` and gives `whenDamaged()`; a file that cannot be opened just now is left alone and gives `whenDamaged()`.
-- The shell's `settings.json` uses this with `whenDamaged` = default settings with history **off**, so a damaged settings file never turns history back on.
+- `StoredFile.LoadSettings<T>(path, protector, defaults, historyOff)` is `LoadJson` for settings: a damaged file gives `historyOff()`, and so does a missing file while `<path>.bad` exists. The shell's `settings.json` uses it, so a damaged settings file keeps history **off** on that launch and every later one, until the settings are saved again.
 
 ## Clipboard restore
 
@@ -161,7 +161,7 @@ The uninstaller asks whether to delete your settings, commands and history in `%
 
 ## Tests
 
-156 core tests passed on a Mac on 2026-12-04. `SharedCasesTests` runs every file in `shared/tests/` against the core: word diff, clean-up, AI streams, sessions (through `FixRunner`), command files and history. Each test also checks a minimum number of cases ran, so an emptied file fails. The shell has no tests and has never run.
+159 core tests passed on a Mac on 2026-12-04. `SharedCasesTests` runs every file in `shared/tests/` against the core: word diff, clean-up, AI streams, sessions (through `FixRunner`), command files and history. Each test also checks a minimum number of cases ran, so an emptied file fails. The shell has no tests and has never run.
 
 
 ## Testing on Windows

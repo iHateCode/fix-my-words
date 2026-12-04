@@ -62,6 +62,14 @@ public static class StoredFile
         return whenDamaged();
     }
 
+    /// Reads a settings file whose damage must never switch history back on. A file that cannot be read gives
+    /// `historyOff()`, as LoadJson's `whenDamaged`. A missing file gives `defaults()`, unless an earlier damaged
+    /// file was set aside (`<name>.bad` exists): then it also gives `historyOff()`, on every launch, until the
+    /// settings are saved again and the file exists once more.
+    public static T LoadSettings<T>(string path, IFileProtector protector, Func<T> defaults, Func<T> historyOff,
+        JsonSerializerOptions? options = null) =>
+        LoadJson(path, protector, () => File.Exists(path + ".bad") ? historyOff() : defaults(), historyOff, options);
+
     private static void SetAside(string path)
     {
         try { File.Move(path, path + ".bad", overwrite: true); }

@@ -70,6 +70,9 @@ public static class Strings
     // Accessible names
     public const string AccessResult = "Fix result";
     public const string AccessCommandList = "Commands";
+    public const string SearchCommands = "Search commands";
+    public const string NoMatchingCommand = "No matching command";
+    public const string AccessCommandListHelp = "Arrow keys choose, Enter runs, Escape cancels. Number keys 1 to 9 run that command.";
     public const string AccessSettingsTabs = "Settings sections";
     public const string AccessCommandsList = "Command list";
     public const string AccessHistoryList = "Past fixes";

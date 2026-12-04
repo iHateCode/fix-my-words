@@ -32,7 +32,7 @@ public sealed class PreviewForm : Form
     // (below or above the cursor) and the left edge stay put while it streams and widens. _edge is the top when the
     // panel hangs below, the bottom when it sits above.
     private int _x, _edge;
-    private bool _above, _placing;
+    private bool _above, _placing, _dragged;
     private TableLayoutPanel _footer = null!;
     private Font? _strike;
     private bool _wide;
@@ -364,16 +364,24 @@ public sealed class PreviewForm : Form
         }
         else textHeight = Measure(_text.Text, inner);
         var line = font.Height;
-        var box = Math.Clamp(textHeight + line, 2 * line + PanelChrome.Scale(this, 8), PanelChrome.Scale(this, MaxBoxHeight)); // one spare line
         var note = _note.Visible ? _note.PreferredSize.Height : 0;
-        ClientSize = new Size(ClientSize.Width, Padding.Vertical + _header.Height + _footer.PreferredSize.Height + note + captionHeight + box);
+        var others = Padding.Vertical + _header.Height + _footer.PreferredSize.Height + note + captionHeight;
+        var floor = 2 * line + PanelChrome.Scale(this, 8);
+        // At most 320 points, and never so tall that the whole panel, buttons included, is taller than the screen
+        // (a short screen at a high scale): the text then scrolls sooner.
+        var ceiling = Math.Max(floor, Math.Min(PanelChrome.Scale(this, MaxBoxHeight), WorkingArea().Height - others));
+        var box = Math.Clamp(textHeight + line, floor, ceiling); // one spare line
+        ClientSize = new Size(ClientSize.Width, others + box);
         ApplyPlacement();
     }
+
+    // The screen the cursor is on; once the user drags the panel, the screen the panel is on, as on the Mac.
+    private Rectangle WorkingArea() => (_dragged ? Screen.FromControl(this) : Screen.FromPoint(_anchor)).WorkingArea;
 
     // The fixed edge stays put, then the panel is shifted (never shrunk) onto the screen.
     private void ApplyPlacement()
     {
-        var area = Screen.FromPoint(_anchor).WorkingArea;
+        var area = WorkingArea();
         var top = _above ? _edge - Height : _edge;
         _placing = true;
         try
@@ -389,6 +397,7 @@ public sealed class PreviewForm : Form
     {
         base.OnMove(e);
         if (_placing || !IsHandleCreated) return;
+        _dragged = true;
         _x = Left;
         _edge = _above ? Top + Height : Top;
     }
@@ -455,9 +464,9 @@ public sealed class PreviewForm : Form
     {
         base.OnLoad(e);
         var area = Screen.FromPoint(_anchor).WorkingArea;
-        var largest = new Size(PanelChrome.Scale(this, ReviewWidth + 2 * Pad), PanelChrome.Scale(this, MaxPanelHeight));
+        var largest = new Size(PanelChrome.Scale(this, ReviewWidth), PanelChrome.Scale(this, MaxPanelHeight));
         const int gap = 12;
-        _above = _anchor.Y + gap + largest.Height > area.Bottom && _anchor.Y - gap - largest.Height >= area.Top;
+        _above = _anchor.Y + gap + largest.Height > area.Bottom; // the Mac's rule: above whenever below does not fit
         _edge = _above ? _anchor.Y - gap : _anchor.Y + gap;
         _x = Math.Clamp(_anchor.X + gap, area.Left, Math.Max(area.Left, area.Right - largest.Width));
         FitToContent();

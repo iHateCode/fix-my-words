@@ -9,7 +9,7 @@ namespace FixMyWords.Windows;
 /// </summary>
 public sealed class PreviewForm : Form
 {
-    private const int Pad = 14, NarrowWidth = 440, ReviewWidth = 840, NarrowHeight = 190, MaxBoxHeight = 320;
+    private const int Pad = 14, NarrowWidth = 440, ReviewWidth = 840, NarrowHeight = 190, MaxBoxHeight = 320, MaxPanelHeight = 480;
 
     private readonly PanelHeader _header;
     private readonly RichTextBox _text = NewBox();
@@ -28,6 +28,11 @@ public sealed class PreviewForm : Form
     private readonly bool _activate;
     private bool _finished;
     private bool _refused;
+    // Placement is decided once, for the largest size the panel will reach, as on the Mac (PanelPlacement): the side
+    // (below or above the cursor) and the left edge stay put while it streams and widens. _edge is the top when the
+    // panel hangs below, the bottom when it sits above.
+    private int _x, _edge;
+    private bool _above, _placing;
     private TableLayoutPanel _footer = null!;
     private Font? _strike;
     private bool _wide;
@@ -59,6 +64,7 @@ public sealed class PreviewForm : Form
         ShowInTaskbar = false;
         if (activate) TopMost = true; // the TopMost property activates the window; see CreateParams otherwise
         PanelChrome.Style(this, Pad);
+        ResizeRedraw = true; // the painted border (Windows 10) is redrawn as the panel grows
         ClientSize = new Size(NarrowWidth, NarrowHeight);
         AcceptButton = _accept;
         CancelButton = _cancel;
@@ -358,9 +364,30 @@ public sealed class PreviewForm : Form
         var box = Math.Clamp(textHeight + line, 2 * line + PanelChrome.Scale(this, 8), PanelChrome.Scale(this, MaxBoxHeight)); // one spare line
         var note = _note.Visible ? _note.PreferredSize.Height : 0;
         ClientSize = new Size(ClientSize.Width, Padding.Vertical + _header.Height + _footer.PreferredSize.Height + note + captionHeight + box);
-        var area = Screen.FromControl(this).WorkingArea;
-        Location = new Point(Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
-                             Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        ApplyPlacement();
+    }
+
+    // The fixed edge stays put, then the panel is shifted (never shrunk) onto the screen.
+    private void ApplyPlacement()
+    {
+        var area = Screen.FromPoint(_anchor).WorkingArea;
+        var top = _above ? _edge - Height : _edge;
+        _placing = true;
+        try
+        {
+            Location = new Point(Math.Clamp(_x, area.Left, Math.Max(area.Left, area.Right - Width)),
+                                 Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        }
+        finally { _placing = false; }
+    }
+
+    // A panel the user dragged somewhere stays there while it grows.
+    protected override void OnMove(EventArgs e)
+    {
+        base.OnMove(e);
+        if (_placing || !IsHandleCreated) return;
+        _x = Left;
+        _edge = _above ? Top + Height : Top;
     }
 
     /// <summary>Removed words struck through on soft red, added words on soft green: readable without colour.</summary>
@@ -424,7 +451,12 @@ public sealed class PreviewForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
+        var area = Screen.FromPoint(_anchor).WorkingArea;
+        var largest = new Size(PanelChrome.Scale(this, ReviewWidth + 2 * Pad), PanelChrome.Scale(this, MaxPanelHeight));
+        const int gap = 12;
+        _above = _anchor.Y + gap + largest.Height > area.Bottom && _anchor.Y - gap - largest.Height >= area.Top;
+        _edge = _above ? _anchor.Y - gap : _anchor.Y + gap;
+        _x = Math.Clamp(_anchor.X + gap, area.Left, Math.Max(area.Left, area.Right - largest.Width));
         FitToContent();
-        Location = DpiPlacement.Near(_anchor, Size);
     }
 }

@@ -103,7 +103,7 @@ internal sealed class PanelHeader : Panel
         PanelChrome.DragFormBy(this);
     }
 
-        protected override void Dispose(bool disposing)
+    protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
         if (disposing) _titleFont.Dispose(); // after the title label that uses it

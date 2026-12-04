@@ -34,6 +34,7 @@ public sealed class CommandPicker : Form
         TopMost = true;
         KeyPreview = true;
         PanelChrome.Style(this, 0);
+        ResizeRedraw = true; // the painted border (Windows 10) is redrawn as the panel resizes
         var rows = Math.Max(commands.Count, 1);
         ClientSize = new Size(PanelWidth, Pad + HeaderHeight + 6 + 24 + 6 + rows * RowHeight + Pad);
 

@@ -9,6 +9,7 @@ public sealed class SettingsForm : Form
     private readonly Core.CommandStore _store;
     private readonly Core.HistoryStore _historyStore;
     private readonly HttpClient _http;
+    private readonly Core.OpenRouterSettings _openRouter;
     private readonly bool _needKey;
 
     // General
@@ -40,13 +41,14 @@ public sealed class SettingsForm : Form
         public override string ToString() => Strings.Thinking(Id);
     }
 
-    public SettingsForm(AppSettings settings, Core.CommandStore store, Core.HistoryStore history, HttpClient http, bool needKey = false)
+    public SettingsForm(AppSettings settings, Core.CommandStore store, Core.HistoryStore history, HttpClient http, Core.OpenRouterSettings openRouter, bool needKey = false)
     {
         _needKey = needKey;
         _settings = settings;
         _store = store;
         _historyStore = history;
         _http = http;
+        _openRouter = openRouter;
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.SettingsTitle;
@@ -185,7 +187,7 @@ public sealed class SettingsForm : Form
     {
         try
         {
-            Clipboard.SetText(Diagnostics.Build(_settings));
+            Clipboard.SetText(Diagnostics.Build(_settings, _openRouter));
             MessageBox.Show(Strings.DiagnosticsCopied, Strings.AppName);
         }
         catch (Exception e) { Log.Error("copy diagnostics", e); MessageBox.Show(e.Message, Strings.AppName); }
@@ -201,7 +203,7 @@ public sealed class SettingsForm : Form
     {
         try
         {
-            var models = await new Core.OpenRouterCatalogue(_http, Core.EndpointPolicy.Settings(Environment.GetEnvironmentVariable(Core.EndpointPolicy.Variable))).ModelsAsync();
+            var models = await new Core.OpenRouterCatalogue(_http, _openRouter).ModelsAsync();
             if (IsDisposed) return;
             foreach (var m in models) _catalogue[m.Id] = m;
             var ids = models.Select(m => (object)m.Id).ToArray();
@@ -220,7 +222,7 @@ public sealed class SettingsForm : Form
         button.Enabled = false;
         try
         {
-            await new Core.OpenRouterCatalogue(_http, Core.EndpointPolicy.Settings(Environment.GetEnvironmentVariable(Core.EndpointPolicy.Variable))).TestKeyAsync(key);
+            await new Core.OpenRouterCatalogue(_http, _openRouter).TestKeyAsync(key);
             MessageBox.Show(Strings.KeyWorks, Strings.AppName);
         }
         catch (Exception e)

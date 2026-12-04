@@ -8,9 +8,9 @@ public sealed class CoreFixEngine : IFixEngine
     private readonly Core.FixRunner _runner;
     private readonly AppSettings _settings;
 
-    public CoreFixEngine(HttpClient http, AppSettings settings)
+    public CoreFixEngine(HttpClient http, Core.OpenRouterSettings openRouter, AppSettings settings)
     {
-        _runner = new Core.FixRunner(new Core.OpenRouterClient(http, Core.EndpointPolicy.Settings(Environment.GetEnvironmentVariable(Core.EndpointPolicy.Variable))));
+        _runner = new Core.FixRunner(new Core.OpenRouterClient(http, openRouter));
         _settings = settings;
     }
 

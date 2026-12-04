@@ -7,6 +7,7 @@ namespace FixMyWords.Windows;
 public static class Strings
 {
     public const string AppName = "Fix My Words";
+    public const string TestServerSuffix = " (test server)";
 
     // Tray
     public static string TrayHint(string shortcut) => "Select text, then press " + shortcut;

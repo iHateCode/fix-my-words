@@ -2,6 +2,13 @@ namespace FixMyWords.Windows;
 
 internal static class Program
 {
+    // The test-server address (FIXMYWORDS_OPENROUTER_BASE_URL) works in debug builds only, as on the Mac.
+#if DEBUG
+    private const bool TestServerAllowed = true;
+#else
+    private const bool TestServerAllowed = false;
+#endif
+
     // One HttpClient for the life of the app. It uses the system proxy (the default), and signs in to a
     // company proxy with the user's Windows login. The diagnostic handler notes proxy and TLS failures.
     private static readonly HttpClient Http = new(new DiagnosticHandler(new SocketsHttpHandler
@@ -26,6 +33,9 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         if (PrivateFolder.LockDownError is { } e) Log.Error("private folder", e);
-        Application.Run(new TrayApp(AppSettings.Load(), Http, settings => new CoreFixEngine(Http, settings)));
+        // Read once, here, and handed to everything that talks to OpenRouter.
+        var openRouter = FixMyWords.Core.EndpointPolicy.Settings(
+            Environment.GetEnvironmentVariable(FixMyWords.Core.EndpointPolicy.Variable), TestServerAllowed);
+        Application.Run(new TrayApp(AppSettings.Load(), Http, openRouter, settings => new CoreFixEngine(Http, openRouter, settings)));
     }
 }

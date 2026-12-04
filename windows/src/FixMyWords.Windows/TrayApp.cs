@@ -19,14 +19,16 @@ public sealed class TrayApp : ApplicationContext
     private readonly Dictionary<int, Guid> _commandHotkeyIds = new();
     private readonly ToolStripMenuItem _hint;
     private readonly HttpClient _http;
+    private readonly Core.OpenRouterSettings _openRouter;
     private bool _busy;
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 60 * 60 * 1000 }; // looks hourly, asks at most daily
     private string? _updateUrl;
     private PreviewForm? _refusedPanel; // open refused-paste panel, if any
 
-    public TrayApp(AppSettings settings, HttpClient http, Func<AppSettings, IFixEngine> engineFor)
+    public TrayApp(AppSettings settings, HttpClient http, Core.OpenRouterSettings openRouter, Func<AppSettings, IFixEngine> engineFor)
     {
         _http = http;
+        _openRouter = openRouter;
         _settings = settings;
         _history.IsEnabled = settings.HistoryEnabled; // Settings keeps the two in step from here on
         _engine = engineFor(settings);
@@ -42,7 +44,9 @@ public sealed class TrayApp : ApplicationContext
         menu.Items.Add(Strings.MenuAbout, null, (_, _) => { using var f = new AboutForm(); f.ShowDialog(); });
         menu.Items.Add(Strings.MenuQuit, null, (_, _) => ExitThread());
 
-        _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = Strings.AppName, ContextMenuStrip = menu, Visible = true };
+        // A test server (debug builds only) shows in the tooltip, so text never goes there unnoticed.
+        var tip = Core.EndpointPolicy.IsOverridden(openRouter) ? Strings.AppName + Strings.TestServerSuffix : Strings.AppName;
+        _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = tip, ContextMenuStrip = menu, Visible = true };
 
         // async void: an exception that escaped here would end the app, so nothing may escape.
         _hotkeys.Pressed += async id =>
@@ -124,7 +128,7 @@ public sealed class TrayApp : ApplicationContext
     private void OpenSettings(bool needKey = false)
     {
         if (_settingsForm is { IsDisposed: false } open) { open.Activate(); return; } // already showing
-        using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, needKey);
+        using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, _openRouter, needKey);
         f.ShowDialog();
         _settingsForm = null;
         RegisterHotkeys(); // commands and shortcuts may have changed, saved or not

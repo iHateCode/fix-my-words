@@ -38,8 +38,20 @@ public class EndpointPolicyTests
     public void SettingsKeepTheDefaultWhenTheValueIsRefused()
     {
         var def = new OpenRouterSettings().BaseUrl;
-        Assert.Equal(def, EndpointPolicy.Settings("http://example.com/").BaseUrl);
-        Assert.Equal(def, EndpointPolicy.Settings(null).BaseUrl);
-        Assert.Equal(new Uri("http://localhost:1234/"), EndpointPolicy.Settings("http://localhost:1234").BaseUrl);
+        Assert.Equal(def, EndpointPolicy.Settings("http://example.com/", overrideAllowed: true).BaseUrl);
+        Assert.Equal(def, EndpointPolicy.Settings(null, overrideAllowed: true).BaseUrl);
+        Assert.Equal(new Uri("http://localhost:1234/"), EndpointPolicy.Settings("http://localhost:1234", overrideAllowed: true).BaseUrl);
+        Assert.True(EndpointPolicy.IsOverridden(EndpointPolicy.Settings("http://localhost:1234", overrideAllowed: true)));
+        Assert.False(EndpointPolicy.IsOverridden(EndpointPolicy.Settings(null, overrideAllowed: true)));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:1234")]
+    [InlineData("https://example.com/api/v1/")]
+    public void AReleaseBuildIgnoresTheOverride(string value)
+    {
+        var settings = EndpointPolicy.Settings(value, overrideAllowed: false);
+        Assert.Equal(new OpenRouterSettings().BaseUrl, settings.BaseUrl);
+        Assert.False(EndpointPolicy.IsOverridden(settings));
     }
 }

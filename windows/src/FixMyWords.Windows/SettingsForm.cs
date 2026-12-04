@@ -124,7 +124,7 @@ public sealed class SettingsForm : Form
     {
         try
         {
-            var models = await new Core.OpenRouterCatalogue(_http).ModelsAsync();
+            var models = await new Core.OpenRouterCatalogue(_http, OpenRouterEndpoint.Settings()).ModelsAsync();
             if (IsDisposed) return;
             foreach (var m in models) _catalogue[m.Id] = m;
             var ids = models.Select(m => (object)m.Id).ToArray();
@@ -143,7 +143,7 @@ public sealed class SettingsForm : Form
         button.Enabled = false;
         try
         {
-            await new Core.OpenRouterCatalogue(_http).TestKeyAsync(key);
+            await new Core.OpenRouterCatalogue(_http, OpenRouterEndpoint.Settings()).TestKeyAsync(key);
             MessageBox.Show(Strings.KeyWorks, Strings.AppName);
         }
         catch (Exception e) { MessageBox.Show(Core.FixFailure.From(e).Message, Strings.AppName); }

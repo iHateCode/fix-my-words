@@ -125,3 +125,22 @@ Sources: plan section 4 (the hard Windows problems) and Stage 5. Use a real PC; 
 - [ ] History: entries older than 30 days are gone after the next save; Clear deletes all; the history folder is readable only by the user.
 - [ ] Start at login on and off; Pause turns off the shortcut.
 - [ ] Work PC (gate question): does company software block the app or the key injection?
+
+### Building the installer
+
+`installer/FixMyWords.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+ script for a per-user install: no administrator prompt, installs to `%LOCALAPPDATA%\Programs\FixMyWords`, adds a Start menu shortcut and an unticked "Start when I sign in" box (the same `HKCU\...\Run` value `FixMyWords` the app's Settings uses). The uninstaller removes that Run value and asks whether to delete `%LOCALAPPDATA%\FixMyWords` (settings, commands, history; default No, never in a silent uninstall). It does not remove the key in Credential Manager. One installer carries the win-x64 and win-arm64 self-contained builds and picks by the PC's architecture. Unsigned.
+
+```powershell
+# 1. publish both self-contained builds
+foreach ($arch in 'x64', 'arm64') {
+  dotnet publish windows/src/FixMyWords.Windows/FixMyWords.Windows.csproj `
+    "-p:PublishProfileFullPath=$PWD/windows/publish/win-$arch-self-contained.pubxml" `
+    -o "artifacts/stage/win-$arch-self-contained"
+}
+# 2. build the installer into artifacts/installer
+iscc windows\installer\FixMyWords.iss /DAppVersion=0.1.0 `
+  /DSourceX64=artifacts\stage\win-x64-self-contained /DSourceArm64=artifacts\stage\win-arm64-self-contained `
+  /DOutDir=artifacts\installer
+```
+
+The `installer` job in `.github/workflows/windows.yml` does the same on `windows-latest` after the `package` job; it may fail without failing the run. **Not built or tested yet**: the script has never been compiled.

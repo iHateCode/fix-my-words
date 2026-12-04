@@ -112,4 +112,15 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
+
+    // Window look (Windows 11 only; Windows 10 returns an error code and the call does nothing)
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWA_BORDER_COLOR = 34;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    public static void TrySetWindowAttribute(IntPtr hwnd, int attr, int value)
+    {
+        try { DwmSetWindowAttribute(hwnd, attr, ref value, sizeof(int)); } catch { /* no dwmapi: leave the window as it is */ }
+    }
 }

@@ -50,6 +50,12 @@ public static class Strings
     public const string Accept = "Accept";
     public const string Cancel = "Cancel";
     public const string Copy = "Copy";
+    public const string Discard = "Discard";
+    public const string Replace = "Replace";
+    public const string ChangesCaption = "Changes";
+    public const string NewVersionCaption = "New version";
+    public const string TooLongToHighlight = "Too long to highlight changes";
+    public const string BackupNote = "Written by the backup model because the main model failed.";
     public const string PasteRefused = "Nothing was pasted, because your text box changed or couldn't be confirmed.";
     public const string PasteUncertain = "The fix may not have been pasted. Check your text.";
     public static string PasteRefusedReach(string shortcut) => "Press " + shortcut + " to go to this panel.";
@@ -74,7 +80,7 @@ public static class Strings
     public const string NetworkProxy = "Your company proxy refused the request or asked for a sign-in. Ask your IT team to allow openrouter.ai for Fix My Words.";
     public const string NetworkConnect = "Fix My Words could not connect to OpenRouter. If this PC uses a company proxy or firewall, ask your IT team to allow openrouter.ai.";
     public const string Close = "Close";
-    public const string AnnounceResultReady = "Result ready. Press Enter to accept or Escape to cancel.";
+    public const string AnnounceResultReady = "Result ready. Press Enter to replace your text, or Escape to discard.";
 
     // About
     public const string MenuAbout = "About";
@@ -95,6 +101,9 @@ public static class Strings
     // Accessible names
     public const string AccessResult = "Fix result";
     public const string AccessCommandList = "Commands";
+    public const string SearchCommands = "Search commands";
+    public const string NoMatchingCommand = "No matching command";
+    public const string AccessCommandListHelp = "Arrow keys choose, Enter runs, Escape cancels. Number keys 1 to 9 run that command.";
     public const string AccessSettingsTabs = "Settings sections";
     public const string AccessCommandsList = "Command list";
     public const string AccessHistoryList = "Past fixes";

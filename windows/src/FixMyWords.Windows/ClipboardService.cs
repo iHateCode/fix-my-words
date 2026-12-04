@@ -93,7 +93,7 @@ public sealed class ClipboardService
                 return;
             }
         }
-        catch { /* never block the fix because history cleanup failed */ }
+        catch (Exception e) { Log.Error("clipboard history cleanup", e); /* never block the fix because of it */ }
     }
 
     /// <summary>Marker formats that ask Windows to keep this item out of clipboard history and cloud sync.</summary>
@@ -157,7 +157,7 @@ public sealed class ClipboardService
             }
             Retry(() => { Clipboard.SetDataObject(data, copy: true); return 0; });
         }
-        catch { /* best effort: never throw while restoring */ }
+        catch (Exception e) { Log.Error("clipboard restore", e); /* best effort: never throw while restoring */ }
     }
 
     // The clipboard is shared and often briefly locked by another process.

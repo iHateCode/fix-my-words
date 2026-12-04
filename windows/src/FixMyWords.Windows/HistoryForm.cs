@@ -41,6 +41,11 @@ public sealed class HistoryForm : Form
         Controls.Add(clear);
         Controls.Add(_list);
         Controls.Add(_search);
+        _search.Named(Strings.HistorySearch);
+        _list.Named(Strings.AccessHistoryList);
+        _detail.Named(Strings.AccessHistoryDetail);
+        clear.Named(Strings.ClearHistory);
+        A11y.Order(_search, _list, _detail, clear);
         if (!settings.HistoryEnabled) _detail.Text = Strings.HistoryOff;
         Refill();
     }

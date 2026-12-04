@@ -36,7 +36,7 @@ public sealed class AppSettings
     public static AppSettings Load()
     {
         try { return JsonSerializer.Deserialize<AppSettings>(SecureFile.Read(FilePath) ?? "") ?? new(); }
-        catch { return new(); }
+        catch (Exception e) { Log.Error("settings read", e); return new(); }
     }
 
     public void Save() => SecureFile.Write(FilePath, JsonSerializer.Serialize(this));

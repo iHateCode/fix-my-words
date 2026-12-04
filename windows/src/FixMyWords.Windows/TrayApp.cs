@@ -35,6 +35,7 @@ public sealed class TrayApp : ApplicationContext
         menu.Items.Add(Strings.MenuHistory, null, (_, _) => { using var f = new HistoryForm(_history, _settings); f.ShowDialog(); });
         menu.Items.Add(Strings.MenuSettings, null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Strings.MenuAbout, null, (_, _) => { using var f = new AboutForm(); f.ShowDialog(); });
         menu.Items.Add(Strings.MenuQuit, null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = Strings.AppName, ContextMenuStrip = menu, Visible = true };
@@ -75,6 +76,7 @@ public sealed class TrayApp : ApplicationContext
             else _commandHotkeyIds[id] = command.Id;
             id++;
         }
+        if (problems.Count > 0) Log.Note("hotkey", problems.Count + " not registered");
         if (problems.Count > 0) _tray.ShowBalloonTip(5000, Strings.AppName, problems[0], ToolTipIcon.Warning);
     }
 
@@ -139,7 +141,7 @@ public sealed class TrayApp : ApplicationContext
                 quietRetry = false; // the Retry button: main model once, then the backup
             }
         }
-        catch (Exception e) { Notify(Core.FixFailure.From(e).Message); }
+        catch (Exception e) { Log.Error("fix", e); Notify(Core.FixFailure.From(e).Message); }
         finally { _busy = false; }
     }
 
@@ -167,6 +169,7 @@ public sealed class TrayApp : ApplicationContext
             catch (OperationCanceledException) { return null; } // user cancelled while it streamed
             catch (Exception e)
             {
+                Log.Error("fix", e);
                 result = new Core.FixResult(Core.FixStatus.Failed, selected, selected, Array.Empty<Core.DiffSpan>(), false, Core.FixFailure.From(e));
             }
 
@@ -178,9 +181,14 @@ public sealed class TrayApp : ApplicationContext
 
             panel ??= new PreviewForm(cursor);
             if (!panel.Visible) panel.Show();
+            var network = DiagnosticHandler.Take(); // set when a proxy or TLS inspection broke the connection
             switch (result.Status)
             {
-                case Core.FixStatus.Failed: panel.ShowFailure(result.Failure!); break;
+                case Core.FixStatus.Failed:
+                    Log.Note("fix", "failed action=" + (result.Failure?.Action?.ToString() ?? "none"));
+                    if (DiagnosticHandler.Message(network) is { } why) panel.ShowMessage(why);
+                    else panel.ShowFailure(result.Failure!);
+                    break;
                 case Core.FixStatus.NoChanges: panel.ShowNoChanges(); break;
                 default: panel.ShowResult(result); break;
             }
@@ -199,6 +207,7 @@ public sealed class TrayApp : ApplicationContext
         if (!await _clipboard.PasteTextAsync(result, target))
         {
             _clipboard.CopyText(result);
+            Log.Note("paste", "skipped: target no longer focused");
             Notify(Strings.PasteSkipped);
         }
         if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
@@ -225,7 +234,7 @@ public sealed class TrayApp : ApplicationContext
     private static void Open(string target)
     {
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
-        catch { /* nothing to open it with: ignore */ }
+        catch (Exception e) { Log.Error("open link", e); }
     }
 
     private void Notify(string message) => _tray.ShowBalloonTip(4000, Strings.AppName, message, ToolTipIcon.Info);

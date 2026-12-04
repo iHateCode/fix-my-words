@@ -11,6 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>FixMyWords</AssemblyName>
+    <Version>1.0.0</Version>
     <RootNamespace>FixMyWords.Windows</RootNamespace>
   </PropertyGroup>
 

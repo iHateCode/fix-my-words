@@ -2,8 +2,13 @@ namespace FixMyWords.Windows;
 
 internal static class Program
 {
-    // One HttpClient for the life of the app.
-    private static readonly HttpClient Http = new();
+    // One HttpClient for the life of the app. It uses the system proxy (the default), and signs in to a
+    // company proxy with the user's Windows login. The diagnostic handler notes proxy and TLS failures.
+    private static readonly HttpClient Http = new(new DiagnosticHandler(new SocketsHttpHandler
+    {
+        UseProxy = true,
+        DefaultProxyCredentials = System.Net.CredentialCache.DefaultCredentials,
+    }));
 
     [STAThread]
     private static void Main()

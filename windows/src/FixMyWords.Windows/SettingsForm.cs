@@ -54,7 +54,7 @@ public sealed class SettingsForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(400, 380);
 
-        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var tabs = new TabControl { Dock = DockStyle.Fill }.Named(Strings.AccessSettingsTabs);
         var general = new TabPage(Strings.TabGeneral);
         var commands = new TabPage(Strings.TabCommands);
         tabs.TabPages.Add(general);
@@ -84,6 +84,8 @@ public sealed class SettingsForm : Form
 
         var test = new Button { Text = Strings.TestKey, Left = 12, Top = 270, Width = 90 };
         test.Click += async (_, _) => await TestKeyAsync(test);
+        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 112, Top = 270, Width = 150 };
+        openLog.Click += (_, _) => OpenLogFolder();
         var save = new Button { Text = Strings.Save, Left = 277, Top = 270, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
@@ -96,7 +98,7 @@ public sealed class SettingsForm : Form
             new Label { Left = 12, Top = 110, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
             new Label { Left = 222, Top = 110, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
             new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
-            _history, _startup, test, save,
+            _history, _startup, test, openLog, save,
         });
 
         // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
@@ -108,6 +110,22 @@ public sealed class SettingsForm : Form
             catch { /* no browser: the address is in the label */ }
         };
         if (_needKey) explain.Font = new Font(explain.Font, FontStyle.Bold);
+
+        // Names for screen readers (a label does not always pair with the box after it) and an explicit tab order.
+        _key.Named(Strings.LabelKey);
+        _primary.Named(Strings.LabelMainModel);
+        _primaryThinking.Named(Strings.LabelMainModel + " " + Strings.LabelThinking);
+        _backup.Named(Strings.LabelBackupModel);
+        _backupThinking.Named(Strings.LabelBackupModel + " " + Strings.LabelThinking);
+        _hotkey.Named(Strings.LabelShortcut);
+        _history.Named(Strings.KeepHistory);
+        _startup.Named(Strings.StartAtLogin);
+        test.Named(Strings.TestKey);
+        openLog.Named(Strings.OpenLogFolder);
+        save.Named(Strings.Save);
+        explain.Named(Strings.FirstRunExplanation);
+        link.Named(Strings.GetAKey);
+        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, test, openLog, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -138,6 +156,12 @@ public sealed class SettingsForm : Form
 
     private string? ChosenLevel(ComboBox thinking) => thinking.Enabled && thinking.SelectedItem is Level l ? l.Id : null;
 
+    private static void OpenLogFolder()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + Log.Folder + "\"") { UseShellExecute = true }); }
+        catch (Exception e) { Log.Error("open log folder", e); }
+    }
+
     private async Task LoadModelsAsync()
     {
         try
@@ -151,7 +175,7 @@ public sealed class SettingsForm : Form
             ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, _settings.PrimaryEffort);
             ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, _settings.BackupEffort);
         }
-        catch { /* offline: the boxes stay free text and the thinking boxes stay off */ }
+        catch (Exception e) { Log.Error("model list", e); /* offline: the boxes stay free text and the thinking boxes stay off */ }
     }
 
     private async Task TestKeyAsync(Button button)
@@ -164,7 +188,12 @@ public sealed class SettingsForm : Form
             await new Core.OpenRouterCatalogue(_http, Core.EndpointPolicy.Settings(Environment.GetEnvironmentVariable(Core.EndpointPolicy.Variable))).TestKeyAsync(key);
             MessageBox.Show(Strings.KeyWorks, Strings.AppName);
         }
-        catch (Exception e) { MessageBox.Show(Core.FixFailure.From(e).Message, Strings.AppName); }
+        catch (Exception e)
+        {
+            Log.Error("key test", e);
+            // A company proxy or TLS inspection gets its own explanation.
+            MessageBox.Show(DiagnosticHandler.Message(DiagnosticHandler.Take()) ?? Core.FixFailure.From(e).Message, Strings.AppName);
+        }
         finally { button.Enabled = true; }
     }
 
@@ -211,9 +240,10 @@ public sealed class SettingsForm : Form
             return b;
         }
         _list.DoubleClick += (_, _) => Edit();
-        page.Controls.AddRange(new Control[]
+        _list.Named(Strings.AccessCommandsList, "Enter edits the selected command");
+        _list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { Edit(); e.Handled = true; } };
+        var buttons = new[]
         {
-            _list,
             B(Strings.Add, 12, (_, _) => Add()),
             B(Strings.Edit, 44, (_, _) => Edit()),
             B(Strings.Delete, 76, (_, _) => Delete()),
@@ -221,7 +251,11 @@ public sealed class SettingsForm : Form
             B(Strings.ResetAll, 140, (_, _) => Reset(all: true)),
             B(Strings.Import, 188, (_, _) => Import()),
             B(Strings.Export, 220, (_, _) => Export()),
-        });
+        };
+        foreach (var b in buttons) b.Named(b.Text.TrimEnd('…'));
+        page.Controls.Add(_list);
+        page.Controls.AddRange(buttons);
+        A11y.Order(new Control[] { _list }.Concat(buttons).ToArray());
         page.Controls.Add(new Label
         {
             Left = 12, Top = 250, Width = 365, Height = 40,

@@ -54,6 +54,15 @@ public sealed class PreviewForm : Form
         Controls.Add(_text);
         Controls.Add(buttons);
 
+        // Screen readers and keyboard: named controls, reading order text then buttons, Enter accepts, Esc cancels.
+        _text.Named(Strings.AccessResult);
+        _accept.Named(Strings.Accept);
+        _cancel.Named(Strings.Cancel);
+        _action.Named(Strings.ActionRetry);
+        A11y.Order(_text, buttons);
+        A11y.Order(_action, _accept, _cancel);
+        ActiveControl = _text;
+
         _anchor = cursor;
 
         _autoClose.Tick += (_, _) => Close();
@@ -82,6 +91,7 @@ public sealed class PreviewForm : Form
         else foreach (var span in result.Diff) AppendSpan(span);
         _accept.Enabled = true;
         _accept.Focus();
+        A11y.Announce(this, Strings.AnnounceResultReady + " " + result.Result);
     }
 
     /// <summary>Shows Strings.NoChanges and closes after 2 seconds.</summary>
@@ -90,6 +100,7 @@ public sealed class PreviewForm : Form
         if (IsDisposed) return;
         _finished = true;
         _text.Text = Strings.NoChanges;
+        A11y.Announce(this, Strings.NoChanges);
         _autoClose.Start();
     }
 
@@ -99,6 +110,7 @@ public sealed class PreviewForm : Form
         if (IsDisposed) return;
         _finished = true;
         _text.Text = failure.Message; // plain text only: the message may carry the provider's words
+        A11y.Announce(this, failure.Message);
         if (failure.Action is not { } action) { _autoClose.Start(); return; }
 
         _action.Text = action switch
@@ -115,6 +127,17 @@ public sealed class PreviewForm : Form
             Close();
         };
         _action.Focus();
+    }
+
+    /// <summary>Shows a message that stays until the user closes it (Esc or Cancel).</summary>
+    public void ShowMessage(string message)
+    {
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Text = message;
+        A11y.Announce(this, message);
+        _cancel.Text = Strings.Close;
+        _cancel.Focus();
     }
 
     private void AppendSpan(Core.DiffSpan span)

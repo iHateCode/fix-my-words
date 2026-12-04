@@ -48,6 +48,14 @@ public sealed class CommandEditForm : Form
         AcceptButton = ok;
         CancelButton = cancel;
 
+        _name.Named(Strings.LabelName);
+        _instruction.Named(Strings.LabelInstruction);
+        _instant.Named(Strings.ApplyInstantly);
+        _hotkey.Named(Strings.LabelCommandShortcut);
+        ok.Named(Strings.Save);
+        cancel.Named(Strings.Cancel);
+        A11y.Order(_name, _instruction, _instant, _hotkey, ok, cancel);
+
         Controls.AddRange(new Control[]
         {
             new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelName }, _name,

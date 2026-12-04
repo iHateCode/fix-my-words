@@ -39,6 +39,37 @@ public static class Strings
     public const string GetAKey = "Get a key at openrouter.ai/keys";
     public const string GetAKeyUrl = "https://openrouter.ai/keys";
 
+    // Network (company proxy, TLS inspection)
+    public const string NetworkTls = "A company proxy or security tool seems to be changing secure connections, so Fix My Words could not reach OpenRouter. Ask your IT team to allow openrouter.ai.";
+    public const string NetworkProxy = "Your company proxy refused the request or asked for a sign-in. Ask your IT team to allow openrouter.ai for Fix My Words.";
+    public const string NetworkConnect = "Fix My Words could not connect to OpenRouter. If this PC uses a company proxy or firewall, ask your IT team to allow openrouter.ai.";
+    public const string Close = "Close";
+    public const string AnnounceResultReady = "Result ready. Press Enter to accept or Escape to cancel.";
+
+    // About
+    public const string MenuAbout = "About";
+    public const string AboutTitle = "About Fix My Words";
+    public const string AboutLicence = "Licence: MIT";
+    public const string AboutNotices = "Fix My Words for Windows is built on these open-source projects, each under the MIT licence:";
+    public const string AboutDotNet = ".NET runtime (Microsoft and .NET Foundation)";
+    public const string AboutWinForms = "Windows Forms (Microsoft and .NET Foundation)";
+    public const string AboutAllNotices = "Full third-party notices";
+    public const string LicenceUrl = "https://github.com/iHateCode/fix-my-words/blob/main/LICENSE";
+    public const string NoticesUrl = "https://github.com/iHateCode/fix-my-words/blob/main/THIRD_PARTY_NOTICES.md";
+    public const string DotNetUrl = "https://github.com/dotnet/runtime/blob/main/LICENSE.TXT";
+    public const string WinFormsUrl = "https://github.com/dotnet/winforms/blob/main/LICENSE.TXT";
+
+    // Log
+    public const string OpenLogFolder = "Open log folder";
+
+    // Accessible names
+    public const string AccessResult = "Fix result";
+    public const string AccessCommandList = "Commands";
+    public const string AccessSettingsTabs = "Settings sections";
+    public const string AccessCommandsList = "Command list";
+    public const string AccessHistoryList = "Past fixes";
+    public const string AccessHistoryDetail = "Selected fix";
+
     // Credentials
     public static string KeyNotSaved(int error) => "Could not save the key (error " + error + ").";
 

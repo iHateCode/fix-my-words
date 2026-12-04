@@ -28,6 +28,8 @@ public sealed class CommandPicker : Form
         _list.FormattingEnabled = true;
         _list.SelectedIndex = 0;
         Controls.Add(_list);
+        _list.Named(Strings.AccessCommandList, "Arrow keys choose, Enter runs, Escape cancels");
+        ActiveControl = _list;
 
         void Pick() { Chosen = _list.SelectedItem as Core.Command; DialogResult = DialogResult.OK; }
         _list.DoubleClick += (_, _) => Pick();

@@ -41,6 +41,6 @@ public sealed class HistoryStore
     private void Write()
     {
         try { SecureFile.Write(FilePath, JsonSerializer.Serialize(_entries)); }
-        catch { /* history is a convenience; never break a fix over it */ }
+        catch (Exception e) { Log.Error("history write", e); /* a convenience: never break a fix over it */ }
     }
 }

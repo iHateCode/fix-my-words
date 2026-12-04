@@ -1,5 +1,21 @@
 # Windows app: core library
 
+## Status (2026-12-04)
+
+**What exists.** A cross-platform C# core library and its tests (`windows/src/FixMyWords.Core`, `windows/tests`), the shared data files and test cases in `shared/`, and three decision records (`docs/adr/0003` to `0005`). The WinForms shell is built on a separate branch and is not part of this folder on this branch.
+
+**What has never been built or run on Windows.** Everything Windows-specific: the shell, the tray icon, the hotkey, reading the selection, pasting, Credential Manager, the encrypted history, start at login. The core compiled and its tests passed on a Mac (86 at the last run); the work after that was committed without any build or test. The shared test cases are not yet run against the core. The Mac app's Stage 0 change (loading files from `shared/`) was never built in a real Mac app either, because the machine had no Xcode.
+
+**The first five things to check on a real PC:**
+
+1. **It builds and starts.** Build the solution, start the app, and see the tray icon. Check that the default shortcut registers and that a clashing shortcut gives the "in use" message.
+2. **A whole fix works in Notepad.** Save a key (Credential Manager), use Test key, select text, press the shortcut, pick Proofread, accept, and see the text replaced. Look at the clipboard afterwards: it must be back as it was.
+3. **Reading the selection in the apps the README names.** Word, Outlook and Teams first, then Chrome, Edge, Slack and VS Code. For each: does the UI Automation read return the right text, and does the guarded Ctrl+C fallback run when it does not?
+4. **Paste safety.** Does focus return to the right window with the selection still selected? Is nothing typed if a modifier key is held when the shortcut is pressed? Does moving to another window before accepting give "Copy" instead of a paste? Does Win+V clipboard history keep the captured text?
+5. **Administrator windows, and stored data.** Select text in an elevated window and check the app says so instead of failing silently. Then open `history.json` as another Windows user: it must not be readable. Check start at login in the registry and that turning it off removes it.
+
+---
+
 `src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export and history. The WinForms shell (tray, hotkey, reading and pasting text, panels, Credential Manager) is built on top of it and is not in this folder yet.
 
 ```sh

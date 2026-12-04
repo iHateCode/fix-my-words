@@ -10,5 +10,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "FixMyWordsCore", dependencies: ["KeyboardShortcuts"]),
+        .testTarget(name: "FixMyWordsCoreTests", dependencies: ["FixMyWordsCore"]),
     ]
 )

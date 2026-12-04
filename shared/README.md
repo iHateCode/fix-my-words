@@ -1,6 +1,6 @@
 # shared/
 
-Files that both the Mac app (Swift) and the future Windows app (C#) load. A change to a prompt, a command or an error message is made once, here. Each app has a test that checks the copy it loads matches these files.
+Files that both the Mac app (Swift) and the Windows app (C#, in `windows/`) load. A change to a prompt, a command or an error message is made once, here. Each app has a test that checks the copy it loads matches these files.
 
 | File | What it is | Loaded by | Format |
 | --- | --- | --- | --- |

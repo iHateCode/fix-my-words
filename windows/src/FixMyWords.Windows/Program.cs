@@ -10,6 +10,6 @@ internal static class Program
         if (!first) return;
 
         ApplicationConfiguration.Initialize();
-        Application.Run(new TrayApp(new StubFixEngine()));
+        Application.Run(new TrayApp(new StubFixEngine(), new SimpleWordDiff()));
     }
 }

@@ -7,34 +7,52 @@ public sealed class TrayApp : ApplicationContext
     private readonly HotkeyWindow _hotkey = new();
     private readonly ClipboardService _clipboard = new();
     private readonly IFixEngine _engine;
+    private readonly IWordDiff _diff;
+    private readonly AppSettings _settings = AppSettings.Load();
+    private readonly HistoryStore _history = new();
     private bool _busy;
 
-    public TrayApp(IFixEngine engine)
+    public TrayApp(IFixEngine engine, IWordDiff diff)
     {
         _engine = engine;
+        _diff = diff;
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Fix", null, async (_, _) => await FixAsync(null));
-        menu.Items.Add("Settings", null, (_, _) => { using var f = new SettingsForm(); f.ShowDialog(); });
+        menu.Items.Add("Fix", null, async (_, _) => await FixAsync(IntPtr.Zero));
+        menu.Items.Add("History", null, (_, _) => { using var f = new HistoryForm(_history.Entries); f.ShowDialog(); });
+        menu.Items.Add("Settings", null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Fix My Words", ContextMenuStrip = menu, Visible = true };
 
-        // Default shortcut is a placeholder; the plan assigns choosing it to a tested list in Stage 2.
         _hotkey.Pressed += async () => await FixAsync(NativeMethods.GetForegroundWindow());
-        if (_hotkey.Register(Keys.Control | Keys.Shift, Keys.Space) is { } problem)
+        RegisterHotkey();
+    }
+
+    private void RegisterHotkey()
+    {
+        var h = AppSettings.Hotkeys.FirstOrDefault(x => x.Label == _settings.Hotkey);
+        if (h.Label == null) h = AppSettings.Hotkeys[0];
+        if (_hotkey.Register(h.Modifiers, h.Key) is { } problem)
             _tray.ShowBalloonTip(5000, "Fix My Words", problem, ToolTipIcon.Warning);
     }
 
-    private async Task FixAsync(IntPtr? target)
+    private void OpenSettings()
+    {
+        using var f = new SettingsForm(_settings);
+        if (f.ShowDialog() == DialogResult.OK) RegisterHotkey();
+    }
+
+    private async Task FixAsync(IntPtr window)
     {
         if (_busy) return;
         _busy = true;
         try
         {
-            // From the tray menu the foreground window is the menu, so the target is unknown; use the hotkey for real fixes.
-            var window = target ?? IntPtr.Zero;
+            // From the tray menu the foreground window is the menu, so no target is known; use the hotkey for real fixes.
+            if (ElevationCheck.IsBlocked(window)) { Notify(ElevationCheck.Message); return; }
+
             var key = CredentialStore.Read();
             if (string.IsNullOrEmpty(key))
             {
@@ -42,6 +60,7 @@ public sealed class TrayApp : ApplicationContext
                 return;
             }
 
+            // Read the selection before any panel opens, so the target keeps focus until then.
             var selected = await _clipboard.ReadSelectionAsync();
             if (string.IsNullOrEmpty(selected))
             {
@@ -49,13 +68,19 @@ public sealed class TrayApp : ApplicationContext
                 return;
             }
 
-            var command = _engine.ListCommands()[0];
+            NativeMethods.GetCursorPos(out var p);
+            var cursor = new Point(p.X, p.Y);
+
+            using var picker = new CommandPicker(_engine.ListCommands(), cursor);
+            if (picker.ShowDialog() != DialogResult.OK || picker.Chosen is not { } command) return;
+
             var result = await _engine.FixAsync(selected, command, key, CancellationToken.None);
 
-            NativeMethods.GetCursorPos(out var p);
-            using var preview = new PreviewForm(result, new Point(p.X, p.Y));
-            if (preview.ShowDialog() == DialogResult.OK)
-                await _clipboard.PasteTextAsync(result, window);
+            using var preview = new PreviewForm(selected, result, _diff, cursor);
+            if (preview.ShowDialog() != DialogResult.OK) return;
+
+            await _clipboard.PasteTextAsync(result, window);
+            _history.Add(selected, result, command.Name);
         }
         catch (Exception e) { Notify(_engine.ErrorMessage(e)); }
         finally { _busy = false; }

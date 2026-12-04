@@ -127,7 +127,7 @@ The app passes `DpapiProtector`, so `history.json` is encrypted with DPAPI (Wind
 - **Look:** light colours only; the Windows panels do not follow the Windows dark theme.
 - **Spaces around the result:** the Mac shows the New version with the spaces and line breaks the selection started and ended with, while its Changes column leaves them out. Windows leaves them out of both columns, for display only; Replace and Copy still give the same text as the Mac, with those spaces kept.
 - **Working text:** the review panel shows "Working…" next to the spinner while the fix runs; the Mac shows the spinner only. The Admiral asked for words saying it is working.
-- **Refused-paste panel:** it has a Close button as well as Copy; the Mac panel has only Copy (Esc closes both).
+- **Refused-paste panel:** Windows has a Close button next to Copy; on the Mac only the ✕ in the header (or Esc) closes it.
 - **Remove key and shortcut suggestions:** Windows has a Remove key button and a list of suggested shortcuts; the Mac has neither.
 
 ## Gaps against the Swift core (`Packages/FixMyWordsCore`), file by file

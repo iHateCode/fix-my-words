@@ -134,7 +134,6 @@ public sealed class PreviewForm : Form
         FormClosed += (_, _) =>
         {
             StopWorking();
-            _strike?.Dispose();
             _autoClose.Dispose();
             Accepted = DialogResult == DialogResult.OK && _accept.Enabled;
             if (!Accepted && !_finished) Cancelled?.Invoke();
@@ -242,6 +241,7 @@ public sealed class PreviewForm : Form
         if (IsDisposed) return;
         StopWorking();
         _finished = true;
+        if (_text is ReadOnlyBox failBox) failBox.CaretHidden = false;
         _text.Text = failure.Message; // plain text only: the message may carry the provider's words
         FitToContent();
         A11y.Announce(this, failure.Message);
@@ -270,6 +270,7 @@ public sealed class PreviewForm : Form
         if (IsDisposed) return;
         StopWorking();
         _finished = true;
+        if (_text is ReadOnlyBox messageBox) messageBox.CaretHidden = false;
         _text.Text = message;
         FitToContent();
         A11y.Announce(this, message);
@@ -293,6 +294,7 @@ public sealed class PreviewForm : Form
         _text.Text = Strings.PasteRefused + " " + reach + Environment.NewLine + Environment.NewLine + DisplayText(result); // plain text only
         FitToContent();
         _refused = true;
+        if (_text is ReadOnlyBox refusedBox) refusedBox.CaretHidden = false;
         _accept.Text = Strings.Copy;
         _accept.Named(Strings.Copy);
         _accept.Visible = true;
@@ -382,6 +384,12 @@ public sealed class PreviewForm : Form
         }
         box.SelectionColor = box.ForeColor;
         box.AppendText(span.Text);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _strike?.Dispose();
+        base.Dispose(disposing);
     }
 
     protected override bool ShowWithoutActivation => !_activate;

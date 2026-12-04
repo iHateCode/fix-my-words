@@ -1,0 +1,1727 @@
+{
+  "suite": "fix-session",
+  "covers": "FixSession: the retry-then-backup rules, which errors stop, 'No changes needed.', Apply instantly, the paste guard, and history on accept (README 'If the main model fails with a temporary error, Fix My Words retries it once, then asks the backup model. Key and credit errors stop with a message instead.')",
+  "input_format": {
+    "selection": "the captured text, edge whitespace included",
+    "command": "name, instruction, applyInstantly",
+    "primary / backup": "model choices; the same value for both means 'no different backup'",
+    "start": "'start' = the normal first run (one quiet retry allowed); 'retry' = the Retry button (main model once, then backup)",
+    "paste": "'ok' = the paste succeeds; 'refuse' = the paste guard refuses it",
+    "attempts": "one scripted reply per call to the AI client, in order. {\"chunks\": [...]} streams those pieces and finishes normally; {\"error\": kind, ...} fails with that error kind (kinds as in ai-streams.json). More calls than attempts is a test failure."
+  },
+  "expected_format": {
+    "state": "review | noChanges | failed | pasteRefused | done: the state when the run ends",
+    "models_called": "model ids in the order they were called",
+    "review": "original, result, diff (spans as in word-diff.json), used_backup",
+    "failed": "message and action (openSettings, openOpenRouter, openSystemSettings, retry, or null for no button)",
+    "pasted / history": "texts pasted into the target and entries added to history, in order; omitted where the case does not check them",
+    "after_accept": "for review cases: the state, pasted texts and history after the user accepts (Return)"
+  },
+  "timing": "The session waits 1 second between attempts. A test may speed this up if it can; the expected results do not depend on it.",
+  "also_run": "The 20,000-character limit cases in word-diff.json (limit_cases) are run through this session too: an AI answer that differs from a selection of that size gives a review with an empty diff when the selection is over the limit.",
+  "not_covered": "Cancel/Esc and the order of overlapping timers are timing-dependent and are left to each app's UI tests.",
+  "cases": [
+    {
+      "id": "first-try",
+      "reason": "Main model answers: review shows the diff, no backup used.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "streamed-in-pieces",
+      "reason": "Answer arrives in pieces; the result is their join.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "the",
+              " cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "edges-kept",
+      "reason": "Leading and trailing whitespace around the selection is kept in the result; the original is the full selection; the diff is of the core only.",
+      "input": {
+        "selection": "  teh cat \n",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary"
+        ],
+        "original": "  teh cat \n",
+        "result": "  the cat \n",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "quiet-retry-succeeds",
+      "reason": "One failure that is worth retrying: the main model is retried once, quietly, and backup is not used.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "rateLimited"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "retry-then-backup-succeeds",
+      "reason": "Two failures on the main model: the backup answers and used_backup is true.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "rateLimited"
+          },
+          {
+            "error": "server",
+            "code": 500
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary",
+          "model-backup"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": true
+      }
+    },
+    {
+      "id": "retry-then-backup-fails",
+      "reason": "Backup fails too: stop with the generic message and a Retry button. The backup is not retried.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "rateLimited"
+          },
+          {
+            "error": "rateLimited"
+          },
+          {
+            "error": "rateLimited"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary",
+          "model-primary",
+          "model-backup"
+        ],
+        "message": "OpenRouter didn't answer.",
+        "action": "retry"
+      }
+    },
+    {
+      "id": "bad-request-goes-straight-to-backup",
+      "reason": "A refused request would fail again on the same model, so no retry: the backup is next.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "badRequest",
+            "reason": "No such model"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": true
+      }
+    },
+    {
+      "id": "blocked-goes-straight-to-backup",
+      "reason": "A moderation block goes to the backup without a retry.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "blocked",
+            "reason": "Flagged"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": true
+      }
+    },
+    {
+      "id": "timeout-goes-straight-to-backup",
+      "reason": "A 60-second timeout goes to the backup, not a second wait.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "timedOut"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": true
+      }
+    },
+    {
+      "id": "no-key-stops",
+      "reason": "No key fails every model: stop at once, button opens Settings.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "noKey"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary"
+        ],
+        "message": "No OpenRouter key yet.",
+        "action": "openSettings"
+      }
+    },
+    {
+      "id": "unauthorized-stops",
+      "reason": "A rejected key stops with no retry and no backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "unauthorized"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary"
+        ],
+        "message": "OpenRouter didn't accept your key.",
+        "action": "openSettings"
+      }
+    },
+    {
+      "id": "out-of-credit-stops",
+      "reason": "No credit stops with no retry and no backup; the button opens the credit page.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "outOfCredit"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary"
+        ],
+        "message": "Your OpenRouter credit or spending limit has run out.",
+        "action": "openOpenRouter"
+      }
+    },
+    {
+      "id": "backup-key-error-stops",
+      "reason": "Main model refuses, backup says the key is bad: that message is shown.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "badRequest",
+            "reason": "x"
+          },
+          {
+            "error": "unauthorized"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "message": "OpenRouter didn't accept your key.",
+        "action": "openSettings"
+      }
+    },
+    {
+      "id": "backup-bad-request-message",
+      "reason": "Both models refuse: the backup's reason is shown, with Settings as the button.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "badRequest",
+            "reason": "x"
+          },
+          {
+            "error": "badRequest",
+            "reason": "No such model"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "message": "OpenRouter refused this request: No such model",
+        "action": "openSettings"
+      }
+    },
+    {
+      "id": "bad-request-empty-reason",
+      "reason": "A refusal with no reason shows the short message.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "badRequest",
+            "reason": ""
+          },
+          {
+            "error": "badRequest",
+            "reason": ""
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "message": "OpenRouter refused this request.",
+        "action": "openSettings"
+      }
+    },
+    {
+      "id": "same-model-as-backup-retries-once",
+      "reason": "When the backup is the same as the main model it is not tried as a backup: one retry, then stop.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "rateLimited"
+          },
+          {
+            "error": "rateLimited"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "message": "OpenRouter didn't answer.",
+        "action": "retry"
+      }
+    },
+    {
+      "id": "same-model-as-backup-bad-request",
+      "reason": "With no different backup, a refused request stops at once.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "badRequest",
+            "reason": "r"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary"
+        ],
+        "message": "OpenRouter refused this request: r",
+        "action": "openSettings"
+      }
+    },
+    {
+      "id": "timeout-message",
+      "reason": "Timeout on both models shows the 60-second message.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "timedOut"
+          },
+          {
+            "error": "timedOut"
+          }
+        ]
+      },
+      "expected": {
+        "state": "failed",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "message": "OpenRouter took longer than 60 seconds.",
+        "action": "retry"
+      }
+    },
+    {
+      "id": "retryable-rateLimited",
+      "reason": "'rateLimited' is retried once on the main model before any backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "rateLimited"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "retryable-network",
+      "reason": "'network' is retried once on the main model before any backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "network"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "retryable-emptyAnswer",
+      "reason": "'emptyAnswer' is retried once on the main model before any backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "emptyAnswer"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "retryable-incomplete",
+      "reason": "'incomplete' is retried once on the main model before any backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "incomplete"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "retryable-badResponse",
+      "reason": "'badResponse' is retried once on the main model before any backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "badResponse"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "retryable-server",
+      "reason": "A 5xx error is retried once on the main model before any backup.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "server",
+            "code": 503
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "manual-retry-skips-quiet-retry",
+      "reason": "The Retry button (retry()) tries the main model once, then the backup: no extra quiet retry.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "retry",
+        "paste": "ok",
+        "attempts": [
+          {
+            "error": "rateLimited"
+          },
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary",
+          "model-backup"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": true
+      }
+    },
+    {
+      "id": "no-changes-identical",
+      "reason": "Answer equals the selection: 'No changes needed.'",
+      "input": {
+        "selection": "Hello there",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "Hello there"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "noChanges",
+        "models_called": [
+          "model-primary"
+        ]
+      }
+    },
+    {
+      "id": "no-changes-after-unwrapping",
+      "reason": "A model that only wraps the text in quotes counts as no change.",
+      "input": {
+        "selection": "Hello there",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "\"Hello there\""
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "noChanges",
+        "models_called": [
+          "model-primary"
+        ]
+      }
+    },
+    {
+      "id": "no-changes-ignoring-edges",
+      "reason": "Edge whitespace is not part of the comparison.",
+      "input": {
+        "selection": "  hi there \n",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "hi there"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "noChanges",
+        "models_called": [
+          "model-primary"
+        ]
+      }
+    },
+    {
+      "id": "no-changes-after-straightening",
+      "reason": "A curly apostrophe is straightened when the selection had none, so the answer equals the selection.",
+      "input": {
+        "selection": "don't stop",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "don’t stop"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "noChanges",
+        "models_called": [
+          "model-primary"
+        ]
+      }
+    },
+    {
+      "id": "curly-kept-when-selection-curly",
+      "reason": "If the selection has a curly quote the model's curly quotes stay, and that is a change.",
+      "input": {
+        "selection": "don’t stop",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "don’t stop."
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary"
+        ],
+        "original": "don’t stop",
+        "result": "don’t stop.",
+        "diff": [
+          {
+            "kind": "same",
+            "text": "don’t "
+          },
+          {
+            "kind": "removed",
+            "text": "stop"
+          },
+          {
+            "kind": "added",
+            "text": "stop."
+          }
+        ],
+        "used_backup": false
+      }
+    },
+    {
+      "id": "apply-instantly",
+      "reason": "Apply instantly skips the review: the result is pasted, saved to history under the command name, and the state is done.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": true
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "done",
+        "models_called": [
+          "model-primary"
+        ],
+        "pasted": [
+          "the cat"
+        ],
+        "history": [
+          {
+            "original": "teh cat",
+            "result": "the cat",
+            "commandName": "Proofread"
+          }
+        ]
+      }
+    },
+    {
+      "id": "apply-instantly-keeps-edges",
+      "reason": "Apply instantly pastes the result with the selection's edge whitespace.",
+      "input": {
+        "selection": "  teh cat \n",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": true
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "done",
+        "models_called": [
+          "model-primary"
+        ],
+        "pasted": [
+          "  the cat \n"
+        ],
+        "history": [
+          {
+            "original": "  teh cat \n",
+            "result": "  the cat \n",
+            "commandName": "Proofread"
+          }
+        ]
+      }
+    },
+    {
+      "id": "apply-instantly-no-changes",
+      "reason": "Nothing to change with Apply instantly: nothing is pasted and nothing is saved.",
+      "input": {
+        "selection": "Hello",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": true
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "Hello"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "noChanges",
+        "models_called": [
+          "model-primary"
+        ],
+        "pasted": [],
+        "history": []
+      }
+    },
+    {
+      "id": "paste-refused-instant",
+      "reason": "The focus changed before the paste: nothing is pasted, nothing is saved, the panel offers Copy (state pasteRefused, callback called).",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": true
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "refuse",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "pasteRefused",
+        "models_called": [
+          "model-primary"
+        ],
+        "result": "the cat",
+        "pasted": [],
+        "history": [],
+        "refused_callback_called": true
+      }
+    },
+    {
+      "id": "accept-review",
+      "reason": "After review, accept pastes the result, saves it to history and ends in done.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "ok",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false,
+        "after_accept": {
+          "state": "done",
+          "pasted": [
+            "the cat"
+          ],
+          "history": [
+            {
+              "original": "teh cat",
+              "result": "the cat",
+              "commandName": "Proofread"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "accept-review-paste-refused",
+      "reason": "Accept when the focus has moved: nothing pasted or saved, state pasteRefused.",
+      "input": {
+        "selection": "teh cat",
+        "command": {
+          "name": "Proofread",
+          "instruction": "Fix spelling.",
+          "applyInstantly": false
+        },
+        "primary": {
+          "id": "model-primary",
+          "effort": "none"
+        },
+        "backup": {
+          "id": "model-backup",
+          "effort": "low"
+        },
+        "start": "start",
+        "paste": "refuse",
+        "attempts": [
+          {
+            "chunks": [
+              "the cat"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "state": "review",
+        "models_called": [
+          "model-primary"
+        ],
+        "original": "teh cat",
+        "result": "the cat",
+        "diff": [
+          {
+            "kind": "removed",
+            "text": "teh"
+          },
+          {
+            "kind": "added",
+            "text": "the"
+          },
+          {
+            "kind": "same",
+            "text": " cat"
+          }
+        ],
+        "used_backup": false,
+        "after_accept": {
+          "state": "pasteRefused",
+          "result": "the cat",
+          "pasted": [],
+          "history": []
+        }
+      }
+    }
+  ]
+}

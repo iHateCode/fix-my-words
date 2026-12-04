@@ -1,0 +1,956 @@
+{
+  "suite": "command-files",
+  "covers": "CommandFile import, export, reset to default and first load (README: 'import or export your commands as JSON', 'reset a built-in command to its default')",
+  "file_format": "{\"version\": 1, \"commands\": [{\"id\": UUID string, \"name\": string, \"instruction\": string, \"applyInstantly\": bool, \"builtInID\": optional string}]}. Written and read as UTF-8 JSON.",
+  "comparison": "Compare JSON by value, not by bytes (key order and indentation may differ). UUIDs compare ignoring case. A command with no builtInID has no such key in an exported file.",
+  "placeholders": "An instruction written '@repeat:X:N' stands for the text X repeated N times (build it in the test; do not store 4,000 characters in the file).",
+  "error_kinds": "unsupportedVersion(version), empty, invalidCommand(name), unreadable (any decode failure: not JSON, missing or wrong-typed field, bad id, not an object). Each app maps its own error type to these.",
+  "import_cases": [
+    {
+      "id": "single-command",
+      "reason": "A valid one-command file imports with every field kept.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-commands-order",
+      "reason": "Order is kept; a built-in's builtInID and id are kept so its hotkey survives.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000002",
+              "name": "Proofread",
+              "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+              "applyInstantly": false,
+              "builtInID": "proofread"
+            },
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "empty-name-allowed",
+      "reason": "An empty name imports (the editor shows 'Untitled'), so every export imports again.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000003",
+              "name": "",
+              "instruction": "Make it rhyme.",
+              "applyInstantly": false
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000003",
+            "name": "",
+            "instruction": "Make it rhyme.",
+            "applyInstantly": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "unicode-text",
+      "reason": "Non-ASCII names and instructions survive.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000004",
+              "name": "Café ✓",
+              "instruction": "Écris en français — merci.",
+              "applyInstantly": false
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000004",
+            "name": "Café ✓",
+            "instruction": "Écris en français — merci.",
+            "applyInstantly": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "replace-not-merge",
+      "reason": "An import replaces the whole list; commands already in the store are gone.",
+      "input": {
+        "store_before": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          }
+        ],
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "unknown-field-ignored",
+      "reason": "A field the app does not know is ignored, not an error.",
+      "input": {
+        "file": {
+          "version": 1,
+          "future": "x",
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true,
+              "extra": 5
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "built-in-id-omitted-ok",
+      "reason": "builtInID is optional: user commands have none.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "uuid-lowercase-accepted",
+      "reason": "A lower-case id is the same id.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "version-2",
+      "reason": "A file from a newer version is refused.",
+      "input": {
+        "file": {
+          "version": 2,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unsupportedVersion",
+          "version": 2
+        }
+      }
+    },
+    {
+      "id": "version-0",
+      "reason": "Version 0 is refused too; only version 1 is supported.",
+      "input": {
+        "file": {
+          "version": 0,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unsupportedVersion",
+          "version": 0
+        }
+      }
+    },
+    {
+      "id": "empty-list",
+      "reason": "A file with no commands is refused.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": []
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "empty"
+        }
+      }
+    },
+    {
+      "id": "instruction-4000-ok",
+      "reason": "An instruction of exactly 4,000 characters is allowed.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "@repeat:a:4000",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "@repeat:a:4000",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "instruction-4001-refused",
+      "reason": "One character over 4,000 is refused, naming the command.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "@repeat:a:4001",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "invalidCommand",
+          "name": "Pirate"
+        }
+      }
+    },
+    {
+      "id": "instruction-limit-counts-characters",
+      "reason": "The limit counts characters as a person sees them, not UTF-16 units: 4,000 emoji (each one character, two UTF-16 units) are allowed. A C# length check on string.Length would wrongly refuse this.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "@repeat:😀:4000",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "@repeat:😀:4000",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "instruction-limit-emoji-over",
+      "reason": "4,001 emoji are refused.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "@repeat:😀:4001",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "invalidCommand",
+          "name": "Pirate"
+        }
+      }
+    },
+    {
+      "id": "bad-command-keeps-store",
+      "reason": "A refused import changes nothing: the store keeps its old commands.",
+      "input": {
+        "store_before": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          }
+        ],
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "@repeat:a:4001",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "invalidCommand",
+          "name": "Pirate"
+        },
+        "commands_after": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-json",
+      "reason": "A file that is not JSON is refused.",
+      "input": {
+        "file_raw": "this is not json"
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    },
+    {
+      "id": "missing-commands-key",
+      "reason": "A file with a version but no commands is refused.",
+      "input": {
+        "file": {
+          "version": 1
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    },
+    {
+      "id": "missing-version",
+      "reason": "A file with no version is refused.",
+      "input": {
+        "file": {
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    },
+    {
+      "id": "command-missing-instruction",
+      "reason": "A command with no instruction makes the file unreadable.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "X",
+              "applyInstantly": false
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    },
+    {
+      "id": "command-missing-apply-instantly",
+      "reason": "applyInstantly is required in a file (the app always writes it).",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "X",
+              "instruction": "y"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    },
+    {
+      "id": "command-bad-id",
+      "reason": "An id that is not a UUID makes the file unreadable.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "not-a-uuid",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    },
+    {
+      "id": "top-level-array",
+      "reason": "A bare list of commands is not a command file.",
+      "input": {
+        "file": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "unreadable"
+        }
+      }
+    }
+  ],
+  "export_cases": [
+    {
+      "id": "export-shape",
+      "reason": "An export is {version: 1, commands: [...]}; each command has id, name, instruction, applyInstantly, and builtInID only when it has one.",
+      "input": {
+        "store": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      },
+      "expected": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000002",
+              "name": "Proofread",
+              "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+              "applyInstantly": false,
+              "builtInID": "proofread"
+            },
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "export-empty-name",
+      "reason": "An empty name exports as an empty string.",
+      "input": {
+        "store": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000003",
+            "name": "",
+            "instruction": "Make it rhyme.",
+            "applyInstantly": false
+          }
+        ]
+      },
+      "expected": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000003",
+              "name": "",
+              "instruction": "Make it rhyme.",
+              "applyInstantly": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "export-then-import",
+      "reason": "Whatever is exported imports back to the same list.",
+      "input": {
+        "store": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000003",
+            "name": "",
+            "instruction": "Make it rhyme.",
+            "applyInstantly": false
+          }
+        ],
+        "then_import_into_empty_store": true
+      },
+      "expected": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000002",
+              "name": "Proofread",
+              "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+              "applyInstantly": false,
+              "builtInID": "proofread"
+            },
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            },
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000003",
+              "name": "",
+              "instruction": "Make it rhyme.",
+              "applyInstantly": false
+            }
+          ]
+        },
+        "commands_after_import": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000003",
+            "name": "",
+            "instruction": "Make it rhyme.",
+            "applyInstantly": false
+          }
+        ]
+      }
+    }
+  ],
+  "reset_cases": [
+    {
+      "id": "reset-built-in",
+      "reason": "Reset puts back the built-in's name, instruction and applyInstantly from the defaults, and keeps the command's own id.",
+      "input": {
+        "store": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "My proof",
+            "instruction": "Be rude.",
+            "applyInstantly": true,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ],
+        "reset_id": "AAAAAAAA-0000-4000-8000-000000000002"
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "reset-user-command",
+      "reason": "A command with no builtInID cannot be reset: no change.",
+      "input": {
+        "store": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ],
+        "reset_id": "AAAAAAAA-0000-4000-8000-000000000001"
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "reset-unknown-built-in-id",
+      "reason": "A builtInID the app does not know cannot be reset: no change.",
+      "input": {
+        "store": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Be rude.",
+            "applyInstantly": false,
+            "builtInID": "nonsense"
+          }
+        ],
+        "reset_id": "AAAAAAAA-0000-4000-8000-000000000002"
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000002",
+            "name": "Proofread",
+            "instruction": "Be rude.",
+            "applyInstantly": false,
+            "builtInID": "nonsense"
+          }
+        ]
+      }
+    }
+  ],
+  "load_cases": [
+    {
+      "id": "no-file",
+      "reason": "With no commands file the five built-in commands are the list (README 'Five commands come built in').",
+      "input": {
+        "file": "absent"
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000001",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000002",
+            "name": "Rewrite",
+            "instruction": "Rewrite this to read more clearly. Keep the meaning and roughly the same length.",
+            "applyInstantly": false,
+            "builtInID": "rewrite"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000003",
+            "name": "Friendlier",
+            "instruction": "Make this warmer and friendlier. Keep the meaning.",
+            "applyInstantly": false,
+            "builtInID": "friendlier"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000004",
+            "name": "More professional",
+            "instruction": "Make this more professional and polished. Keep the meaning.",
+            "applyInstantly": false,
+            "builtInID": "professional"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000005",
+            "name": "Shorter",
+            "instruction": "Make this shorter. Keep every important point.",
+            "applyInstantly": false,
+            "builtInID": "shorter"
+          }
+        ]
+      }
+    },
+    {
+      "id": "broken-file",
+      "reason": "A file that cannot be read falls back to the five built-ins.",
+      "input": {
+        "file_raw": "{ nope"
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000001",
+            "name": "Proofread",
+            "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+            "applyInstantly": false,
+            "builtInID": "proofread"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000002",
+            "name": "Rewrite",
+            "instruction": "Rewrite this to read more clearly. Keep the meaning and roughly the same length.",
+            "applyInstantly": false,
+            "builtInID": "rewrite"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000003",
+            "name": "Friendlier",
+            "instruction": "Make this warmer and friendlier. Keep the meaning.",
+            "applyInstantly": false,
+            "builtInID": "friendlier"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000004",
+            "name": "More professional",
+            "instruction": "Make this more professional and polished. Keep the meaning.",
+            "applyInstantly": false,
+            "builtInID": "professional"
+          },
+          {
+            "id": "5F1C0001-0000-4000-8000-000000000005",
+            "name": "Shorter",
+            "instruction": "Make this shorter. Keep every important point.",
+            "applyInstantly": false,
+            "builtInID": "shorter"
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid-file",
+      "reason": "A valid file wins over the built-ins.",
+      "input": {
+        "file": {
+          "version": 1,
+          "commands": [
+            {
+              "id": "AAAAAAAA-0000-4000-8000-000000000001",
+              "name": "Pirate",
+              "instruction": "Rewrite as a pirate.",
+              "applyInstantly": true
+            }
+          ]
+        }
+      },
+      "expected": {
+        "commands": [
+          {
+            "id": "AAAAAAAA-0000-4000-8000-000000000001",
+            "name": "Pirate",
+            "instruction": "Rewrite as a pirate.",
+            "applyInstantly": true
+          }
+        ]
+      }
+    }
+  ]
+}

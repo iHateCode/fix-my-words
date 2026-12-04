@@ -1,0 +1,642 @@
+{
+  "suite": "ai-streams",
+  "covers": "OpenRouterClient: reading an answer from the server-sent events OpenRouter returns, mapping failures to error kinds, and the shape of the request (README 'What is sent')",
+  "stream_format": "'lines' are the response body split at newlines, each sent followed by a blank line, exactly as StubOpenRouter sends them: 'data: {json}' events, then 'data: [DONE]'. A chunk is {\"choices\":[{\"delta\":{\"content\":T},\"finish_reason\":null}]}; the last real one has delta {} and finish_reason \"stop\". 'status' is the HTTP status; when it is not 200 the 'body' is the error body.",
+  "error_kinds": "noKey, unauthorized, outOfCredit, badRequest(reason), blocked(reason), rateLimited, server(code), timedOut, network, emptyAnswer, incomplete, badResponse. Expected 'error' holds kind plus reason or code where the kind has one.",
+  "check_order": "After the stream ends: no text at all gives emptyAnswer; else a finish reason other than 'stop' gives incomplete.",
+  "request_notes": "'@file:../system-prompt.txt' means: the content of shared/system-prompt.txt, character for character. 'reasoning_absent' means the JSON has no reasoning key. 'user_content' checks only the user message. Compare JSON by value, not by bytes.",
+  "stream_cases": [
+    {
+      "id": "normal",
+      "reason": "Three chunks then stop: the pieces arrive in order and the result is their join.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"They're\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{\"content\":\" go\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"ing\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "They're",
+          " go",
+          "ing"
+        ],
+        "result": "They're going"
+      }
+    },
+    {
+      "id": "keep-alive-ignored",
+      "reason": "': OPENROUTER PROCESSING' keep-alive lines and blank lines are skipped.",
+      "input": {
+        "status": 200,
+        "lines": [
+          ": OPENROUTER PROCESSING",
+          "",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          ": OPENROUTER PROCESSING",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "Hi"
+        ],
+        "result": "Hi"
+      }
+    },
+    {
+      "id": "other-lines-ignored",
+      "reason": "Lines that do not start with 'data: ' (event names, comments) are skipped.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "event: ping",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "id: 7",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "Hi"
+        ],
+        "result": "Hi"
+      }
+    },
+    {
+      "id": "empty-delta-ignored",
+      "reason": "A chunk with empty content yields no piece.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "Hi"
+        ],
+        "result": "Hi"
+      }
+    },
+    {
+      "id": "usage-chunk-ignored",
+      "reason": "The final usage chunk has no choices and is skipped, as is one with an empty choices list.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: {\"choices\":[],\"usage\":{\"total_tokens\":5}}",
+          "data: {\"usage\":{\"total_tokens\":5}}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "Hi"
+        ],
+        "result": "Hi"
+      }
+    },
+    {
+      "id": "done-stops-reading",
+      "reason": "Nothing after [DONE] is read.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"ignored\"},\"finish_reason\":null}]}"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "Hi"
+        ],
+        "result": "Hi"
+      }
+    },
+    {
+      "id": "unicode-pieces",
+      "reason": "Non-ASCII text passes through unchanged.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"caf\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"é ✓\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "pieces": [
+          "caf",
+          "é ✓"
+        ],
+        "result": "café ✓"
+      }
+    },
+    {
+      "id": "mid-stream-error",
+      "reason": "An error chunk inside a 200 stream stops the answer; text sent before it was already delivered.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"They're\"},\"finish_reason\":null}]}",
+          "data: {\"error\":{\"code\":502,\"message\":\"Upstream error\"},\"choices\":[{\"delta\":{},\"finish_reason\":\"error\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "server",
+          "code": 502
+        },
+        "pieces_before_error": [
+          "They're"
+        ]
+      }
+    },
+    {
+      "id": "mid-stream-rate-limit",
+      "reason": "Stream error code 429 maps like the HTTP status.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"error\":{\"code\":429,\"message\":\"slow down\"}}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "rateLimited"
+        },
+        "pieces_before_error": []
+      }
+    },
+    {
+      "id": "mid-stream-credit",
+      "reason": "Stream error code 402 maps to outOfCredit.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":null}]}",
+          "data: {\"error\":{\"code\":402,\"message\":\"no credit\"}}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "outOfCredit"
+        },
+        "pieces_before_error": [
+          "a"
+        ]
+      }
+    },
+    {
+      "id": "mid-stream-bad-request-reason",
+      "reason": "Stream error 400 keeps OpenRouter's message as the reason.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"error\":{\"code\":400,\"message\":\"No such model\"}}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "badRequest",
+          "reason": "No such model"
+        },
+        "pieces_before_error": []
+      }
+    },
+    {
+      "id": "finish-length",
+      "reason": "Finish reason 'length' after some text means the answer is cut off: incomplete.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "incomplete"
+        },
+        "pieces_before_error": [
+          "Hi"
+        ]
+      }
+    },
+    {
+      "id": "no-finish-reason",
+      "reason": "A stream that ends with [DONE] but no finish_reason is incomplete.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "incomplete"
+        },
+        "pieces_before_error": [
+          "Hi"
+        ]
+      }
+    },
+    {
+      "id": "no-done-no-finish",
+      "reason": "A stream that just stops, with no finish reason, is incomplete.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "incomplete"
+        },
+        "pieces_before_error": [
+          "Hi"
+        ]
+      }
+    },
+    {
+      "id": "empty-answer",
+      "reason": "Finished normally with no text at all: emptyAnswer (checked before the finish reason).",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "emptyAnswer"
+        },
+        "pieces_before_error": []
+      }
+    },
+    {
+      "id": "empty-answer-blank-chunks",
+      "reason": "Only empty-content chunks count as no text.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":null}]}",
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+          "data: [DONE]"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "emptyAnswer"
+        },
+        "pieces_before_error": []
+      }
+    },
+    {
+      "id": "empty-body",
+      "reason": "A 200 response with no lines is an empty answer.",
+      "input": {
+        "status": 200,
+        "lines": []
+      },
+      "expected": {
+        "error": {
+          "kind": "emptyAnswer"
+        },
+        "pieces_before_error": []
+      }
+    },
+    {
+      "id": "garbage-data-line",
+      "reason": "A 'data: ' line that is not JSON is badResponse.",
+      "input": {
+        "status": 200,
+        "lines": [
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}",
+          "data: not json"
+        ]
+      },
+      "expected": {
+        "error": {
+          "kind": "badResponse"
+        },
+        "pieces_before_error": [
+          "Hi"
+        ]
+      }
+    },
+    {
+      "id": "http-401",
+      "reason": "HTTP 401: key not accepted.",
+      "input": {
+        "status": 401,
+        "body": "{\"error\": {\"code\": 401, \"message\": \"No auth\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "unauthorized"
+        }
+      }
+    },
+    {
+      "id": "http-402",
+      "reason": "HTTP 402: no credit.",
+      "input": {
+        "status": 402,
+        "body": "{\"error\": {\"code\": 402, \"message\": \"Insufficient credits\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "outOfCredit"
+        }
+      }
+    },
+    {
+      "id": "http-400-with-message",
+      "reason": "HTTP 400 keeps the message as the reason.",
+      "input": {
+        "status": 400,
+        "body": "{\"error\": {\"code\": 400, \"message\": \"No such model\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "badRequest",
+          "reason": "No such model"
+        }
+      }
+    },
+    {
+      "id": "http-404",
+      "reason": "HTTP 404 is badRequest too (retired model id).",
+      "input": {
+        "status": 404,
+        "body": "{\"error\": {\"code\": 404, \"message\": \"Model not found\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "badRequest",
+          "reason": "Model not found"
+        }
+      }
+    },
+    {
+      "id": "http-400-no-json",
+      "reason": "A 400 whose body is not OpenRouter JSON has an empty reason.",
+      "input": {
+        "status": 400,
+        "body": "<html>bad</html>"
+      },
+      "expected": {
+        "error": {
+          "kind": "badRequest",
+          "reason": ""
+        }
+      }
+    },
+    {
+      "id": "http-403-moderation",
+      "reason": "HTTP 403: blocked, with the message.",
+      "input": {
+        "status": 403,
+        "body": "{\"error\": {\"code\": 403, \"message\": \"Flagged\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "blocked",
+          "reason": "Flagged"
+        }
+      }
+    },
+    {
+      "id": "http-408",
+      "reason": "HTTP 408: timedOut.",
+      "input": {
+        "status": 408,
+        "body": "{\"error\": {\"code\": 408, \"message\": \"Timeout\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "timedOut"
+        }
+      }
+    },
+    {
+      "id": "http-429",
+      "reason": "HTTP 429: rateLimited.",
+      "input": {
+        "status": 429,
+        "body": "{\"error\": {\"code\": 429, \"message\": \"Rate limited\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "rateLimited"
+        }
+      }
+    },
+    {
+      "id": "http-500",
+      "reason": "HTTP 500: server error with its code.",
+      "input": {
+        "status": 500,
+        "body": "{\"error\": {\"code\": 500, \"message\": \"Boom\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "server",
+          "code": 500
+        }
+      }
+    },
+    {
+      "id": "http-503",
+      "reason": "Any other status keeps its code.",
+      "input": {
+        "status": 503,
+        "body": "{\"error\": {\"code\": 503, \"message\": \"Down\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "server",
+          "code": 503
+        }
+      }
+    },
+    {
+      "id": "http-418-other",
+      "reason": "Statuses nobody listed are server errors.",
+      "input": {
+        "status": 418,
+        "body": ""
+      },
+      "expected": {
+        "error": {
+          "kind": "server",
+          "code": 418
+        }
+      }
+    },
+    {
+      "id": "reason-cut-at-200",
+      "reason": "The message is cut to its first 200 characters.",
+      "input": {
+        "status": 400,
+        "body": "{\"error\": {\"code\": 400, \"message\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}"
+      },
+      "expected": {
+        "error": {
+          "kind": "badRequest",
+          "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      }
+    }
+  ],
+  "request_cases": [
+    {
+      "id": "with-reasoning",
+      "reason": "A model with an effort sends reasoning.effort.",
+      "input": {
+        "key": "sk-or-test",
+        "text": "teh cat",
+        "instruction": "Fix spelling.",
+        "model": {
+          "id": "openai/gpt-6-luna",
+          "effort": "none"
+        }
+      },
+      "expected": {
+        "method": "POST",
+        "path_suffix": "/chat/completions",
+        "headers": {
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://github.com/iHateCode/fix-my-words",
+          "X-Title": "Fix My Words",
+          "Authorization": "Bearer sk-or-test"
+        },
+        "body": {
+          "model": "openai/gpt-6-luna",
+          "stream": true,
+          "reasoning": {
+            "effort": "none"
+          },
+          "messages": [
+            {
+              "role": "system",
+              "content": "@file:../system-prompt.txt"
+            },
+            {
+              "role": "user",
+              "content": "Instruction: Fix spelling.\n\n<text>\nteh cat\n</text>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "without-reasoning",
+      "reason": "A model with no effort sends no reasoning field at all.",
+      "input": {
+        "key": "k",
+        "text": "a",
+        "instruction": "b",
+        "model": {
+          "id": "google/gemini-3.8-flash",
+          "effort": null
+        }
+      },
+      "expected": {
+        "method": "POST",
+        "path_suffix": "/chat/completions",
+        "headers": {
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://github.com/iHateCode/fix-my-words",
+          "X-Title": "Fix My Words",
+          "Authorization": "Bearer k"
+        },
+        "body": {
+          "model": "google/gemini-3.8-flash",
+          "stream": true,
+          "reasoning_absent": true,
+          "messages": [
+            {
+              "role": "system",
+              "content": "@file:../system-prompt.txt"
+            },
+            {
+              "role": "user",
+              "content": "Instruction: b\n\n<text>\na\n</text>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "multi-line-text",
+      "reason": "The text goes between <text> lines unchanged, line breaks included.",
+      "input": {
+        "key": "k",
+        "text": "line one\n\nline two",
+        "instruction": "Shorter.",
+        "model": {
+          "id": "m",
+          "effort": "low"
+        }
+      },
+      "expected": {
+        "body": {
+          "user_content": "Instruction: Shorter.\n\n<text>\nline one\n\nline two\n</text>"
+        }
+      }
+    }
+  ],
+  "no_key_cases": [
+    {
+      "id": "key-missing",
+      "reason": "No key stored: noKey, and no request is made.",
+      "input": {
+        "key": null
+      },
+      "expected": {
+        "error": {
+          "kind": "noKey"
+        },
+        "requests_made": 0
+      }
+    },
+    {
+      "id": "key-empty",
+      "reason": "An empty key counts as no key.",
+      "input": {
+        "key": ""
+      },
+      "expected": {
+        "error": {
+          "kind": "noKey"
+        },
+        "requests_made": 0
+      }
+    }
+  ]
+}

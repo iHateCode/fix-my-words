@@ -1,0 +1,68 @@
+{
+  "suite": "text-clean-up",
+  "covers": "PromptBuilder.clean, splitEdges, straightenQuotes and cleanIfSafe: what happens to the model's answer and to the selection's edge whitespace before the diff",
+  "notes": [
+    "Lengths in clean() are counted in characters as Swift counts them (grapheme clusters). A wrapper is only removed when the text is longer than the opener plus the closer.",
+    "clean() tries the four wrappers once each, in this order: <text>..</text>, \"..\", “..”, ```..```. After each strip the text is trimmed again.",
+    "Edge whitespace is any Unicode White_Space character (space, tab, newline, CR LF, U+00A0 ...). Zero-width characters are not whitespace."
+  ],
+  "clean": {
+    "reason_for_section": "clean(answer) removes wrappers models add despite instructions.",
+    "cases": [
+      {"id": "trim-only", "reason": "Surrounding whitespace is trimmed.", "input": "  hello \n", "expected": "hello"},
+      {"id": "whitespace-only", "reason": "A whitespace answer becomes empty.", "input": " \n\t ", "expected": ""},
+      {"id": "empty", "reason": "Empty stays empty.", "input": "", "expected": ""},
+      {"id": "text-tags", "reason": "Echoed <text> tags are removed.", "input": "<text>Hello</text>", "expected": "Hello"},
+      {"id": "straight-quotes", "reason": "Wrapping straight quotes are removed.", "input": "\"Hello\"", "expected": "Hello"},
+      {"id": "curly-quotes", "reason": "Wrapping curly quotes are removed.", "input": "“Hello”", "expected": "Hello"},
+      {"id": "code-fence-inline", "reason": "Wrapping triple backticks are removed.", "input": "```Hello```", "expected": "Hello"},
+      {"id": "code-fence-lines", "reason": "A fenced block on its own lines is removed and the inside trimmed.", "input": "```\nHello\n```", "expected": "Hello"},
+      {"id": "inner-quotes-kept", "reason": "Only the outer pair goes; quotes inside stay.", "input": "\"Say \"hi\" now\"", "expected": "Say \"hi\" now"},
+      {"id": "trim-after-strip", "reason": "Whitespace inside the wrapper is trimmed too.", "input": "\"  Hello  \"", "expected": "Hello"},
+      {"id": "text-tags-then-quotes", "reason": "Wrappers are tried in order, so <text> goes first, then the quotes inside it.", "input": "<text>\"Hi\"</text>", "expected": "Hi"},
+      {"id": "quotes-then-text-tags-not-repeated", "reason": "Each wrapper is tried once in order; <text> was already passed when the quotes came off, so the tags stay.", "input": "\"<text>Hi</text>\"", "expected": "<text>Hi</text>"},
+      {"id": "opening-quote-only", "reason": "A quote at the start only is not a wrapper.", "input": "\"Hello", "expected": "\"Hello"},
+      {"id": "mixed-quotes", "reason": "A curly opener with a straight closer is not a pair.", "input": "“Hello\"", "expected": "“Hello\""},
+      {"id": "two-quotes-only", "reason": "Two quote characters with nothing between are not stripped (length must exceed 2).", "input": "\"\"", "expected": "\"\""},
+      {"id": "one-char-in-quotes", "reason": "One character between quotes is stripped (length 3 > 2).", "input": "\"a\"", "expected": "a"},
+      {"id": "empty-text-tags", "reason": "'<text></text>' is exactly the tag lengths (6 + 7), so it is not stripped.", "input": "<text></text>", "expected": "<text></text>"},
+      {"id": "lone-open-tag", "reason": "An opening tag without its closing tag stays.", "input": "<text>", "expected": "<text>"}
+    ]
+  },
+  "split_edges": {
+    "reason_for_section": "splitEdges(selection) separates leading whitespace, the text to fix and trailing whitespace; the app puts the edges back around the result.",
+    "cases": [
+      {"id": "both-edges", "reason": "Spaces before and spaces and a line break after are kept apart from the core.", "input": "  hi there \n", "expected": {"lead": "  ", "core": "hi there", "trail": " \n"}},
+      {"id": "no-edges", "reason": "No edge whitespace leaves lead and trail empty.", "input": "hi", "expected": {"lead": "", "core": "hi", "trail": ""}},
+      {"id": "all-whitespace", "reason": "Only whitespace: all of it is lead, the core is empty.", "input": "   ", "expected": {"lead": "   ", "core": "", "trail": ""}},
+      {"id": "empty", "reason": "Empty gives three empty parts.", "input": "", "expected": {"lead": "", "core": "", "trail": ""}},
+      {"id": "tab-and-crlf", "reason": "Tabs and a Windows line ending count as edge whitespace.", "input": "\t\nhi\r\n", "expected": {"lead": "\t\n", "core": "hi", "trail": "\r\n"}},
+      {"id": "inner-whitespace-kept", "reason": "Whitespace inside the core is untouched.", "input": " a  b\nc ", "expected": {"lead": " ", "core": "a  b\nc", "trail": " "}},
+      {"id": "no-break-space", "reason": "U+00A0 is whitespace, so it is an edge.", "input": " hi ", "expected": {"lead": " ", "core": "hi", "trail": " "}},
+      {"id": "zero-width-space-is-text", "reason": "U+200B is not whitespace, so it stays in the core.", "input": "​hi", "expected": {"lead": "", "core": "​hi", "trail": ""}}
+    ]
+  },
+  "straighten_quotes": {
+    "reason_for_section": "straightenQuotes(answer, original): swap curly quotes for straight ones only when the original had no curly quote at all.",
+    "cases": [
+      {"id": "original-plain", "reason": "Original has no curly quotes, so ‘ ’ “ ” all become ' and \".", "input": {"answer": "It’s “fine” and ‘ok’", "original": "its fine and ok"}, "expected": "It's \"fine\" and 'ok'"},
+      {"id": "original-has-curly-apostrophe", "reason": "One curly character in the original switches the whole step off.", "input": {"answer": "It’s “fine”", "original": "it’s fine"}, "expected": "It’s “fine”"},
+      {"id": "original-has-curly-double", "reason": "A curly double quote in the original also switches it off for apostrophes.", "input": {"answer": "It’s fine", "original": "“its” fine"}, "expected": "It’s fine"},
+      {"id": "nothing-curly", "reason": "No curly quote in the answer: unchanged.", "input": {"answer": "It's fine", "original": "its fine"}, "expected": "It's fine"},
+      {"id": "empty-answer", "reason": "Empty stays empty.", "input": {"answer": "", "original": "x"}, "expected": ""}
+    ]
+  },
+  "clean_if_safe": {
+    "reason_for_section": "cleanIfSafe(answer, original=core): like clean, but when the user's own text starts with a wrapper (<text>, \", “ or ```) only trim, so the model's matching wrapper is kept. Then straightenQuotes.",
+    "cases": [
+      {"id": "plain-original-quoted-answer", "reason": "Original is plain, so a quoted answer is unwrapped.", "input": {"answer": "\"Quoted.\"", "original": "Quoted"}, "expected": "Quoted."},
+      {"id": "quoted-original-keeps-quotes", "reason": "Original starts with a quote, so the answer's quotes are the user's and stay.", "input": {"answer": "\"Quoted.\"", "original": "\"Quoted\""}, "expected": "\"Quoted.\""},
+      {"id": "quoted-original-still-trims", "reason": "Safe mode still trims whitespace.", "input": {"answer": "  \"Quoted.\" \n", "original": "\"Quoted\""}, "expected": "\"Quoted.\""},
+      {"id": "curly-wrapped-then-straightened", "reason": "Unwrapped first, then the curly apostrophe is straightened because the original had none.", "input": {"answer": "“It’s fine.”", "original": "its fine"}, "expected": "It's fine."},
+      {"id": "fenced-original", "reason": "Original starts with a code fence, so the answer's fence stays.", "input": {"answer": "```code2```", "original": "```code```"}, "expected": "```code2```"},
+      {"id": "text-tag-original", "reason": "Original starts with <text>, so tags stay.", "input": {"answer": "<text>b</text>", "original": "<text>a</text>"}, "expected": "<text>b</text>"},
+      {"id": "curly-original-no-straighten", "reason": "Original starts with a curly quote: wrapper kept, quotes not straightened.", "input": {"answer": "“Hi!”", "original": "“Hi”"}, "expected": "“Hi!”"},
+      {"id": "answer-equals-original-after-clean", "reason": "A model that only wraps the text in quotes ends up equal to the original, which the session reports as 'No changes needed.'", "input": {"answer": "\"Hello there\"", "original": "Hello there"}, "expected": "Hello there"}
+    ]
+  }
+}

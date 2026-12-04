@@ -17,10 +17,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Build the app
-        run: dotnet build windows/src/FixMyWords.Windows --configuration Release
-      - name: Build and test the solution
-        if: ${{ hashFiles('windows/FixMyWords.sln') != '' }}
-        run: |
-          dotnet build windows/FixMyWords.sln --configuration Release
-          dotnet test windows/FixMyWords.sln --configuration Release --no-build
+      - name: Build
+        run: dotnet build windows/FixMyWords.sln --configuration Release
+      - name: Test
+        run: dotnet test windows/FixMyWords.sln --configuration Release --no-build

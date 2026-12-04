@@ -9,7 +9,7 @@ namespace FixMyWords.Windows;
 /// </summary>
 public sealed class PreviewForm : Form
 {
-    private const int Pad = 14, NarrowWidth = 440, ReviewWidth = 840, NarrowHeight = 190, ReviewHeight = 330;
+    private const int Pad = 14, NarrowWidth = 440, ReviewWidth = 840, NarrowHeight = 190, MaxBoxHeight = 320;
 
     private readonly PanelHeader _header;
     private readonly RichTextBox _text = NewBox();
@@ -28,6 +28,7 @@ public sealed class PreviewForm : Form
     private readonly bool _activate;
     private bool _finished;
     private bool _refused;
+    private TableLayoutPanel _footer = null!;
     private Font? _strike;
     private bool _wide;
 
@@ -76,18 +77,20 @@ public sealed class PreviewForm : Form
 
         var buttons = new FlowLayoutPanel
         {
-            FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right,
+            // WrapContents off: an AutoSize flow panel inside an AutoSize table column is measured with a narrow width
+            // first, and with wrapping on it then stacks its buttons in a column.
+            FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Right,
             Margin = new Padding(0), Padding = new Padding(0, 6, 0, 0),
         };
         // The spinner sits at the left of the button row, as on the Mac.
-        var working = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0), Padding = new Padding(0, 6, 0, 0) };
+        var working = new FlowLayoutPanel { WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0), Padding = new Padding(0, 6, 0, 0) };
         working.Controls.Add(_spinner);
         working.Controls.Add(_workingLabel);
-        var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, RowCount = 1 };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footer.Controls.Add(working, 0, 0);
-        footer.Controls.Add(buttons, 1, 0);
+        _footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, RowCount = 1 };
+        _footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _footer.Controls.Add(working, 0, 0);
+        _footer.Controls.Add(buttons, 1, 0);
         // Right to left, so the first added sits on the right: Replace, Copy, Discard, as on the Mac.
         buttons.Controls.Add(_accept);
         buttons.Controls.Add(_action);
@@ -99,7 +102,7 @@ public sealed class PreviewForm : Form
         // Fill first, then the edges: the later a control is added, the closer to the window edge it docks.
         Controls.Add(body);
         Controls.Add(_note);
-        Controls.Add(footer);
+        Controls.Add(_footer);
         Controls.Add(_header);
 
         // Screen readers and keyboard: named controls, reading order text then buttons, Enter replaces, Esc discards.
@@ -166,6 +169,7 @@ public sealed class PreviewForm : Form
     {
         if (IsDisposed) return;
         _text.Text = textSoFar;
+        FitToContent();
     }
 
     /// <summary>
@@ -195,20 +199,21 @@ public sealed class PreviewForm : Form
         var notes = new List<string>();
         if (result.Diff.Count == 0)
         {
-            _text.Text = result.Result;
+            _text.Text = DisplayText(result.Result);
             notes.Add(Strings.TooLongToHighlight);
         }
         else
         {
             _changes.Clear();
             foreach (var span in result.Diff) AppendSpan(_changes, span);
-            _clean.Text = result.Result;
+            _clean.Text = DisplayText(result.Result);
             _text.Visible = false;
             _columns.Visible = true;
             SetWide(true);
         }
         if (result.UsedBackup) notes.Add(Strings.BackupNote);
         ShowNote(string.Join(Environment.NewLine, notes));
+        FitToContent();
 
         _cancel.Text = Strings.Discard;
         _cancel.Named(Strings.Discard);
@@ -226,6 +231,7 @@ public sealed class PreviewForm : Form
         StopWorking();
         _finished = true;
         _text.Text = Strings.NoChanges;
+        FitToContent();
         A11y.Announce(this, Strings.NoChanges);
         _autoClose.Start();
     }
@@ -237,6 +243,7 @@ public sealed class PreviewForm : Form
         StopWorking();
         _finished = true;
         _text.Text = failure.Message; // plain text only: the message may carry the provider's words
+        FitToContent();
         A11y.Announce(this, failure.Message);
         if (failure.Action is not { } action) { _autoClose.Start(); return; }
 
@@ -264,6 +271,7 @@ public sealed class PreviewForm : Form
         StopWorking();
         _finished = true;
         _text.Text = message;
+        FitToContent();
         A11y.Announce(this, message);
         _cancel.Text = Strings.Close;
         _cancel.Focus();
@@ -282,7 +290,8 @@ public sealed class PreviewForm : Form
         StopWorking();
         _finished = true;
         var reach = Strings.PasteRefusedReach(shortcut);
-        _text.Text = Strings.PasteRefused + " " + reach + Environment.NewLine + Environment.NewLine + result; // plain text only
+        _text.Text = Strings.PasteRefused + " " + reach + Environment.NewLine + Environment.NewLine + DisplayText(result); // plain text only
+        FitToContent();
         _refused = true;
         _accept.Text = Strings.Copy;
         _accept.Named(Strings.Copy);
@@ -310,16 +319,43 @@ public sealed class PreviewForm : Form
         _note.Visible = text.Length > 0;
     }
 
-    // The review is two columns wide and taller; the other states are one narrow column. Moves the panel back
-    // onto the screen after the change, as it grows to the right and down from the cursor.
+    // The review is two columns wide; the other states are one narrow column. Only the width is set here; the
+    // height follows the text (FitToContent).
     private void SetWide(bool wide)
     {
         if (_wide == wide) return;
         _wide = wide;
-        if (!IsHandleCreated) { ClientSize = new Size(wide ? ReviewWidth : NarrowWidth, wide ? ReviewHeight : NarrowHeight); return; }
-        ClientSize = new Size(PanelChrome.Scale(this, wide ? ReviewWidth : NarrowWidth), PanelChrome.Scale(this, wide ? ReviewHeight : NarrowHeight));
-        // Keep the left and top edges where they are and only pull the panel back onto the screen, so it does not
-        // slide under the reader when the result arrives.
+        var width = wide ? ReviewWidth : NarrowWidth;
+        if (!IsHandleCreated) { ClientSize = new Size(width, ClientSize.Height); return; }
+        ClientSize = new Size(PanelChrome.Scale(this, width), ClientSize.Height);
+        FitToContent();
+    }
+
+    /// <summary>The text as shown: without the spaces and line breaks the selection started and ended with, so both review columns read the same. What is pasted is unchanged.</summary>
+    private static string DisplayText(string text) => Core.TextCleanup.SplitEdges(text).Core;
+
+    // Sizes the text area to its content, like the Mac: about two lines at least, 320 points at most (then it scrolls),
+    // and keeps the left and top edges where they are, pulling the panel back onto the screen.
+    private void FitToContent()
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        var font = _text.Font;
+        var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl;
+        int Measure(string s, int width) => s.Length == 0 ? 0
+            : TextRenderer.MeasureText(s, font, new Size(Math.Max(width - PanelChrome.Scale(this, 10), 50), int.MaxValue), flags).Height;
+        var inner = ClientSize.Width - Padding.Horizontal;
+        int textHeight, captionHeight = 0;
+        if (_columns.Visible)
+        {
+            var columnWidth = (inner - PanelChrome.Scale(this, 14)) / 2;
+            textHeight = Math.Max(Measure(_changes.Text, columnWidth), Measure(_clean.Text, columnWidth));
+            captionHeight = font.Height + PanelChrome.Scale(this, 4);
+        }
+        else textHeight = Measure(_text.Text, inner);
+        var line = font.Height;
+        var box = Math.Clamp(textHeight + line, 2 * line + PanelChrome.Scale(this, 8), PanelChrome.Scale(this, MaxBoxHeight)); // one spare line
+        var note = _note.Visible ? _note.PreferredSize.Height : 0;
+        ClientSize = new Size(ClientSize.Width, Padding.Vertical + _header.Height + _footer.PreferredSize.Height + note + captionHeight + box);
         var area = Screen.FromControl(this).WorkingArea;
         Location = new Point(Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
                              Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
@@ -380,6 +416,7 @@ public sealed class PreviewForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
+        FitToContent();
         Location = DpiPlacement.Near(_anchor, Size);
     }
 }

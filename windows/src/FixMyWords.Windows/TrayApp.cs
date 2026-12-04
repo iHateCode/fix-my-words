@@ -140,7 +140,12 @@ public sealed class TrayApp : ApplicationContext
         _busy = true;
         try
         {
-            if (ElevationCheck.IsBlocked(target.Window)) { Notify(Strings.AdminWindow); return; }
+            // Before anything is read or pasted: nothing is sent, saved to history or put on the clipboard.
+            switch (ElevationCheck.Check(target.Window))
+            {
+                case WindowAccess.Administrator: Notify(Strings.AdminWindow); return;
+                case WindowAccess.Unreadable: Notify(Strings.ProtectedWindow); return;
+            }
 
             // Panels open at the text caret when the app reports one, else at the mouse.
             NativeMethods.GetCursorPos(out var p);

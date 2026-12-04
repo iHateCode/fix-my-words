@@ -17,6 +17,7 @@ public static class Strings
 
     // Messages (tray balloons)
     public const string AdminWindow = "Fix My Words can't read text from administrator windows.";
+    public const string ProtectedWindow = "Windows does not let Fix My Words type into this window.";
 
     // Hotkeys
     public const string ShortcutInUse = "That shortcut is in use by another app. Pick a different one in Settings.";

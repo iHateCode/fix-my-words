@@ -56,7 +56,8 @@ public sealed class ClipboardService
 
     /// <summary>
     /// Pastes <paramref name="text"/> as plain text into the target, then restores the clipboard.
-    /// Refused, pasting nothing, when the target window or control no longer has the focus, or if Windows
+    /// Refused, pasting nothing, when the target window or control no longer has the focus (checked again
+    /// right before Ctrl+V is sent), or if Windows
     /// reports that it refused the key presses. The user's clipboard is put back in every case.
     /// </summary>
     public async Task<PasteOutcome> PasteTextAsync(string text, TargetInfo target)
@@ -70,6 +71,9 @@ public sealed class ClipboardService
         try
         {
             SetPlainText(text);
+            // Check again just before the keys go: the wait for held keys can take up to a second, and an
+            // Alt+Tab in that time would send Ctrl+V, and the user's text, to another window.
+            if (!target.StillFocused()) return PasteOutcome.Refused;
             var sent = SendChord(VK_CONTROL, VK_V);
             if (sent == Sent.None) return PasteOutcome.Refused; // Windows reported it took no key press
             // A partly sent Ctrl+V may still paste, so wait as usual before the clipboard is put back.

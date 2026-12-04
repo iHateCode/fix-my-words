@@ -10,6 +10,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly IWordDiff _diff;
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly HistoryStore _history = new();
+    private readonly ToolStripMenuItem _hint;
     private bool _busy;
 
     public TrayApp(IFixEngine engine, IWordDiff diff)
@@ -18,13 +19,16 @@ public sealed class TrayApp : ApplicationContext
         _diff = diff;
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Fix", null, async (_, _) => await FixAsync(IntPtr.Zero));
-        menu.Items.Add("History", null, (_, _) => { using var f = new HistoryForm(_history.Entries); f.ShowDialog(); });
+        // No "Fix" item: when the menu opens, Windows has already moved focus to the taskbar, so the
+        // window holding the selection cannot be found reliably. The hotkey is the way to fix text.
+        _hint = new ToolStripMenuItem { Enabled = false };
+        menu.Items.Add(_hint);
+        menu.Items.Add("History", null, (_, _) => { using var f = new HistoryForm(_history); f.ShowDialog(); });
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
 
-        _tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Fix My Words", ContextMenuStrip = menu, Visible = true };
+        _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = "Fix My Words", ContextMenuStrip = menu, Visible = true };
 
         _hotkey.Pressed += async () => await FixAsync(NativeMethods.GetForegroundWindow());
         RegisterHotkey();
@@ -34,6 +38,7 @@ public sealed class TrayApp : ApplicationContext
     {
         var h = AppSettings.Hotkeys.FirstOrDefault(x => x.Label == _settings.Hotkey);
         if (h.Label == null) h = AppSettings.Hotkeys[0];
+        _hint.Text = "Select text, then press " + h.Label;
         if (_hotkey.Register(h.Modifiers, h.Key) is { } problem)
             _tray.ShowBalloonTip(5000, "Fix My Words", problem, ToolTipIcon.Warning);
     }
@@ -74,10 +79,20 @@ public sealed class TrayApp : ApplicationContext
             using var picker = new CommandPicker(_engine.ListCommands(), cursor);
             if (picker.ShowDialog() != DialogResult.OK || picker.Chosen is not { } command) return;
 
-            var result = await _engine.FixAsync(selected, command, key, CancellationToken.None);
+            using var cts = new CancellationTokenSource();
+            using var preview = new PreviewForm(selected, _diff, cursor);
+            preview.Cancelled += cts.Cancel;
+            preview.Show();
 
-            using var preview = new PreviewForm(selected, result, _diff, cursor);
-            if (preview.ShowDialog() != DialogResult.OK) return;
+            string result;
+            try
+            {
+                result = await _engine.FixAsync(selected, command, key, new Progress<string>(preview.ShowPartial), cts.Token);
+            }
+            catch (OperationCanceledException) { return; } // user cancelled while it streamed
+            catch { preview.Close(); throw; }
+            preview.Complete(result);
+            if (!await preview.Outcome) return;
 
             await _clipboard.PasteTextAsync(result, window);
             _history.Add(selected, result, command.Name);

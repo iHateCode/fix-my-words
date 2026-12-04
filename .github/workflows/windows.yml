@@ -21,3 +21,56 @@ jobs:
         run: dotnet build windows/FixMyWords.sln --configuration Release
       - name: Test
         run: dotnet test windows/FixMyWords.sln --configuration Release --no-build
+
+  # Unsigned zips as build artifacts. No release is made and nothing is signed.
+  package:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish zips
+        shell: pwsh
+        run: ./windows/scripts/publish.ps1 -Version 0.0.0-ci.${{ github.run_number }} -OutDir artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixmywords-windows-unsigned
+          path: artifacts/*.zip
+          if-no-files-found: error
+
+  # Optional: an unsigned per-user installer built with Inno Setup. A failure here does not fail the run.
+  installer:
+    needs: package
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish the self-contained builds
+        shell: pwsh
+        run: |
+          foreach ($arch in 'x64', 'arm64') {
+            dotnet publish windows/src/FixMyWords.Windows/FixMyWords.Windows.csproj `
+              "-p:PublishProfileFullPath=$PWD/windows/publish/win-$arch-self-contained.pubxml" `
+              -o "$PWD/artifacts/stage/win-$arch-self-contained"
+            if ($LASTEXITCODE -ne 0) { throw "publish failed for $arch" }
+          }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; }
+          & $iscc "/DAppVersion=0.0.0-ci.${{ github.run_number }}" `
+            "/DSourceX64=$PWD\artifacts\stage\win-x64-self-contained" `
+            "/DSourceArm64=$PWD\artifacts\stage\win-arm64-self-contained" `
+            "/DOutDir=$PWD\artifacts\installer" windows/installer/FixMyWords.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixmywords-windows-installer-unsigned
+          path: artifacts/installer/*.exe
+          if-no-files-found: error

@@ -123,3 +123,27 @@ Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credent
 ## Tests
 
 The tests were last run at 86 passing. After that, no build or test was run (the Admiral's instruction). The shared cases in `shared/tests/` are not yet run against the C# core: that test class was not written.
+
+
+## Testing on Windows
+
+Two small tools live in `tools/`. They are not in `FixMyWords.sln` yet (add them with `dotnet sln add` once the shell work has settled).
+
+### FakeOpenRouter (runs on Mac or Windows)
+
+```sh
+dotnet run --project windows/tools/FakeOpenRouter -- --port 5099 --case normal
+```
+
+Serves the recorded answers in `shared/tests/ai-streams.json`, the same ones the shared unit tests use, at `http://127.0.0.1:5099/api/v1`. Options: `--case <id>` (the default reply), `--delay-ms <n>` (pause between stream lines, to watch streaming), `--cases <path>`.
+
+- `POST /api/v1/chat/completions` replays a case. A request header `X-Fake-Case: http-429` picks another case for that request. Case ids: `GET /cases` (for example `normal`, `mid-stream-error`, `http-401`, `http-402`, `http-429`, `empty-answer`, `finish-length`).
+- `GET /api/v1/models` returns two models. `GET /api/v1/key` returns 200 for `Bearer sk-or-uitest` and 401 for any other key.
+- `GET /requests` lists what was asked (model, `reasoning.effort`, instruction, text); `DELETE /requests` clears it. Like the Mac `StubOpenRouter`, this shows which model was called.
+- The stream is fixed by the case; the answer does not depend on the text sent. `normal` always answers "They're going".
+
+Checked with curl on a Mac: stream, an HTTP 429 case, the key check, the model list and the request log.
+
+### Pointing the app at it
+
+Set `FIXMYWORDS_OPENROUTER_BASE_URL` before starting the app, for example `http://127.0.0.1:5099/api/v1/`. The Windows app uses it for fixes, the model list and the key test. Only https, or http to `localhost` / `127.0.0.1`, is accepted; anything else is ignored and the app uses OpenRouter. (This replaced the gap noted earlier: the shell now reads the variable, and `EndpointPolicy` in the core has the tests.) In FakeOpenRouter the key `sk-or-uitest` passes the key test.

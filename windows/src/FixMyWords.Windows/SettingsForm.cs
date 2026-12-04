@@ -9,6 +9,7 @@ public sealed class SettingsForm : Form
     private readonly Core.CommandStore _store;
     private readonly HistoryStore _historyStore;
     private readonly HttpClient _http;
+    private readonly bool _needKey;
 
     // General
     private readonly TextBox _key = new() { UseSystemPasswordChar = true, Left = 12, Top = 28, Width = 340 };
@@ -38,17 +39,20 @@ public sealed class SettingsForm : Form
         public override string ToString() => Strings.Thinking(Id);
     }
 
-    public SettingsForm(AppSettings settings, Core.CommandStore store, HistoryStore history, HttpClient http)
+    public SettingsForm(AppSettings settings, Core.CommandStore store, HistoryStore history, HttpClient http, bool needKey = false)
     {
+        _needKey = needKey;
         _settings = settings;
         _store = store;
         _historyStore = history;
         _http = http;
+        AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.SettingsTitle;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(400, 340);
+        ClientSize = new Size(400, 380);
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var general = new TabPage(Strings.TabGeneral);
@@ -94,7 +98,21 @@ public sealed class SettingsForm : Form
             new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
             _history, _startup, test, save,
         });
-        _ = LoadModelsAsync(); // fills the drop-downs; typing a model id works without it
+
+        // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
+        var explain = new Label { Left = 12, Top = 306, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
+        var link = new LinkLabel { Left = 12, Top = 342, AutoSize = true, Text = Strings.GetAKey };
+        link.LinkClicked += (_, _) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Strings.GetAKeyUrl) { UseShellExecute = true }); }
+            catch { /* no browser: the address is in the label */ }
+        };
+        if (_needKey) explain.Font = new Font(explain.Font, FontStyle.Bold);
+        page.Controls.AddRange(new Control[] { explain, link });
+        if (_needKey) Shown += (_, _) => _key.Focus();
+
+        // The model list is a network call: only make it once a key is stored (or just saved).
+        if (CredentialStore.Read() is not null) _ = LoadModelsAsync();
     }
 
     // Fills the thinking box with the levels this model offers, as the Mac settings do.
@@ -160,7 +178,8 @@ public sealed class SettingsForm : Form
                 MessageBox.Show(Strings.ShortcutUsedByCommand, Strings.AppName);
                 return;
             }
-            if (_key.Text.Trim().Length > 0) CredentialStore.Save(_key.Text.Trim());
+            var newKey = _key.Text.Trim().Length > 0;
+            if (newKey) CredentialStore.Save(_key.Text.Trim());
             StartupRegistration.SetEnabled(_startup.Checked);
             _settings.Hotkey = label;
             _settings.PrimaryModel = _primary.Text.Trim();
@@ -178,6 +197,7 @@ public sealed class SettingsForm : Form
 
             _key.Clear();
             _key.PlaceholderText = Strings.KeySavedPlaceholder;
+            if (newKey && _catalogue.Count == 0) _ = LoadModelsAsync();
         }
         catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
     }

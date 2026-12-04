@@ -26,6 +26,8 @@ public sealed class CommandEditForm : Form
     {
         _existing = existing;
         _taken = taken;
+        AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = existing is null ? Strings.NewCommand : Strings.EditCommand;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;

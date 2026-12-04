@@ -10,6 +10,8 @@ public sealed class HistoryForm : Form
     public HistoryForm(HistoryStore store, AppSettings settings)
     {
         _store = store;
+        AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.HistoryTitle;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(640, 450);

@@ -73,3 +73,12 @@ FixResult r = await runner.RunAsync(
 ## Not in the core yet
 
 Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credential Manager, start at login, administrator-window detection, the model list fetch (`/models`) and the Test key call.
+
+## Windows app: choices worth knowing
+
+- **Shortcuts are not in exported command files.** A command's own shortcut is saved with the settings on this PC (`settings.json`), not in the file that Export writes. Importing a file therefore never takes over a shortcut on another PC, and a shared file cannot claim a shortcut. After an import you set shortcuts again. This is intended.
+- **Test server address.** `FIXMYWORDS_OPENROUTER_BASE_URL` points the app at a test server. Only https, or http to `localhost` / `127.0.0.1`, is accepted; anything else is ignored (`EndpointPolicy`, with tests). The API key is sent to this address, which is why plain http to another host is refused.
+- **Safe shortcuts.** The list the app offers, and the rules behind it (no Windows key, no Ctrl+Alt, nothing that closes a browser window), are in `SafeShortcuts`, with tests.
+- **First run.** With no key stored, the app opens Settings on the key box and sends nothing to the network until a key exists. The model list is fetched only once a key is stored.
+- **One copy.** A second launch shows "Fix My Words is already running" and exits.
+- **High DPI.** The app manifest asks for per-monitor DPI awareness (version 2). Panels scale to the screen they open on.

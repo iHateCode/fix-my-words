@@ -47,6 +47,14 @@ public sealed class TrayApp : ApplicationContext
                 await FixAsync(target, command);
         };
         RegisterHotkeys();
+
+        // First run: no key yet, so open Settings on the key box as soon as the app is running.
+        void OnIdle(object? sender, EventArgs e)
+        {
+            Application.Idle -= OnIdle;
+            if (CredentialStore.Read() is null) OpenSettings(needKey: true);
+        }
+        Application.Idle += OnIdle;
     }
 
     private void RegisterHotkeys()
@@ -76,10 +84,15 @@ public sealed class TrayApp : ApplicationContext
         return null;
     }
 
-    private void OpenSettings()
+    private SettingsForm? _settingsForm;
+
+    /// <param name="needKey">First run: open on the key box with a short explanation.</param>
+    private void OpenSettings(bool needKey = false)
     {
-        using var f = new SettingsForm(_settings, _commands, _history, _http);
+        if (_settingsForm is { IsDisposed: false } open) { open.Activate(); return; } // already showing
+        using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, needKey);
         f.ShowDialog();
+        _settingsForm = null;
         RegisterHotkeys(); // commands and shortcuts may have changed, saved or not
     }
 
@@ -98,7 +111,7 @@ public sealed class TrayApp : ApplicationContext
             var key = CredentialStore.Read();
             if (string.IsNullOrEmpty(key))
             {
-                HandleAction(await ShowFailureAsync(Core.FixFailure.From(new Core.AiException(Core.AiErrorKind.NoKey)), cursor));
+                OpenSettings(needKey: true); // first run: nothing is sent anywhere until a key exists
                 return;
             }
 

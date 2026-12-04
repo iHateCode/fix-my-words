@@ -34,6 +34,11 @@ public static class Strings
     public const string ActionRetry = "Retry";
     public const string Untitled = "Untitled";
 
+    public const string AlreadyRunning = "Fix My Words is already running";
+    public const string FirstRunExplanation = "Fix My Words needs an OpenRouter key to work. Paste yours above and press Save. Nothing is sent anywhere until you do.";
+    public const string GetAKey = "Get a key at openrouter.ai/keys";
+    public const string GetAKeyUrl = "https://openrouter.ai/keys";
+
     // Credentials
     public static string KeyNotSaved(int error) => "Could not save the key (error " + error + ").";
 

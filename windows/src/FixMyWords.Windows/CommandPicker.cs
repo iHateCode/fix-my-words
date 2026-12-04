@@ -7,11 +7,15 @@ public sealed class CommandPicker : Form
 {
     private readonly ListBox _list = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false };
 
+    private readonly Point _anchor;
+
     public Core.Command? Chosen { get; private set; }
 
     public CommandPicker(IReadOnlyList<Core.Command> commands, Point cursor)
     {
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.AppName;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -34,10 +38,14 @@ public sealed class CommandPicker : Form
         };
         Deactivate += (_, _) => { if (DialogResult == DialogResult.None) DialogResult = DialogResult.Cancel; };
 
-        var area = Screen.FromPoint(cursor).WorkingArea;
-        Location = new Point(
-            Math.Clamp(cursor.X + 12, area.Left, Math.Max(area.Left, area.Right - Width)),
-            Math.Clamp(cursor.Y + 12, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        _anchor = cursor;
+    }
+
+    // Placed in OnLoad, after the form has scaled to this screen's DPI, so Width and Height are real pixels.
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        Location = DpiPlacement.Near(_anchor, Size);
     }
 
     protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); _list.Focus(); }

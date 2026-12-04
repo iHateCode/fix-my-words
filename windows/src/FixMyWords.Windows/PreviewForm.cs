@@ -18,6 +18,7 @@ public sealed class PreviewForm : Form
     private readonly Button _action = new() { AutoSize = true, Visible = false };
     private readonly TaskCompletionSource<Core.FailureAction?> _closed = new();
     private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 2000 };
+    private readonly Point _anchor;
     private bool _finished;
 
     /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
@@ -31,6 +32,8 @@ public sealed class PreviewForm : Form
 
     public PreviewForm(Point cursor)
     {
+        AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.AppName;
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
@@ -51,11 +54,7 @@ public sealed class PreviewForm : Form
         Controls.Add(_text);
         Controls.Add(buttons);
 
-        // Keep the panel fully on the screen that holds the cursor.
-        var area = Screen.FromPoint(cursor).WorkingArea;
-        Location = new Point(
-            Math.Clamp(cursor.X + 12, area.Left, Math.Max(area.Left, area.Right - Width)),
-            Math.Clamp(cursor.Y + 12, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        _anchor = cursor;
 
         _autoClose.Tick += (_, _) => Close();
         FormClosed += (_, _) =>
@@ -137,5 +136,12 @@ public sealed class PreviewForm : Form
                 break;
         }
         _text.AppendText(span.Text);
+    }
+
+    // Placed in OnLoad, after the form has scaled to this screen's DPI, so Width and Height are real pixels.
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        Location = DpiPlacement.Near(_anchor, Size);
     }
 }

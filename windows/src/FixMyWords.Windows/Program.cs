@@ -36,7 +36,7 @@ internal static class Program
         // Read once, here, and handed to everything that talks to OpenRouter.
         var openRouter = FixMyWords.Core.EndpointPolicy.Settings(
             Environment.GetEnvironmentVariable(FixMyWords.Core.EndpointPolicy.Variable), TestServerAllowed);
-        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
+        var version = AppInfo.Version;
         Log.Info("startup", $"app={version} windows={Environment.OSVersion.Version} dotnet={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} " +
             $"arch={System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}");
         var settings = AppSettings.Load();

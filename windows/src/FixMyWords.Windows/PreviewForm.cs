@@ -32,7 +32,7 @@ public sealed class PreviewForm : Form
     // (below or above the cursor) and the left edge stay put while it streams and widens. _edge is the top when the
     // panel hangs below, the bottom when it sits above.
     private int _x, _edge;
-    private bool _above, _placing;
+    private bool _above, _placing, _dragged;
     private TableLayoutPanel _footer = null!;
     private Font? _strike;
     private bool _wide;
@@ -74,10 +74,10 @@ public sealed class PreviewForm : Form
         _columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _columns.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _columns.Controls.Add(Caption(Strings.ChangesCaption), 0, 0);
-        _columns.Controls.Add(Caption(Strings.NewVersionCaption), 1, 0);
         _changes.Margin = new Padding(0, 0, 7, 0);
         _clean.Margin = new Padding(7, 0, 0, 0);
+        _columns.Controls.Add(Caption(Strings.ChangesCaption, new Padding(0, 0, 7, 4)), 0, 0);
+        _columns.Controls.Add(Caption(Strings.NewVersionCaption, new Padding(7, 0, 0, 4)), 1, 0);
         _columns.Controls.Add(_changes, 0, 1);
         _columns.Controls.Add(_clean, 1, 1);
 
@@ -85,7 +85,7 @@ public sealed class PreviewForm : Form
         {
             // WrapContents off: an AutoSize flow panel inside an AutoSize table column is measured with a narrow width
             // first, and with wrapping on it then stacks its buttons in a column.
-            FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Right,
+            FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Right,
             Margin = new Padding(0), Padding = new Padding(0, 6, 0, 0),
         };
         // The spinner sits at the left of the button row, as on the Mac.
@@ -97,11 +97,13 @@ public sealed class PreviewForm : Form
         _footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _footer.Controls.Add(working, 0, 0);
         _footer.Controls.Add(buttons, 1, 0);
-        // Right to left, so the first added sits on the right: Replace, Copy, Discard, as on the Mac.
-        buttons.Controls.Add(_accept);
-        buttons.Controls.Add(_action);
-        buttons.Controls.Add(_copy);
+        // Left to right: Discard, Copy, the failure action, Replace (the main button, on the right), as on the Mac
+        // (PreviewView: Discard, Copy, Replace). A right-to-left flow panel puts buttons that were hidden and later
+        // shown in a different order, so the order is stated here and the flow runs left to right.
         buttons.Controls.Add(_cancel);
+        buttons.Controls.Add(_copy);
+        buttons.Controls.Add(_action);
+        buttons.Controls.Add(_accept);
         var body = new Panel { Dock = DockStyle.Fill };
         body.Controls.Add(_text);
         body.Controls.Add(_columns);
@@ -153,9 +155,10 @@ public sealed class PreviewForm : Form
         BorderStyle = BorderStyle.None, BackColor = SystemColors.Window, DetectUrls = false,
     };
 
-    private static Label Caption(string text) => new()
+    // A title sits over its box with the same left margin, so title and text start at the same edge.
+    private static CaptionLabel Caption(string text, Padding margin) => new()
     {
-        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 4),
+        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = margin,
     };
 
     // Ctrl+C copies the result, as Command-C does on the Mac, unless the user has selected some text to copy.
@@ -361,16 +364,24 @@ public sealed class PreviewForm : Form
         }
         else textHeight = Measure(_text.Text, inner);
         var line = font.Height;
-        var box = Math.Clamp(textHeight + line, 2 * line + PanelChrome.Scale(this, 8), PanelChrome.Scale(this, MaxBoxHeight)); // one spare line
         var note = _note.Visible ? _note.PreferredSize.Height : 0;
-        ClientSize = new Size(ClientSize.Width, Padding.Vertical + _header.Height + _footer.PreferredSize.Height + note + captionHeight + box);
+        var others = Padding.Vertical + _header.Height + _footer.PreferredSize.Height + note + captionHeight;
+        var floor = 2 * line + PanelChrome.Scale(this, 8);
+        // At most 320 points, and never so tall that the whole panel, buttons included, is taller than the screen
+        // (a short screen at a high scale): the text then scrolls sooner.
+        var ceiling = Math.Max(floor, Math.Min(PanelChrome.Scale(this, MaxBoxHeight), WorkingArea().Height - others));
+        var box = Math.Clamp(textHeight + line, floor, ceiling); // one spare line
+        ClientSize = new Size(ClientSize.Width, others + box);
         ApplyPlacement();
     }
+
+    // The screen the cursor is on; once the user drags the panel, the screen the panel is on, as on the Mac.
+    private Rectangle WorkingArea() => (_dragged ? Screen.FromControl(this) : Screen.FromPoint(_anchor)).WorkingArea;
 
     // The fixed edge stays put, then the panel is shifted (never shrunk) onto the screen.
     private void ApplyPlacement()
     {
-        var area = Screen.FromPoint(_anchor).WorkingArea;
+        var area = WorkingArea();
         var top = _above ? _edge - Height : _edge;
         _placing = true;
         try
@@ -386,6 +397,7 @@ public sealed class PreviewForm : Form
     {
         base.OnMove(e);
         if (_placing || !IsHandleCreated) return;
+        _dragged = true;
         _x = Left;
         _edge = _above ? Top + Height : Top;
     }
@@ -452,9 +464,9 @@ public sealed class PreviewForm : Form
     {
         base.OnLoad(e);
         var area = Screen.FromPoint(_anchor).WorkingArea;
-        var largest = new Size(PanelChrome.Scale(this, ReviewWidth + 2 * Pad), PanelChrome.Scale(this, MaxPanelHeight));
+        var largest = new Size(PanelChrome.Scale(this, ReviewWidth), PanelChrome.Scale(this, MaxPanelHeight));
         const int gap = 12;
-        _above = _anchor.Y + gap + largest.Height > area.Bottom && _anchor.Y - gap - largest.Height >= area.Top;
+        _above = _anchor.Y + gap + largest.Height > area.Bottom; // the Mac's rule: above whenever below does not fit
         _edge = _above ? _anchor.Y - gap : _anchor.Y + gap;
         _x = Math.Clamp(_anchor.X + gap, area.Left, Math.Max(area.Left, area.Right - largest.Width));
         FitToContent();

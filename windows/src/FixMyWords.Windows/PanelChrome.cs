@@ -71,7 +71,7 @@ internal static class PanelChrome
 /// <summary>The panel's title with a quiet close button on the right. The button does what Esc does.</summary>
 internal sealed class PanelHeader : Panel
 {
-    private readonly Label _title = new() { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+    private readonly CaptionLabel _title = new() { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Button _close = new()
     {
         Text = "✕", ForeColor = SystemColors.GrayText, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
@@ -212,10 +212,41 @@ internal sealed class ReadOnlyBox : RichTextBox
         set { _caretHidden = value; if (!value && IsHandleCreated && Focused) ShowCaret(Handle); }
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    // The text starts at the left edge of the box, so a title above it lines up (EM_SETMARGINS, left and right 0).
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        SendMessage(Handle, 0x00D3 /* EM_SETMARGINS */, (IntPtr)3 /* EC_LEFTMARGIN | EC_RIGHTMARGIN */, IntPtr.Zero);
+    }
+
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
         // set focus, mouse down and up, key down and up: the moments the caret is shown again
         if (_caretHidden && m.Msg is 0x0007 or 0x0201 or 0x0202 or 0x0100 or 0x0101) HideCaret(Handle);
+    }
+}
+
+/// <summary>
+/// A label whose text starts exactly at the control's left edge. A normal Label leaves a pixel or two of padding that
+/// scales with the DPI, so a title never lined up with the text box under it. Drawn with no padding, it starts where
+/// <see cref="ReadOnlyBox"/> starts its text (margins 0).
+/// </summary>
+internal sealed class CaptionLabel : Label
+{
+    private const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.SingleLine;
+
+    public CaptionLabel() { SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true); }
+
+    public override Size GetPreferredSize(Size proposedSize) =>
+        TextRenderer.MeasureText(Text, Font, new Size(int.MaxValue, int.MaxValue), Flags) + Padding.Size;
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var area = new Rectangle(Padding.Left, Padding.Top, Math.Max(0, Width - Padding.Horizontal), Math.Max(0, Height - Padding.Vertical));
+        var flags = Flags | TextFormatFlags.EndEllipsis | (TextAlign is ContentAlignment.MiddleLeft ? TextFormatFlags.VerticalCenter : TextFormatFlags.Top);
+        TextRenderer.DrawText(e.Graphics, Text, Font, area, ForeColor, flags);
     }
 }

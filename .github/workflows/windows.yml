@@ -58,6 +58,7 @@ jobs:
           foreach ($arch in 'x64', 'arm64') {
             dotnet publish windows/src/FixMyWords.Windows/FixMyWords.Windows.csproj `
               "-p:PublishProfileFullPath=$PWD/windows/publish/win-$arch-self-contained.pubxml" `
+              "-p:Version=0.0.0-ci.${{ github.run_number }}" `
               -o "$PWD/artifacts/stage/win-$arch-self-contained"
             if ($LASTEXITCODE -ne 0) { throw "publish failed for $arch" }
           }

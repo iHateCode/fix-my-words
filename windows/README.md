@@ -14,10 +14,10 @@
 
 **What has been built and tested, and what has not (2026-12-04).**
 
-- The core and its unit tests build and pass on a Mac: 123 tests.
+- The core and its unit tests build and pass on a Mac: 156 tests, including the shared cases in `shared/tests/`.
 - The shell compiles on a Mac (`EnableWindowsTargeting`), but it has never run. Nothing Windows-specific has run on Windows: the tray icon, the hotkey, reading the selection, pasting, the panels, Credential Manager, the encrypted files and start at login.
 - The installer, the publish script and profiles, and the CI workflow have never been tried.
-- The shared test cases in `shared/tests/` are not run against the C# core. Only the fake server reads one of them (`ai-streams.json`).
+- The shared test cases in `shared/tests/` run against the C# core (`SharedCasesTests`). The parts of a session case that belong to the shell (the panel, the paste and the clipboard) are not covered.
 - The Mac app's Stage 0 change (loading files from `shared/`) has not been built in a real Mac app, because the machine had no Xcode.
 
 **The first five things to check on a real PC:**
@@ -30,10 +30,10 @@
 
 ---
 
-`src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export, the safe shortcut list and the selection length limit. The WinForms shell in `src/FixMyWords.Windows` (tray, hotkey, reading and pasting text, panels, Settings, history, Credential Manager) is built on top of it.
+`src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export, history, safe file storage, the clipboard restore rule, the test-server address rule, the safe shortcut list and the selection length limit. The WinForms shell in `src/FixMyWords.Windows` (tray, hotkey, reading and pasting text, panels, Settings, history, Credential Manager) is built on top of it.
 
 ```sh
-dotnet test windows/tests/FixMyWords.Core.Tests   # 123 tests on 2026-12-04, no network
+dotnet test windows/tests/FixMyWords.Core.Tests   # 156 tests on 2026-12-04, no network
 dotnet build windows/src/FixMyWords.Windows       # compiles on a Mac too; runs only on Windows
 ```
 
@@ -95,13 +95,24 @@ FixResult r = await runner.RunAsync(
 
 - `BuiltInCommands.All`, `BuiltInCommands.DefaultFor(builtInId)`.
 - `Command(Id, Name, Instruction, ApplyInstantly, BuiltInId)` is a record (`with` to edit). JSON is the same shape as the Mac file.
-- `CommandStore(directory)`: `Commands`, `Save`, `ResetToDefault`, `ImportFile(path)` (replaces the list), `ExportFile(path)`. Import throws `CommandImportException` (`Kind`: `UnsupportedVersion`, `Empty`, `InvalidCommand`, `NotACommandFile`). A missing or broken `commands.json` starts from the built-ins.
+- `CommandStore(directory)`: `Commands`, `Save`, `ResetToDefault`, `ImportFile(path)` (replaces the list), `ExportFile(path)`. Import throws `CommandImportException` (`Kind`: `UnsupportedVersion`, `Empty`, `InvalidCommand`, `NotACommandFile`). Import refuses a file that leaves out a required field (`version`, `commands`, or a command's `id`, `name`, `instruction`, `applyInstantly`) or has a null one, as the shared cases require; a bad file gives a `CommandImportException`, never a crash. A missing `commands.json` starts from the built-ins; a broken one is moved to `commands.json.bad` and the built-ins are used. Saves are atomic (`StoredFile`).
 
 ## History
 
-The app does not use the core's `HistoryStore`. It uses its own, `src/FixMyWords.Windows/HistoryStore.cs`, which keeps `history.json` encrypted with DPAPI (Windows' per-user encryption, `SecureFile`) in `%LOCALAPPDATA%\FixMyWords`. That folder is open only to the current user (`PrivateFolder`). The shell's store removes entries older than 30 days only when the app starts. The shell saves to history after a paste that worked, and after Copy on a refused paste; never after a refused paste on its own.
+`HistoryStore(directory, IFileProtector, now?)` is the one store; the app and the tests use it. `Entries` (newest first), `Add(original, result, commandName)`, `Clear()`, `Search(query)` (matches the original and the result), `IsEnabled`. Entries older than 30 days are never returned, even while the app keeps running for weeks: they are dropped whenever `Entries` is read or `Search` runs, and removed from the file at the next `Add`. `Add` does nothing while `IsEnabled` is false.
 
-The core's `HistoryStore(directory)` is tested but unused: `Entries` (newest first), `Add(original, result, commandName)`, `Clear()`, `Search(query)`, `IsEnabled`. It removes entries older than 30 days when it opens and on each `Add`, and writes plain JSON.
+The app passes `DpapiProtector`, so `history.json` is encrypted with DPAPI (Windows' per-user encryption) in `%LOCALAPPDATA%\FixMyWords`. That folder is open only to the current user, SYSTEM and Administrators (`PrivateFolder`). If the folder's permissions cannot be set, the app still starts and logs it. A history file that cannot be decrypted or read as JSON is moved to `history.json.bad` and history starts empty. The shell saves to history after a paste that worked, and after Copy on a refused paste; never after a refused paste on its own.
+
+## Stored files
+
+- `IFileProtector` (`Protect`, `Unprotect`) turns a file's bytes into what is stored on disk. `FileProtector.None` stores them as they are; the shell's `DpapiProtector` encrypts them for the signed-in user.
+- `StoredFile.Write(path, text, protector)` writes `<path>.tmp`, then moves it over the file, so a crash never leaves half a file.
+- `StoredFile.LoadJson<T>(path, protector, whenMissing, whenDamaged)`: a missing file gives `whenMissing()`; a file that cannot be decrypted or parsed is moved to `<path>.bad` and gives `whenDamaged()`; a file that cannot be opened just now is left alone and gives `whenDamaged()`.
+- The shell's `settings.json` uses this with `whenDamaged` = default settings with history **off**, so a damaged settings file never turns history back on.
+
+## Clipboard restore
+
+`ClipboardRestore.Decide(savedFormats, sequenceAfterSet, sequenceNow)` returns `RestoreChoice`. After a paste the shell waits `ClipboardRestore.Wait` (600 ms), then: if the clipboard changed since the app set it (another app or the user copied), it is left alone; if the saved clipboard was marked secret (`ExcludeClipboardContentFromMonitorProcessing`, as password managers do), it is not put back and the result stays; otherwise the saved clipboard is restored.
 
 ## Catalogue and key test
 
@@ -115,9 +126,9 @@ The core's `HistoryStore(directory)` is tested but unused: `Entries` (newest fir
 | Swift file | Status in C# |
 | --- | --- |
 | `AI/AIClient.swift`, `AI/OpenRouterClient.swift`, `AI/PromptBuilder.swift` | Ported. `OpenRouterClient.invalidate()` has no equivalent: the shell owns the `HttpClient`. |
-| `Commands/*` | Ported. The Mac app sets a broken `commands.json` aside; the Windows core only falls back to the built-ins and leaves the broken file where it is (the shell may rename it). |
+| `Commands/*` | Ported. As on the Mac, a broken `commands.json` is set aside (`commands.json.bad`) and the built-ins are used. |
 | `Diff/WordDiff.swift` | Ported with Myers' algorithm. **Known gap:** when several shortest diffs exist, Swift's `difference(from:)` can pick a different one. In 500 random tie-heavy inputs, 447 matched exactly; every one was equally short. The cause was not found: a literal port of the paper's algorithm, with and without common-prefix and common-suffix trimming, forward or reversed, did not match Swift on ties. |
-| `History/HistoryStore.swift` | Ported to the core, but the app uses the shell's own encrypted store (see History). The on/off setting is in the shell's `settings.json`. The Mac sets the file to owner-only (0600); Windows encrypts the file and closes the folder to other users. |
+| `History/HistoryStore.swift` | Ported to the core, and the app uses it with DPAPI encryption (see History). The on/off setting is in the shell's `settings.json`. The Mac sets the file to owner-only (0600); Windows encrypts the file and closes the folder to other users. |
 | `Session/FixFailure.swift` | Ported; messages come from `errors.json` (`windows` entries). |
 | `Session/FixSession.swift` | The retry and backup rules, clean-up, edges, no-changes, instant-apply and the diff limit are in `FixRunner`. The rest is in the shell, not the core: the panel (`PreviewForm`: streaming, review, failure, paste refused), Accept, Cancel, the paste and `copyResult` (`TrayApp`, `ClipboardService`). As on the Mac, history is saved after a paste that worked and after Copy. A refused paste pastes nothing, leaves the clipboard as it was and saves nothing; its panel offers Copy. |
 | `AppSettings.swift` | Not in the core. The shell's `AppSettings` keeps the settings, including the main and backup model id and thinking level, in `settings.json`, encrypted like history. As on the Mac, a server-address override (`FIXMYWORDS_OPENROUTER_BASE_URL`) works only in debug builds; a release build ignores it (see below). The Mac's timeout and key-service overrides have no equivalent. |
@@ -150,7 +161,7 @@ The uninstaller asks whether to delete your settings, commands and history in `%
 
 ## Tests
 
-123 core tests passed on a Mac on 2026-12-04. The shell has no tests and has never run. The shared cases in `shared/tests/` are not yet run against the C# core: that test class was not written.
+156 core tests passed on a Mac on 2026-12-04. `SharedCasesTests` runs every file in `shared/tests/` against the core: word diff, clean-up, AI streams, sessions (through `FixRunner`), command files and history. Each test also checks a minimum number of cases ran, so an emptied file fails. The shell has no tests and has never run.
 
 
 ## Testing on Windows

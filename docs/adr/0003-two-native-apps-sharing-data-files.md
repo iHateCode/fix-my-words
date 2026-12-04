@@ -14,7 +14,7 @@ We chose this over one cross-platform toolkit because the app runs all day in th
 
 ## Not verified
 
-- Nothing has been built or run on Windows. The C# code compiled and its tests ran only on a Mac, and the last changes were made without any build or test.
+- Nothing has been built or run on Windows. The C# code compiled and its tests ran only on a Mac.
 - WinForms memory use, the expected reason for the choice, is unmeasured.
-- The shared test cases have not yet been run against the C# core.
+- The shared test cases run against the C# core on a Mac (`SharedCasesTests`). The parts of a session case that only the shell can do (panel, paste, clipboard) are not covered on either side's C# tests.
 - The Mac app's loading of resource files from its package has not been run in the real app.

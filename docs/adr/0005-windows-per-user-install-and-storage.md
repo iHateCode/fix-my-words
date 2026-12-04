@@ -5,7 +5,7 @@ This is the Windows twin of ADR 0001. The app installs for one user and needs no
 Storage follows the Mac promises:
 
 - **The OpenRouter key** is kept in Windows Credential Manager, stored for this PC only. The core library never stores the key; the shell passes it in on each call.
-- **History and commands** are kept in the user's own application-data folder. The history file is encrypted so that only the signed-in Windows user can read it. The Mac sets the file to owner-only; that call gives no protection on Windows, so the encryption stands in for it.
+- **History and commands** are kept in the user's own application-data folder. The history and settings files are encrypted so that only the signed-in Windows user can read them, and the folder is open only to that user, SYSTEM and Administrators. A file that cannot be decrypted is set aside, never replaced by plain text; a damaged settings file keeps history off. The Mac sets the file to owner-only; that call gives no protection on Windows, so the encryption stands in for it.
 - **Start at login** is a per-user entry in the registry.
 
 ## Consequences

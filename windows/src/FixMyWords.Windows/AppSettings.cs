@@ -21,9 +21,9 @@ public sealed class AppSettings
 
     public static AppSettings Load()
     {
-        try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new(); }
+        try { return JsonSerializer.Deserialize<AppSettings>(SecureFile.Read(FilePath) ?? "") ?? new(); }
         catch { return new(); }
     }
 
-    public void Save() => File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+    public void Save() => SecureFile.Write(FilePath, JsonSerializer.Serialize(this));
 }

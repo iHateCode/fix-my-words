@@ -2,7 +2,7 @@ namespace FixMyWords.Windows;
 
 public sealed class HistoryForm : Form
 {
-    public HistoryForm(IReadOnlyList<HistoryEntry> entries)
+    public HistoryForm(HistoryStore store)
     {
         Text = "Fix My Words history";
         StartPosition = FormStartPosition.CenterScreen;
@@ -15,7 +15,16 @@ public sealed class HistoryForm : Form
         list.Columns.Add("Result", 190);
         var detail = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
 
-        foreach (var e in entries.Reverse())
+        var clear = new Button { Text = "Clear history", Dock = DockStyle.Bottom };
+        clear.Click += (_, _) =>
+        {
+            if (MessageBox.Show("Delete all saved fixes?", "Fix My Words", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            store.Clear();
+            list.Items.Clear();
+            detail.Clear();
+        };
+
+        foreach (var e in store.Entries.Reverse())
         {
             var item = new ListViewItem(new[] { e.Time.ToLocalTime().ToString("g"), e.Command, Short(e.Original), Short(e.Result) })
             { Tag = e };
@@ -28,6 +37,7 @@ public sealed class HistoryForm : Form
         };
 
         Controls.Add(detail);
+        Controls.Add(clear);
         Controls.Add(list);
     }
 

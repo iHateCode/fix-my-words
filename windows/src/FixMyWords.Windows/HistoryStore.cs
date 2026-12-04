@@ -25,15 +25,21 @@ public sealed class HistoryStore
         Write();
     }
 
+    public void Clear()
+    {
+        _entries.Clear();
+        Write();
+    }
+
     private static List<HistoryEntry> Read()
     {
-        try { return JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(FilePath)) ?? new(); }
+        try { return JsonSerializer.Deserialize<List<HistoryEntry>>(SecureFile.Read(FilePath) ?? "") ?? new(); }
         catch { return new(); }
     }
 
     private void Write()
     {
-        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(_entries)); }
+        try { SecureFile.Write(FilePath, JsonSerializer.Serialize(_entries)); }
         catch { /* history is a convenience; never break a fix over it */ }
     }
 }

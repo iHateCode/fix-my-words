@@ -15,8 +15,8 @@ public static class Diagnostics
         sb.AppendLine("Windows: " + Environment.OSVersion.VersionString);
         sb.AppendLine("Architecture: " + RuntimeInformation.OSArchitecture);
         sb.AppendLine(".NET: " + RuntimeInformation.FrameworkDescription);
-        sb.AppendLine("Main model: " + OrDefault(settings.PrimaryModel) + Level(settings.PrimaryEffort));
-        sb.AppendLine("Backup model: " + OrDefault(settings.BackupModel) + Level(settings.BackupEffort));
+        sb.AppendLine("Main model: " + Model(settings.PrimaryModel) + Level(settings.PrimaryEffort));
+        sb.AppendLine("Backup model: " + Model(settings.BackupModel) + Level(settings.BackupEffort));
         sb.AppendLine("Server: " + (FixMyWords.Core.EndpointPolicy.IsOverridden(openRouter)
             ? openRouter.BaseUrl.AbsoluteUri + " (test server, debug build)" : "OpenRouter"));
         sb.AppendLine("Key stored: " + (CredentialStore.Read() is null ? "no" : "yes"));
@@ -26,6 +26,7 @@ public static class Diagnostics
         return sb.ToString();
     }
 
-    private static string OrDefault(string model) => model.Length == 0 ? "(built-in default)" : model;
+    // The box is free text: only text shaped like a model id is copied into a bug report.
+    private static string Model(string model) => model.Trim().Length == 0 ? "(built-in default)" : FixMyWords.Core.ModelIdCheck.ForLog(model);
     private static string Level(string? effort) => string.IsNullOrEmpty(effort) ? "" : " (thinking " + effort + ")";
 }

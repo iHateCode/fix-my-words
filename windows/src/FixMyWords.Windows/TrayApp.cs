@@ -269,7 +269,10 @@ public sealed class TrayApp : ApplicationContext
                 Log.Error("fix", e);
                 result = new Core.FixResult(Core.FixStatus.Failed, selected, selected, Array.Empty<Core.DiffSpan>(), false, Core.FixFailure.From(e));
             }
-            Log.Info("fix", $"finished status={result.Status} ms={clock.ElapsedMilliseconds} charsOut={result.Result.Length} answered={(result.UsedBackup ? "backup" : "main")}");
+            // charsOut and answered only mean something for a result; a failure or "no changes" does not say which model answered.
+            Log.Info("fix", result.Status is Core.FixStatus.Review or Core.FixStatus.Applied
+                ? $"finished status={result.Status} ms={clock.ElapsedMilliseconds} charsOut={result.Result.Length} answered={(result.UsedBackup ? "backup" : "main")}"
+                : $"finished status={result.Status} ms={clock.ElapsedMilliseconds}");
 
             if (result.Status is Core.FixStatus.Applied)
             {

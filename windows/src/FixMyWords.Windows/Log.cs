@@ -68,7 +68,12 @@ public static class Log
             {
                 var file = new FileInfo(FilePath);
                 // Over the cap: keep the old file as log.old.txt (replacing the last one) and start again.
-                if (file.Exists && file.Length > MaxBytes) File.Move(FilePath, Path.Combine(Folder, "log.old.txt"), overwrite: true);
+                // If log.old.txt is locked the move fails; keep appending to log.txt rather than dropping every later line.
+                if (file.Exists && file.Length > MaxBytes)
+                {
+                    try { File.Move(FilePath, Path.Combine(Folder, "log.old.txt"), overwrite: true); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                }
                 File.AppendAllText(FilePath,
                     $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {level,-5}  {CurrentRun.Value ?? NoRun}  {line}{Environment.NewLine}");
             }

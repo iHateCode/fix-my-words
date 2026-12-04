@@ -14,7 +14,7 @@ public sealed class LoggingAiClient(Core.IAiClient inner) : Core.IAiClient
     public async IAsyncEnumerable<string> FixAsync(string apiKey, string text, string instruction, Core.ModelChoice model,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        Log.Info("request", $"sent model={Log.Safe(model.Id)} effort={Log.Safe(model.Effort)} chars={text.Length}");
+        Log.Info("request", $"sent model={Core.ModelIdCheck.ForLog(model.Id)} effort={Log.Safe(model.Effort)} chars={text.Length}");
         var clock = Stopwatch.StartNew();
         var pieces = 0;
         await using var stream = inner.FixAsync(apiKey, text, instruction, model, cancellationToken).GetAsyncEnumerator(cancellationToken);

@@ -61,7 +61,7 @@ public sealed class ClipboardService
             Log.Info("read", $"via=Ctrl+C chars={text?.Length ?? 0}");
             return text;
         }
-        finally { Restore(saved); Log.Info("clipboard", "restored after Ctrl+C"); }
+        finally { if (Restore(saved)) Log.Info("clipboard", "restored after Ctrl+C"); }
     }
 
     /// <summary>
@@ -95,12 +95,12 @@ public sealed class ClipboardService
             {
                 case Core.RestoreChoice.KeepResult: Log.Note("clipboard", "secret not put back"); break;
                 case Core.RestoreChoice.LeaveAlone: Log.Note("clipboard", "changed by another app; left alone"); break;
-                default: Restore(saved); Log.Info("clipboard", "restored after paste"); break;
+                default: if (Restore(saved)) Log.Info("clipboard", "restored after paste"); break;
             }
             saved = null; // decided: the finally below must not restore again
             return sent == Sent.All ? PasteOutcome.Pasted : PasteOutcome.MayHavePasted;
         }
-        finally { if (saved != null) Restore(saved); } // refused before Ctrl+V: put the user's clipboard back now
+        finally { if (saved != null && Restore(saved)) Log.Info("clipboard", "restored after a refused paste"); } // refused before Ctrl+V: put the user's clipboard back now
     }
 
     /// <summary>Puts the result on the clipboard as plain text, kept out of clipboard history. Only when the user presses Copy.</summary>
@@ -197,11 +197,12 @@ public sealed class ClipboardService
         return saved;
     }
 
-    private static void Restore(Dictionary<string, object> saved)
+    /// <summary>True when the clipboard was put back; false when it failed (an ERROR line says why).</summary>
+    private static bool Restore(Dictionary<string, object> saved)
     {
         try
         {
-            if (saved.Count == 0) { Retry(() => { Clipboard.Clear(); return 0; }); return; }
+            if (saved.Count == 0) { Retry(() => { Clipboard.Clear(); return 0; }); return true; }
             var data = new DataObject();
             foreach (var (format, value) in saved)
             {
@@ -209,8 +210,9 @@ public sealed class ClipboardService
                 data.SetData(format, false, value);
             }
             Retry(() => { Clipboard.SetDataObject(data, copy: true); return 0; });
+            return true;
         }
-        catch (Exception e) { Log.Error("clipboard restore", e); /* best effort: never throw while restoring */ }
+        catch (Exception e) { Log.Error("clipboard restore", e); return false; /* best effort: never throw while restoring */ }
     }
 
     // Evidence only, never a refusal: some apps write the clipboard from a different process from the window

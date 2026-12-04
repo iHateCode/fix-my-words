@@ -292,7 +292,7 @@ public sealed class SettingsForm : Form
             var newKey = _key.Text.Trim().Length > 0;
             if (newKey) CredentialStore.Save(_key.Text.Trim());
             StartupRegistration.SetEnabled(_startup.Checked);
-            if (label != _settings.Hotkey) Log.Info("settings", $"main shortcut changed to {Log.Safe(label)}");
+            var shortcutChanged = label != _settings.Hotkey;
             _settings.Hotkey = label;
             _settings.PrimaryModel = _primary.Text.Trim();
             _settings.BackupModel = _backup.Text.Trim();
@@ -304,8 +304,9 @@ public sealed class SettingsForm : Form
             _historyStore.IsEnabled = _history.Checked;
             _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
-            Log.Info("settings", $"Save newKey={newKey} main={Log.Safe(_settings.PrimaryModel)} mainEffort={Log.Safe(_settings.PrimaryEffort)} " +
-                $"backup={Log.Safe(_settings.BackupModel)} backupEffort={Log.Safe(_settings.BackupEffort)} history={_settings.HistoryEnabled} " +
+            if (shortcutChanged) Log.Info("settings", $"main shortcut changed to {Log.Safe(label)}");
+            Log.Info("settings", $"Save newKey={newKey} main={Core.ModelIdCheck.ForLog(_settings.PrimaryModel)} mainEffort={Log.Safe(_settings.PrimaryEffort)} " +
+                $"backup={Core.ModelIdCheck.ForLog(_settings.BackupModel)} backupEffort={Log.Safe(_settings.BackupEffort)} history={_settings.HistoryEnabled} " +
                 $"startup={_startup.Checked} updates={_settings.CheckForUpdates}");
             _hotkey.SetValue(label); // Backspace now goes back to what was just saved
             ShortcutsChanged?.Invoke();

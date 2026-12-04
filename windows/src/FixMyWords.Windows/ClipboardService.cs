@@ -36,8 +36,13 @@ public sealed class ClipboardService
     /// </summary>
     public async Task<string?> ReadSelectionAsync(IntPtr targetWindow)
     {
-        if (await UiaSelection.TryReadAsync() is { Length: > 0 } viaUia) return viaUia;
-        if (!await WaitForKeysUpAsync()) return null;
+        if (await UiaSelection.TryReadAsync() is { Length: > 0 } viaUia)
+        {
+            Log.Info("read", $"via=UIAutomation chars={viaUia.Length}");
+            return viaUia;
+        }
+        Log.Info("read", "UIAutomation gave no text; trying Ctrl+C");
+        if (!await WaitForKeysUpAsync()) { Log.Note("read", "Ctrl+C skipped: a modifier key stayed down"); return null; }
 
         var saved = Save();
         try
@@ -48,14 +53,15 @@ public sealed class ClipboardService
             // Wait for the other app to write the clipboard. No change means no selection.
             for (var i = 0; i < 25 && GetClipboardSequenceNumber() == before; i++)
                 await Task.Delay(20);
-            if (GetClipboardSequenceNumber() == before) return null;
+            if (GetClipboardSequenceNumber() == before) { Log.Note("read", "Ctrl+C changed nothing on the clipboard"); return null; }
             NoteClipboardOwner(targetWindow);
 
             var text = Retry(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
             if (text != null) await RemoveFromHistoryAsync(text);
+            Log.Info("read", $"via=Ctrl+C chars={text?.Length ?? 0}");
             return text;
         }
-        finally { Restore(saved); }
+        finally { if (Restore(saved)) Log.Info("clipboard", "restored after Ctrl+C"); }
     }
 
     /// <summary>
@@ -69,8 +75,8 @@ public sealed class ClipboardService
     {
         if (target.Window != IntPtr.Zero) SetForegroundWindow(target.Window);
         await Task.Delay(80); // let focus settle before checking and sending keys
-        if (!target.StillFocused()) return PasteOutcome.Refused;
-        if (!await WaitForKeysUpAsync()) return PasteOutcome.Refused;
+        if (!target.StillFocused()) { Log.Note("paste", "target no longer has the focus"); return PasteOutcome.Refused; }
+        if (!await WaitForKeysUpAsync()) { Log.Note("paste", "a modifier key stayed down"); return PasteOutcome.Refused; }
 
         Dictionary<string, object>? saved = Save();
         try
@@ -79,8 +85,9 @@ public sealed class ClipboardService
             var afterSet = GetClipboardSequenceNumber();
             // Check again just before the keys go: the wait for held keys can take up to a second, and an
             // Alt+Tab in that time would send Ctrl+V, and the user's text, to another window.
-            if (!target.StillFocused()) return PasteOutcome.Refused;
+            if (!target.StillFocused()) { Log.Note("paste", "target lost the focus before Ctrl+V"); return PasteOutcome.Refused; }
             var sent = SendChord(VK_CONTROL, VK_V);
+            Log.Info("paste", $"Ctrl+V sent={sent}");
             if (sent == Sent.None) return PasteOutcome.Refused; // Windows reported it took no key press
             // Let the target read the clipboard before it changes. A partly sent Ctrl+V may still paste, so it waits too.
             await Task.Delay(Core.ClipboardRestore.Wait);
@@ -88,12 +95,12 @@ public sealed class ClipboardService
             {
                 case Core.RestoreChoice.KeepResult: Log.Note("clipboard", "secret not put back"); break;
                 case Core.RestoreChoice.LeaveAlone: Log.Note("clipboard", "changed by another app; left alone"); break;
-                default: Restore(saved); break;
+                default: if (Restore(saved)) Log.Info("clipboard", "restored after paste"); break;
             }
             saved = null; // decided: the finally below must not restore again
             return sent == Sent.All ? PasteOutcome.Pasted : PasteOutcome.MayHavePasted;
         }
-        finally { if (saved != null) Restore(saved); } // refused before Ctrl+V: put the user's clipboard back now
+        finally { if (saved != null && Restore(saved)) Log.Info("clipboard", "restored after a refused paste"); } // refused before Ctrl+V: put the user's clipboard back now
     }
 
     /// <summary>Puts the result on the clipboard as plain text, kept out of clipboard history. Only when the user presses Copy.</summary>
@@ -190,11 +197,12 @@ public sealed class ClipboardService
         return saved;
     }
 
-    private static void Restore(Dictionary<string, object> saved)
+    /// <summary>True when the clipboard was put back; false when it failed (an ERROR line says why).</summary>
+    private static bool Restore(Dictionary<string, object> saved)
     {
         try
         {
-            if (saved.Count == 0) { Retry(() => { Clipboard.Clear(); return 0; }); return; }
+            if (saved.Count == 0) { Retry(() => { Clipboard.Clear(); return 0; }); return true; }
             var data = new DataObject();
             foreach (var (format, value) in saved)
             {
@@ -202,8 +210,9 @@ public sealed class ClipboardService
                 data.SetData(format, false, value);
             }
             Retry(() => { Clipboard.SetDataObject(data, copy: true); return 0; });
+            return true;
         }
-        catch (Exception e) { Log.Error("clipboard restore", e); /* best effort: never throw while restoring */ }
+        catch (Exception e) { Log.Error("clipboard restore", e); return false; /* best effort: never throw while restoring */ }
     }
 
     // Evidence only, never a refusal: some apps write the clipboard from a different process from the window

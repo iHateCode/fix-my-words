@@ -16,6 +16,19 @@ public readonly record struct TargetInfo(IntPtr Window, IntPtr Focus, Point? Car
         return new TargetInfo(window, info?.hwndFocus ?? IntPtr.Zero, CaretOnScreen(info));
     }
 
+    /// <summary>The process name of the window's owner, for the log: never the title. "(none)" or "(gone)" when unknown.</summary>
+    public string ProcessName()
+    {
+        if (Window == IntPtr.Zero) return "(none)";
+        try
+        {
+            GetWindowThreadProcessId(Window, out var pid);
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return Log.Safe(p.ProcessName);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return "(gone)"; }
+    }
+
     /// <summary>True when the same window is in front and the same control inside it has the focus.</summary>
     public bool StillFocused()
     {

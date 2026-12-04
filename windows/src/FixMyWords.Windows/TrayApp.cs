@@ -56,9 +56,19 @@ public sealed class TrayApp : ApplicationContext
                 // The refused-paste panel opens without the focus; any of our shortcuts brings it to the front.
                 if (_refusedPanel is { IsDisposed: false } refused) { refused.TakeFocus(); return; }
                 var target = TargetInfo.Capture(); // before any panel of ours takes the focus
-                if (id == PickerHotkeyId) { await FixAsync(target, null); return; }
+                if (id == PickerHotkeyId)
+                {
+                    Log.BeginRun();
+                    Log.Info("fix", $"main shortcut pressed target={target.ProcessName()}");
+                    await FixAsync(target, null);
+                    return;
+                }
                 if (_commandHotkeyIds.TryGetValue(id, out var commandId) && _commands.Commands.FirstOrDefault(c => c.Id == commandId) is { } command)
+                {
+                    Log.BeginRun();
+                    Log.Info("fix", $"command shortcut pressed command={command.Id} target={target.ProcessName()}");
                     await FixAsync(target, command);
+                }
             }
             catch (Exception e) { Log.Error("hotkey", e); }
         };
@@ -103,14 +113,27 @@ public sealed class TrayApp : ApplicationContext
 
         var main = MainShortcut();
         _hint.Text = Strings.TrayHint(main.Label);
-        if (_hotkeys.Register(PickerHotkeyId, main.Modifiers, main.Key) is { } p) problems.Add(p);
+        if (_hotkeys.Register(PickerHotkeyId, main.Modifiers, main.Key) is { } p)
+        {
+            problems.Add(p);
+            if (!quiet) Log.Note("hotkey", $"main {Log.Safe(main.Label)} not registered: {p}");
+        }
+        else if (!quiet) Log.Info("hotkey", $"main {Log.Safe(main.Label)} registered");
 
         var id = FirstCommandHotkeyId;
         foreach (var command in _commands.Commands)
         {
             if (!_settings.CommandHotkeys.TryGetValue(command.Id.ToString(), out var label) || Find(label) is not { } h) continue;
-            if (_hotkeys.Register(id, h.Modifiers, h.Key) is { } problem) problems.Add(command.Name + ": " + problem);
-            else _commandHotkeyIds[id] = command.Id;
+            if (_hotkeys.Register(id, h.Modifiers, h.Key) is { } problem)
+            {
+                problems.Add(command.Name + ": " + problem);
+                if (!quiet) Log.Note("hotkey", $"command {command.Id} {Log.Safe(h.Label)} not registered: {problem}");
+            }
+            else
+            {
+                _commandHotkeyIds[id] = command.Id;
+                if (!quiet) Log.Info("hotkey", $"command {command.Id} {Log.Safe(h.Label)} registered");
+            }
             id++;
         }
         if (problems.Count > 0 && !quiet) Log.Note("hotkey", problems.Count + " not registered");
@@ -158,15 +181,15 @@ public sealed class TrayApp : ApplicationContext
 
     private async Task FixAsync(TargetInfo target, Core.Command? preset)
     {
-        if (_busy) return;
+        if (_busy) { Log.Note("fix", "ignored: another fix is running"); return; }
         _busy = true;
         try
         {
             // Before anything is read or pasted: nothing is sent, saved to history or put on the clipboard.
             switch (ElevationCheck.Check(target.Window))
             {
-                case WindowAccess.Administrator: Notify(Strings.AdminWindow); return;
-                case WindowAccess.Unreadable: Notify(Strings.ProtectedWindow); return;
+                case WindowAccess.Administrator: Log.Note("fix", "stopped: target is an administrator window"); Notify(Strings.AdminWindow); return;
+                case WindowAccess.Unreadable: Log.Note("fix", "stopped: target window cannot be read"); Notify(Strings.ProtectedWindow); return;
             }
 
             // Panels open at the text caret when the app reports one, else at the mouse.
@@ -176,6 +199,7 @@ public sealed class TrayApp : ApplicationContext
             var key = CredentialStore.Read();
             if (string.IsNullOrEmpty(key))
             {
+                Log.Note("fix", "stopped: no key stored; opening Settings");
                 OpenSettings(needKey: true); // first run: nothing is sent anywhere until a key exists
                 return;
             }
@@ -184,6 +208,7 @@ public sealed class TrayApp : ApplicationContext
             var selected = await _clipboard.ReadSelectionAsync(target.Window);
             if (string.IsNullOrEmpty(selected))
             {
+                Log.Note("fix", "stopped: nothing selected");
                 await ShowFailureAsync(Core.FixFailure.From(new Core.CaptureException(Core.CaptureErrorKind.NothingSelected)), cursor);
                 return;
             }
@@ -192,20 +217,26 @@ public sealed class TrayApp : ApplicationContext
             if (command is null)
             {
                 using var picker = new CommandPicker(_commands.Commands, cursor);
-                if (picker.ShowDialog() != DialogResult.OK || picker.Chosen is not { } chosen) return;
+                if (picker.ShowDialog() != DialogResult.OK || picker.Chosen is not { } chosen)
+                {
+                    Log.Note("fix", "command picker closed without a choice");
+                    return;
+                }
                 command = chosen;
+                Log.Info("fix", $"command picked command={command.Id}");
             }
 
             var quietRetry = true;
             while (true)
             {
                 var action = await RunOnceAsync(selected, command, key, quietRetry, target, cursor);
-                if (action != Core.FailureAction.Retry) { HandleAction(action); break; }
+                if (action != Core.FailureAction.Retry) { if (action is not null) Log.Info("fix", $"failure button pressed action={action}"); HandleAction(action); break; }
+                Log.Info("fix", "Retry pressed");
                 quietRetry = false; // the Retry button: main model once, then the backup
             }
         }
         catch (Exception e) { Log.Error("fix", e); Notify(Core.FixFailure.From(e).Message); }
-        finally { _busy = false; }
+        finally { _busy = false; Log.Info("fix", "done"); }
     }
 
     /// <summary>One attempt. Returns the failure button the user pressed, or null.</summary>
@@ -225,17 +256,23 @@ public sealed class TrayApp : ApplicationContext
             }
 
             Core.FixResult result;
+            var clock = Stopwatch.StartNew();
+            Log.Info("fix", $"run started instant={command.ApplyInstantly} quietRetry={quietRetry}");
             try
             {
                 result = await _engine.FixAsync(selected, command, key, quietRetry,
                     panel is null ? null : new Progress<string>(panel.ShowPartial), cts.Token);
             }
-            catch (OperationCanceledException) { return null; } // user cancelled while it streamed
+            catch (OperationCanceledException) { Log.Note("fix", $"cancelled by the user ms={clock.ElapsedMilliseconds}"); return null; } // user cancelled while it streamed
             catch (Exception e)
             {
                 Log.Error("fix", e);
                 result = new Core.FixResult(Core.FixStatus.Failed, selected, selected, Array.Empty<Core.DiffSpan>(), false, Core.FixFailure.From(e));
             }
+            // charsOut and answered only mean something for a result; a failure or "no changes" does not say which model answered.
+            Log.Info("fix", result.Status is Core.FixStatus.Review or Core.FixStatus.Applied
+                ? $"finished status={result.Status} ms={clock.ElapsedMilliseconds} charsOut={result.Result.Length} answered={(result.UsedBackup ? "backup" : "main")}"
+                : $"finished status={result.Status} ms={clock.ElapsedMilliseconds}");
 
             if (result.Status is Core.FixStatus.Applied)
             {
@@ -249,7 +286,7 @@ public sealed class TrayApp : ApplicationContext
             switch (result.Status)
             {
                 case Core.FixStatus.Failed:
-                    Log.Note("fix", "failed action=" + (result.Failure?.Action?.ToString() ?? "none"));
+                    Log.Note("fix", "failed button=" + (result.Failure?.Action?.ToString() ?? "none"));
                     if (DiagnosticHandler.Message(network) is { } why) panel.ShowMessage(why);
                     else panel.ShowFailure(result.Failure!);
                     break;
@@ -259,13 +296,15 @@ public sealed class TrayApp : ApplicationContext
 
             var action = await panel.Outcome;
             if (action != null) return action;
-            if (panel.Accepted) await DeliverAsync(selected, result.Result, command, target, cursor);
+            if (panel.Accepted) { Log.Info("review", "Replace pressed"); await DeliverAsync(selected, result.Result, command, target, cursor); }
             else if (panel.Copied)
             {
                 // Copy on the review: the result goes to the clipboard and into history, nothing is pasted.
+                Log.Info("review", "Copy pressed; result put on the clipboard");
                 _clipboard.CopyText(result.Result);
                 _history.Add(selected, result.Result, command.Name);
             }
+            else Log.Info("review", "Discard pressed");
             return null;
         }
         finally { panel?.Dispose(); }
@@ -283,6 +322,7 @@ public sealed class TrayApp : ApplicationContext
         switch (await _clipboard.PasteTextAsync(result, target))
         {
             case ClipboardService.PasteOutcome.Pasted:
+                Log.Info("paste", $"sent history={_settings.HistoryEnabled}");
                 _history.Add(original, result, command.Name); // does nothing while history is off
                 return;
             case ClipboardService.PasteOutcome.MayHavePasted:
@@ -301,7 +341,8 @@ public sealed class TrayApp : ApplicationContext
             await panel.Outcome;
         }
         finally { _refusedPanel = null; }
-        if (!panel.Accepted) return;
+        if (!panel.Accepted) { Log.Info("review", "refused-paste panel closed without Copy"); return; }
+        Log.Info("review", "Copy pressed after a refused paste; result put on the clipboard");
         _clipboard.CopyText(result);
         _history.Add(original, result, command.Name);
     }

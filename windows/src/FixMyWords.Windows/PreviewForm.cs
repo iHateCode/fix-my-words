@@ -158,16 +158,29 @@ public sealed class PreviewForm : Form
     /// typing in another window, and focusing a control would also activate the panel. Open the panel with
     /// activate: false.
     /// </summary>
-    public void ShowPasteRefused(string result)
+    /// <param name="shortcut">The main shortcut's label. Pressing it while this panel is open calls <see cref="TakeFocus"/>.</param>
+    public void ShowPasteRefused(string result, string shortcut)
     {
         if (IsDisposed) return;
         _finished = true;
-        _text.Text = Strings.PasteRefused + Environment.NewLine + Environment.NewLine + result; // plain text only
+        var reach = Strings.PasteRefusedReach(shortcut);
+        _text.Text = Strings.PasteRefused + " " + reach + Environment.NewLine + Environment.NewLine + result; // plain text only
         _accept.Text = Strings.Copy;
         _accept.Named(Strings.Copy);
         _accept.Enabled = true;
         _cancel.Text = Strings.Close;
-        A11y.Announce(this, Strings.PasteRefused);
+        A11y.Announce(this, Strings.PasteRefused + " " + reach);
+    }
+
+    /// <summary>
+    /// Brings the panel to the front with Copy focused. For a deliberate shortcut press only, so keyboard and
+    /// screen-reader users can reach a panel that opened without the focus.
+    /// </summary>
+    public void TakeFocus()
+    {
+        if (IsDisposed) return;
+        Activate();
+        _accept.Focus();
     }
 
     private void AppendSpan(Core.DiffSpan span)

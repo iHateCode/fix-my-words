@@ -22,6 +22,7 @@ public sealed class TrayApp : ApplicationContext
     private bool _busy;
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 60 * 60 * 1000 }; // looks hourly, asks at most daily
     private string? _updateUrl;
+    private PreviewForm? _refusedPanel; // open refused-paste panel, if any
 
     public TrayApp(AppSettings settings, HttpClient http, Func<AppSettings, IFixEngine> engineFor)
     {
@@ -44,6 +45,8 @@ public sealed class TrayApp : ApplicationContext
 
         _hotkeys.Pressed += async id =>
         {
+            // The refused-paste panel opens without the focus; any of our shortcuts brings it to the front.
+            if (_refusedPanel is { IsDisposed: false } refused) { refused.TakeFocus(); return; }
             var target = TargetInfo.Capture(); // before any panel of ours takes the focus
             if (id == PickerHotkeyId) { await FixAsync(target, null); return; }
             if (_commandHotkeyIds.TryGetValue(id, out var commandId) && _commands.Commands.FirstOrDefault(c => c.Id == commandId) is { } command)
@@ -85,7 +88,7 @@ public sealed class TrayApp : ApplicationContext
         _commandHotkeyIds.Clear();
         var problems = new List<string>();
 
-        var main = Find(_settings.Hotkey) ?? AppSettings.Hotkeys[0];
+        var main = MainShortcut();
         _hint.Text = Strings.TrayHint(main.Label);
         if (_hotkeys.Register(PickerHotkeyId, main.Modifiers, main.Key) is { } p) problems.Add(p);
 
@@ -100,6 +103,8 @@ public sealed class TrayApp : ApplicationContext
         if (problems.Count > 0) Log.Note("hotkey", problems.Count + " not registered");
         if (problems.Count > 0) _tray.ShowBalloonTip(5000, Strings.AppName, problems[0], ToolTipIcon.Warning);
     }
+
+    private (string Label, Keys Modifiers, Keys Key) MainShortcut() => Find(_settings.Hotkey) ?? AppSettings.Hotkeys[0];
 
     private static (string Label, Keys Modifiers, Keys Key)? Find(string label)
     {
@@ -243,10 +248,14 @@ public sealed class TrayApp : ApplicationContext
 
         Log.Note("paste", "refused");
         // Opened without taking the focus: the user may be typing elsewhere, and a key must not press Copy.
-        using var panel = new PreviewForm(cursor, activate: false);
-        panel.Show();
-        panel.ShowPasteRefused(result);
-        await panel.Outcome;
+        using var panel = _refusedPanel = new PreviewForm(cursor, activate: false);
+        try
+        {
+            panel.Show();
+            panel.ShowPasteRefused(result, MainShortcut().Label);
+            await panel.Outcome;
+        }
+        finally { _refusedPanel = null; }
         if (!panel.Accepted) return;
         _clipboard.CopyText(result);
         if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);

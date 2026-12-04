@@ -28,6 +28,7 @@ public static class Strings
     public const string Cancel = "Cancel";
     public const string Copy = "Copy";
     public const string PasteRefused = "Nothing was pasted, because your text box changed or couldn't be confirmed.";
+    public static string PasteRefusedReach(string shortcut) => "Press " + shortcut + " to go to this panel.";
     public const string NoChanges = "No changes needed.";
     public const string ActionOpenSettings = "Open Settings";
     public const string ActionOpenOpenRouter = "Open OpenRouter";

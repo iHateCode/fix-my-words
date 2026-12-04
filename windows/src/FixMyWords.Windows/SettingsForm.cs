@@ -52,7 +52,7 @@ public sealed class SettingsForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(400, 380);
+        ClientSize = new Size(400, 420);
 
         var tabs = new TabControl { Dock = DockStyle.Fill }.Named(Strings.AccessSettingsTabs);
         var general = new TabPage(Strings.TabGeneral);
@@ -84,7 +84,9 @@ public sealed class SettingsForm : Form
 
         var test = new Button { Text = Strings.TestKey, Left = 12, Top = 270, Width = 90 };
         test.Click += async (_, _) => await TestKeyAsync(test);
-        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 112, Top = 270, Width = 150 };
+        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 270, Width = 100 };
+        remove.Click += (_, _) => RemoveKey();
+        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 302, Width = 150 };
         openLog.Click += (_, _) => OpenLogFolder();
         var save = new Button { Text = Strings.Save, Left = 277, Top = 270, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
@@ -98,12 +100,12 @@ public sealed class SettingsForm : Form
             new Label { Left = 12, Top = 110, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
             new Label { Left = 222, Top = 110, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
             new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
-            _history, _startup, test, openLog, save,
+            _history, _startup, test, remove, openLog, save,
         });
 
         // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
-        var explain = new Label { Left = 12, Top = 306, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
-        var link = new LinkLabel { Left = 12, Top = 342, AutoSize = true, Text = Strings.GetAKey };
+        var explain = new Label { Left = 12, Top = 340, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
+        var link = new LinkLabel { Left = 12, Top = 378, AutoSize = true, Text = Strings.GetAKey };
         link.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Strings.GetAKeyUrl) { UseShellExecute = true }); }
@@ -121,11 +123,12 @@ public sealed class SettingsForm : Form
         _history.Named(Strings.KeepHistory);
         _startup.Named(Strings.StartAtLogin);
         test.Named(Strings.TestKey);
+        remove.Named(Strings.RemoveKey);
         openLog.Named(Strings.OpenLogFolder);
         save.Named(Strings.Save);
         explain.Named(Strings.FirstRunExplanation);
         link.Named(Strings.GetAKey);
-        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, test, openLog, save, link);
+        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, test, remove, openLog, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -155,6 +158,21 @@ public sealed class SettingsForm : Form
     }
 
     private string? ChosenLevel(ComboBox thinking) => thinking.Enabled && thinking.SelectedItem is Level l ? l.Id : null;
+
+    // Deletes the key from Credential Manager, after a confirmation. Nothing else is touched.
+    private void RemoveKey()
+    {
+        if (CredentialStore.Read() is null) { MessageBox.Show(Strings.NoKeyStored, Strings.AppName); return; }
+        if (MessageBox.Show(Strings.ConfirmRemoveKey, Strings.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        try
+        {
+            CredentialStore.Delete();
+            _key.Clear();
+            _key.PlaceholderText = Strings.KeyPlaceholder;
+            MessageBox.Show(CredentialStore.Read() is null ? Strings.KeyRemoved : Strings.NoKeyStored, Strings.AppName);
+        }
+        catch (Exception e) { Log.Error("remove key", e); MessageBox.Show(e.Message, Strings.AppName); }
+    }
 
     private static void OpenLogFolder()
     {

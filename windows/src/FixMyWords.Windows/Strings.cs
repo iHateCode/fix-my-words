@@ -88,6 +88,10 @@ public static class Strings
     public const string StartAtLogin = "Start Fix My Words at login";
     public const string KeepHistory = "Keep a history of fixes";
     public const string TestKey = "Test key";
+    public const string RemoveKey = "Remove key";
+    public const string ConfirmRemoveKey = "Remove your OpenRouter key from Windows Credential Manager? Fix My Words stops working until you add a key again.";
+    public const string KeyRemoved = "The key was removed.";
+    public const string NoKeyStored = "No key is stored.";
     public const string Save = "Save";
     public const string TypeAKey = "Type a key first.";
     public const string KeyWorks = "The key works.";

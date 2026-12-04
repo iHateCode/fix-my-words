@@ -120,6 +120,10 @@ Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credent
 - **One copy.** A second launch shows "Fix My Words is already running" and exits.
 - **High DPI.** The app manifest asks for per-monitor DPI awareness (version 2). Panels scale to the screen they open on.
 
+### Uninstalling
+
+The uninstaller does not remove your OpenRouter key from Windows Credential Manager. Before you uninstall, open Settings and press **Remove key**. It asks first, then deletes the key. Your history and commands in `%LOCALAPPDATA%\FixMyWords` are also left behind; delete that folder if you want them gone.
+
 ## Tests
 
 The tests were last run at 86 passing. After that, no build or test was run (the Admiral's instruction). The shared cases in `shared/tests/` are not yet run against the C# core: that test class was not written.

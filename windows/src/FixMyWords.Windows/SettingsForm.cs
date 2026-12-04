@@ -15,14 +15,16 @@ public sealed class SettingsForm : Form
     // General
     private readonly TextBox _key = new() { UseSystemPasswordChar = true, Left = 12, Top = 28, Width = 340 };
     // Editable drop-downs: pick from the OpenRouter list, or type any model id. Empty uses the built-in default.
-    private readonly ComboBox _primary = Model(78);
-    private readonly ComboBox _primaryThinking = Thinking(78);
-    private readonly ComboBox _backup = Model(128);
-    private readonly ComboBox _backupThinking = Thinking(128);
-    private readonly ComboBox _hotkey = new() { Left = 12, Top = 178, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly CheckBox _history = new() { Left = 12, Top = 212, Width = 340, Text = Strings.KeepHistory };
-    private readonly CheckBox _updates = new() { Left = 12, Top = 264, Width = 370, Text = Strings.CheckForUpdates };
-    private readonly CheckBox _startup = new() { Left = 12, Top = 238, Width = 340, Text = Strings.StartAtLogin };
+    private readonly ComboBox _primary = Model(126);
+    private readonly ComboBox _primaryThinking = Thinking(126);
+    private readonly ComboBox _backup = Model(176);
+    private readonly ComboBox _backupThinking = Thinking(176);
+    private readonly ComboBox _hotkey = new() { Left = 12, Top = 226, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly CheckBox _history = new() { Left = 12, Top = 260, Width = 340, Text = Strings.KeepHistory };
+    private readonly CheckBox _updates = new() { Left = 12, Top = 312, Width = 370, Text = Strings.CheckForUpdates };
+    private readonly CheckBox _startup = new() { Left = 12, Top = 286, Width = 340, Text = Strings.StartAtLogin };
+    // Says what to do next, under the key box. Room for three lines.
+    private readonly Label _guide = new() { Left = 12, Top = 54, Width = 365, Height = 48 };
     private readonly Dictionary<string, Core.CatalogueModel> _catalogue = new();
 
     // Commands
@@ -55,7 +57,7 @@ public sealed class SettingsForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(400, 460);
+        ClientSize = new Size(400, 508);
 
         var tabs = new TabControl { Dock = DockStyle.Fill }.Named(Strings.AccessSettingsTabs);
         var general = new TabPage(Strings.TabGeneral);
@@ -74,6 +76,10 @@ public sealed class SettingsForm : Form
         _history.Checked = _settings.HistoryEnabled;
         _updates.Checked = _settings.CheckForUpdates;
         _key.PlaceholderText = CredentialStore.Read() is null ? Strings.KeyPlaceholder : Strings.KeySavedPlaceholder;
+        ShowGuide();
+        // Empty model box = built-in default. ComboBox has no PlaceholderText, so set the cue banner by message.
+        _primary.HandleCreated += (_, _) => NativeMethods.SetCue(_primary, Strings.DefaultModel(Core.ModelChoice.DefaultPrimary.Id));
+        _backup.HandleCreated += (_, _) => NativeMethods.SetCue(_backup, Strings.DefaultModel(Core.ModelChoice.DefaultBackup.Id));
         foreach (var h in AppSettings.Hotkeys) _hotkey.Items.Add(h.Label);
         _hotkey.SelectedItem = _settings.Hotkey;
         if (_hotkey.SelectedIndex < 0) _hotkey.SelectedIndex = 0;
@@ -86,32 +92,32 @@ public sealed class SettingsForm : Form
         _primary.TextChanged += (_, _) => ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, null);
         _backup.TextChanged += (_, _) => ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, null);
 
-        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 298, Width = 90 };
+        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 346, Width = 90 };
         test.Click += async (_, _) => await TestKeyAsync(test);
-        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 298, Width = 100 };
+        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 346, Width = 100 };
         remove.Click += (_, _) => RemoveKey();
-        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 330, Width = 150 };
+        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 378, Width = 150 };
         openLog.Click += (_, _) => OpenLogFolder();
-        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 330, Width = 150 };
+        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 378, Width = 150 };
         copyDiag.Click += (_, _) => CopyDiagnostics();
-        var save = new Button { Text = Strings.Save, Left = 277, Top = 298, Width = 75 };
+        var save = new Button { Text = Strings.Save, Left = 277, Top = 346, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
 
         page.Controls.AddRange(new Control[]
         {
-            new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelKey }, _key,
-            new Label { Left = 12, Top = 60, AutoSize = true, Text = Strings.LabelMainModel }, _primary,
-            new Label { Left = 222, Top = 60, AutoSize = true, Text = Strings.LabelThinking }, _primaryThinking,
-            new Label { Left = 12, Top = 110, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
-            new Label { Left = 222, Top = 110, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
-            new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
+            new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelKey }, _key, _guide,
+            new Label { Left = 12, Top = 108, AutoSize = true, Text = Strings.LabelMainModel }, _primary,
+            new Label { Left = 222, Top = 108, AutoSize = true, Text = Strings.LabelThinking }, _primaryThinking,
+            new Label { Left = 12, Top = 158, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
+            new Label { Left = 222, Top = 158, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
+            new Label { Left = 12, Top = 208, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
             _history, _startup, _updates, test, remove, openLog, copyDiag, save,
         });
 
         // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
-        var explain = new Label { Left = 12, Top = 372, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
-        var link = new LinkLabel { Left = 12, Top = 410, AutoSize = true, Text = Strings.GetAKey };
+        var explain = new Label { Left = 12, Top = 420, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
+        var link = new LinkLabel { Left = 12, Top = 458, AutoSize = true, Text = Strings.GetAKey };
         link.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Strings.GetAKeyUrl) { UseShellExecute = true }); }
@@ -135,8 +141,9 @@ public sealed class SettingsForm : Form
         openLog.Named(Strings.OpenLogFolder);
         save.Named(Strings.Save);
         explain.Named(Strings.FirstRunExplanation);
+        _guide.Named(Strings.GuideName);
         link.Named(Strings.GetAKey);
-        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
+        A11y.Order(_key, _guide, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -199,6 +206,8 @@ public sealed class SettingsForm : Form
         catch (Exception e) { Log.Error("open log folder", e); }
     }
 
+    private void ShowGuide() => _guide.Text = CredentialStore.Read() is null ? Strings.GuideNoKey : Strings.GuideKeySaved;
+
     private async Task LoadModelsAsync()
     {
         try
@@ -212,7 +221,11 @@ public sealed class SettingsForm : Form
             ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, _settings.PrimaryEffort);
             ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, _settings.BackupEffort);
         }
-        catch (Exception e) { Log.Error("model list", e); /* offline: the boxes stay free text and the thinking boxes stay off */ }
+        catch (Exception e)
+        {
+            Log.Error("model list", e); // offline: the boxes stay free text and the thinking boxes stay off
+            if (!IsDisposed) _guide.Text = Strings.GuideModelListFailed;
+        }
     }
 
     private async Task TestKeyAsync(Button button)
@@ -265,6 +278,7 @@ public sealed class SettingsForm : Form
 
             _key.Clear();
             _key.PlaceholderText = Strings.KeySavedPlaceholder;
+            ShowGuide();
             if (newKey && _catalogue.Count == 0) _ = LoadModelsAsync();
         }
         catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }

@@ -40,7 +40,12 @@ public static class Strings
     public const string Untitled = "Untitled";
 
     public const string AlreadyRunning = "Fix My Words is already running";
-    public const string FirstRunExplanation = "Fix My Words needs an OpenRouter key to work. Paste yours above and press Save. Nothing is sent anywhere until you do.";
+    public const string FirstRunExplanation = "Fix My Words needs an OpenRouter key to work. Paste yours above, click Test key, then click Save. Nothing is sent anywhere until you do.";
+    public const string GuideName = "Setup steps";
+    public const string GuideNoKey = "Paste your OpenRouter key, click Test key, then click Save. The model lists fill in after you save.";
+    public const string GuideKeySaved = "The model lists come from OpenRouter. An empty model box uses the default.";
+    public const string GuideModelListFailed = "Could not load the model list from OpenRouter. You can still type a model name, or leave the box empty to use the default.";
+    public static string DefaultModel(string id) => "Default: " + id;
     public const string GetAKey = "Get a key at openrouter.ai/keys";
     public const string GetAKeyUrl = "https://openrouter.ai/keys";
 

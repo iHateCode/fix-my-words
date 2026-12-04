@@ -121,6 +121,14 @@ The app passes `DpapiProtector`, so `history.json` is encrypted with DPAPI (Wind
 - `ModelsAsync()` returns `IReadOnlyList<CatalogueModel>` sorted by name (ordinal). `CatalogueModel`: `Id`, `Name`, `Efforts` (the thinking levels to offer), `DefaultEffort`, `CatalogueModel.AllEfforts`.
 - `TestKeyAsync(apiKey)` returns normally for a working key. Otherwise it throws `AiException` (401, 402, 429; any other status is `Server`). A network failure surfaces as `HttpRequestException`, as on the Mac, where `FixFailure.From` gives "Something went wrong.".
 
+## Differences from the Mac app (the Mac is the reference, ADR 0003)
+
+- **Save button:** Settings has one Save button for the whole General tab, and with no key saved it stays disabled until a key is pasted. The Mac applies each setting as it is changed.
+- **Look:** light colours only; the Windows panels do not follow the Windows dark theme.
+- **Working text:** the review panel shows "Working…" next to the spinner while the fix runs; the Mac shows the spinner only. The Admiral asked for words saying it is working.
+- **Refused-paste panel:** it has a Close button as well as Copy; the Mac panel has only Copy (Esc closes both).
+- **Remove key and shortcut suggestions:** Windows has a Remove key button and a list of suggested shortcuts; the Mac has neither.
+
 ## Gaps against the Swift core (`Packages/FixMyWordsCore`), file by file
 
 | Swift file | Status in C# |

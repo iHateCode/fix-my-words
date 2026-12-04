@@ -51,6 +51,8 @@ public static class Strings
     public const string Cancel = "Cancel";
     public const string Copy = "Copy";
     public const string Discard = "Discard";
+    public const string Working = "Working…";
+    public const string AnnounceWorking = "Working";
     public const string Replace = "Replace";
     public const string ChangesCaption = "Changes";
     public const string NewVersionCaption = "New version";

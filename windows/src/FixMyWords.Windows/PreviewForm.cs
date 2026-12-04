@@ -14,6 +14,8 @@ public sealed class PreviewForm : Form
     private readonly PanelHeader _header;
     private readonly RichTextBox _text = NewBox();
     private readonly RichTextBox _changes = NewBox(), _clean = NewBox();
+    private readonly Spinner _spinner = new() { Margin = new Padding(0, 5, 6, 0), Visible = false };
+    private readonly Label _workingLabel = new() { Text = Strings.Working, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 6, 0, 0), Visible = false };
     private readonly TableLayoutPanel _columns = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Visible = false };
     private readonly Label _note = new() { Dock = DockStyle.Bottom, AutoSize = true, ForeColor = SystemColors.GrayText, Visible = false, Padding = new Padding(0, 4, 0, 4) };
     private readonly PanelButton _accept = new(primary: true) { Text = Strings.Replace, Enabled = false, Visible = false };
@@ -25,6 +27,8 @@ public sealed class PreviewForm : Form
     private readonly Point _anchor;
     private readonly bool _activate;
     private bool _finished;
+    private bool _refused;
+    private Font? _strike;
     private bool _wide;
 
     /// <summary>Completes when the panel closes: null for Replace, Copy or Discard, or the action button the user pressed.</summary>
@@ -72,9 +76,18 @@ public sealed class PreviewForm : Form
 
         var buttons = new FlowLayoutPanel
         {
-            Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
-            AutoSize = true, Padding = new Padding(0, 6, 0, 0),
+            FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right,
+            Margin = new Padding(0), Padding = new Padding(0, 6, 0, 0),
         };
+        // The spinner sits at the left of the button row, as on the Mac.
+        var working = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0), Padding = new Padding(0, 6, 0, 0) };
+        working.Controls.Add(_spinner);
+        working.Controls.Add(_workingLabel);
+        var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, RowCount = 1 };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(working, 0, 0);
+        footer.Controls.Add(buttons, 1, 0);
         // Right to left, so the first added sits on the right: Replace, Copy, Discard, as on the Mac.
         buttons.Controls.Add(_accept);
         buttons.Controls.Add(_action);
@@ -86,7 +99,7 @@ public sealed class PreviewForm : Form
         // Fill first, then the edges: the later a control is added, the closer to the window edge it docks.
         Controls.Add(body);
         Controls.Add(_note);
-        Controls.Add(buttons);
+        Controls.Add(footer);
         Controls.Add(_header);
 
         // Screen readers and keyboard: named controls, reading order text then buttons, Enter replaces, Esc discards.
@@ -96,6 +109,7 @@ public sealed class PreviewForm : Form
         _accept.Named(Strings.Replace);
         _copy.Named(Strings.Copy);
         _cancel.Named(Strings.Cancel);
+        _spinner.AccessibleRole = AccessibleRole.None;
         _action.Named(Strings.ActionRetry);
         A11y.Order(_text, _changes, _clean, buttons);
         A11y.Order(_action, _accept, _copy, _cancel);
@@ -116,6 +130,8 @@ public sealed class PreviewForm : Form
         _autoClose.Tick += (_, _) => Close();
         FormClosed += (_, _) =>
         {
+            StopWorking();
+            _strike?.Dispose();
             _autoClose.Dispose();
             Accepted = DialogResult == DialogResult.OK && _accept.Enabled;
             if (!Accepted && !_finished) Cancelled?.Invoke();
@@ -123,7 +139,7 @@ public sealed class PreviewForm : Form
         };
     }
 
-    private static RichTextBox NewBox() => new()
+    private static RichTextBox NewBox() => new ReadOnlyBox()
     {
         ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical, Dock = DockStyle.Fill,
         BorderStyle = BorderStyle.None, BackColor = SystemColors.Window, DetectUrls = false,
@@ -132,7 +148,6 @@ public sealed class PreviewForm : Form
     private static Label Caption(string text) => new()
     {
         Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 4),
-        Font = new Font(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Regular),
     };
 
     // Ctrl+C copies the result, as Command-C does on the Mac, unless the user has selected some text to copy.
@@ -140,7 +155,7 @@ public sealed class PreviewForm : Form
     {
         if (e is not { Control: true, KeyCode: Keys.C }) return;
         if (ActiveControl is RichTextBox { SelectionLength: > 0 }) return;
-        var button = _copy.Visible && _copy.Enabled ? _copy : _accept.Visible && _accept.Enabled && _accept.Text == Strings.Copy ? _accept : null;
+        var button = _copy.Visible && _copy.Enabled ? _copy : _refused && _accept.Visible && _accept.Enabled ? _accept : null;
         if (button is null) return;
         button.PerformClick();
         e.Handled = e.SuppressKeyPress = true;
@@ -149,14 +164,34 @@ public sealed class PreviewForm : Form
     /// <summary>Shows the text so far, plain.</summary>
     public void ShowPartial(string textSoFar)
     {
-        if (!IsDisposed) _text.Text = textSoFar;
+        if (IsDisposed) return;
+        _text.Text = textSoFar;
+    }
+
+    /// <summary>
+    /// Shows the spinner and "Working…" while the request runs and the text streams in, and tells a screen reader
+    /// once. It does not move the focus. It stays while the text streams in, like the Mac's, and goes away when the result is complete, on a failure, Cancel or closing.
+    /// </summary>
+    public void ShowWorking()
+    {
+        if (IsDisposed || _finished) return;
+        _spinner.Visible = _workingLabel.Visible = true;
+        // After the focus announcement for the opening panel, which would otherwise cut it off.
+        BeginInvoke(() => { if (!IsDisposed && _spinner.Visible) A11y.Announce(this, Strings.AnnounceWorking); });
+    }
+
+    private void StopWorking()
+    {
+        _spinner.Visible = _workingLabel.Visible = false;
     }
 
     /// <summary>Shows the finished result as two columns, Changes and New version (one plain box when too long to highlight).</summary>
     public void ShowResult(Core.FixResult result)
     {
         if (IsDisposed) return;
+        StopWorking();
         _finished = true;
+        foreach (var box in new[] { _text, _changes, _clean }) if (box is ReadOnlyBox r) r.CaretHidden = false;
         var notes = new List<string>();
         if (result.Diff.Count == 0)
         {
@@ -188,6 +223,7 @@ public sealed class PreviewForm : Form
     public void ShowNoChanges()
     {
         if (IsDisposed) return;
+        StopWorking();
         _finished = true;
         _text.Text = Strings.NoChanges;
         A11y.Announce(this, Strings.NoChanges);
@@ -198,6 +234,7 @@ public sealed class PreviewForm : Form
     public void ShowFailure(Core.FixFailure failure)
     {
         if (IsDisposed) return;
+        StopWorking();
         _finished = true;
         _text.Text = failure.Message; // plain text only: the message may carry the provider's words
         A11y.Announce(this, failure.Message);
@@ -224,6 +261,7 @@ public sealed class PreviewForm : Form
     public void ShowMessage(string message)
     {
         if (IsDisposed) return;
+        StopWorking();
         _finished = true;
         _text.Text = message;
         A11y.Announce(this, message);
@@ -241,9 +279,11 @@ public sealed class PreviewForm : Form
     public void ShowPasteRefused(string result, string shortcut)
     {
         if (IsDisposed) return;
+        StopWorking();
         _finished = true;
         var reach = Strings.PasteRefusedReach(shortcut);
         _text.Text = Strings.PasteRefused + " " + reach + Environment.NewLine + Environment.NewLine + result; // plain text only
+        _refused = true;
         _accept.Text = Strings.Copy;
         _accept.Named(Strings.Copy);
         _accept.Visible = true;
@@ -278,18 +318,22 @@ public sealed class PreviewForm : Form
         _wide = wide;
         if (!IsHandleCreated) { ClientSize = new Size(wide ? ReviewWidth : NarrowWidth, wide ? ReviewHeight : NarrowHeight); return; }
         ClientSize = new Size(PanelChrome.Scale(this, wide ? ReviewWidth : NarrowWidth), PanelChrome.Scale(this, wide ? ReviewHeight : NarrowHeight));
-        Location = DpiPlacement.Near(_anchor, Size);
+        // Keep the left and top edges where they are and only pull the panel back onto the screen, so it does not
+        // slide under the reader when the result arrives.
+        var area = Screen.FromControl(this).WorkingArea;
+        Location = new Point(Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
+                             Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
 
     /// <summary>Removed words struck through on soft red, added words on soft green: readable without colour.</summary>
-    private static void AppendSpan(RichTextBox box, Core.DiffSpan span)
+    private void AppendSpan(RichTextBox box, Core.DiffSpan span)
     {
         box.SelectionStart = box.TextLength;
         switch (span.Kind)
         {
             case Core.DiffKind.Removed:
                 box.SelectionBackColor = Color.FromArgb(255, 206, 203); // system red at a quarter strength on white
-                box.SelectionFont = new Font(box.Font, FontStyle.Strikeout);
+                box.SelectionFont = _strike ??= new Font(box.Font, FontStyle.Strikeout); // one font for every removed word
                 break;
             case Core.DiffKind.Added:
                 box.SelectionBackColor = Color.FromArgb(204, 239, 214); // system green at a quarter strength on white

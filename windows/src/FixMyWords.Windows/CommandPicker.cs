@@ -18,6 +18,7 @@ public sealed class CommandPicker : Form
     private readonly Label _none = new() { Text = Strings.NoMatchingCommand, ForeColor = SystemColors.GrayText, AutoSize = true, Visible = false };
     private readonly PanelHeader _header = new(Strings.AppName) { Dock = DockStyle.None };
     private readonly Point _anchor;
+    private bool _placed, _hovering;
 
     public Core.Command? Chosen { get; private set; }
 
@@ -55,7 +56,9 @@ public sealed class CommandPicker : Form
         _list.MouseMove += (_, e) =>
         {
             var i = _list.IndexFromPoint(e.Location);
-            if (i >= 0 && i != _list.SelectedIndex) _list.SelectedIndex = i;
+            if (i < 0 || i == _list.SelectedIndex) return;
+            _hovering = true; // hovering changes the highlight but is not announced
+            try { _list.SelectedIndex = i; } finally { _hovering = false; }
         };
         _list.MouseUp += (_, e) =>
         {
@@ -105,7 +108,10 @@ public sealed class CommandPicker : Form
         var room = Screen.FromPoint(_anchor).WorkingArea.Height - chrome;
         _list.Height = Math.Min(rowsPx, Math.Max(room, _list.ItemHeight));
         Height = chrome + _list.Height;
-        Location = DpiPlacement.Near(_anchor, Size);
+        if (!_placed) { Location = DpiPlacement.Near(_anchor, Size); _placed = true; return; }
+        // After the first placement the top edge stays put while filtering; only the bottom is pulled back onto the screen.
+        var area = Screen.FromPoint(_anchor).WorkingArea;
+        Location = new Point(Left, Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
     }
 
     private static string DisplayName(Core.Command c) => c.Name is { Length: > 0 } n ? n : Strings.Untitled;
@@ -141,7 +147,7 @@ public sealed class CommandPicker : Form
 
     private void AnnounceSelection()
     {
-        if (_list.SelectedIndex < 0 || _list.SelectedIndex >= _visible.Count) return;
+        if (_hovering || _list.SelectedIndex < 0 || _list.SelectedIndex >= _visible.Count) return;
         var (number, command) = _visible[_list.SelectedIndex];
         A11y.Announce(_search, (number is { } n ? n + " " : "") + DisplayName(command));
     }

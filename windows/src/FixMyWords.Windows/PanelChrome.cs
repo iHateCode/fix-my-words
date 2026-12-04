@@ -72,11 +72,12 @@ internal static class PanelChrome
 internal sealed class PanelHeader : Panel
 {
     private readonly Label _title = new() { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-    private readonly Label _close = new()
+    private readonly Button _close = new()
     {
-        Text = "✕", ForeColor = SystemColors.GrayText, TextAlign = ContentAlignment.MiddleCenter,
-        Dock = DockStyle.Right, Width = 26, Cursor = Cursors.Hand,
+        Text = "✕", ForeColor = SystemColors.GrayText, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+        Dock = DockStyle.Right, Width = 26, TabStop = false, UseVisualStyleBackColor = false, BackColor = SystemColors.Window,
     };
+    private readonly Font _titleFont;
 
     public event Action? CloseClicked;
 
@@ -87,17 +88,26 @@ internal sealed class PanelHeader : Panel
         Padding = new Padding(0, 0, 0, 6);
         _title.Text = title;
         _title.ForeColor = SystemColors.GrayText;
-        _title.Font = new Font(Font, FontStyle.Bold);
+        _titleFont = new Font(Font, FontStyle.Bold);
+        _title.Font = _titleFont;
+        _close.FlatAppearance.BorderSize = 0;
+        _close.FlatAppearance.MouseOverBackColor = SystemColors.ControlLight;
         Controls.Add(_title);
         Controls.Add(_close);
         _close.MouseEnter += (_, _) => _close.ForeColor = SystemColors.WindowText;
         _close.MouseLeave += (_, _) => _close.ForeColor = SystemColors.GrayText;
         _close.Click += (_, _) => CloseClicked?.Invoke();
         _close.AccessibleName = Strings.Close;
-        _close.AccessibleRole = AccessibleRole.PushButton;
         _title.AccessibleRole = AccessibleRole.StaticText;
         PanelChrome.DragFormBy(_title);
         PanelChrome.DragFormBy(this);
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _titleFont.Dispose();
+        base.Dispose(disposing);
     }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -142,4 +152,71 @@ internal sealed class PanelButton : Button
     }
 
     protected override bool ShowFocusCues => true;
+}
+
+/// <summary>A small painted spinner, like the Mac's. Its timer runs only while it is visible on a live window.</summary>
+internal sealed class Spinner : Control
+{
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 80 };
+    private int _angle;
+
+    public Spinner()
+    {
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
+        SetStyle(ControlStyles.Selectable, false); // never takes the keyboard focus
+        TabStop = false;
+        Size = new Size(16, 16);
+        _timer.Tick += (_, _) => { _angle = (_angle + 30) % 360; Invalidate(); };
+    }
+
+    private void Sync()
+    {
+        if (Visible && IsHandleCreated && !IsDisposed) _timer.Start(); else _timer.Stop();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Sync(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Sync(); }
+    protected override void OnHandleDestroyed(EventArgs e) { _timer.Stop(); base.OnHandleDestroyed(e); }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _timer.Dispose();
+        base.Dispose(disposing);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? SystemColors.Window);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var w = PanelChrome.Scale(this, 2); // pen width and inset grow with the DPI, so the ring keeps its look
+        var box = Rectangle.Inflate(ClientRectangle, -w, -w);
+        using var track = new Pen(Color.FromArgb(48, SystemColors.GrayText), w);
+        using var arc = new Pen(SystemColors.GrayText, w) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        e.Graphics.DrawEllipse(track, box);
+        e.Graphics.DrawArc(arc, box, _angle, 90);
+    }
+}
+
+/// <summary>A read-only text box that never shows a blinking text cursor, which is only noise in a result box.</summary>
+internal sealed class ReadOnlyBox : RichTextBox
+{
+    [DllImport("user32.dll")] private static extern bool HideCaret(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool ShowCaret(IntPtr hWnd);
+
+    private bool _caretHidden = true;
+
+    /// <summary>True while the box is empty or still filling; set false for a finished result, so a keyboard user can see where they are when selecting.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool CaretHidden
+    {
+        get => _caretHidden;
+        set { _caretHidden = value; if (!value && IsHandleCreated && Focused) ShowCaret(Handle); }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        // set focus, mouse down and up, key down and up: the moments the caret is shown again
+        if (_caretHidden && m.Msg is 0x0007 or 0x0201 or 0x0202 or 0x0100 or 0x0101) HideCaret(Handle);
+    }
 }

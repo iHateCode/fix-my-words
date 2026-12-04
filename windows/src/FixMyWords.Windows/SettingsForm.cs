@@ -299,6 +299,7 @@ public sealed class SettingsForm : Form
             _historyStore.IsEnabled = _history.Checked;
             _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
+            _hotkey.SetValue(label); // Backspace now goes back to what was just saved
             ShortcutsChanged?.Invoke();
             // Off means nothing is written from now on; ask about what is already stored.
             if (turnedOff && _historyStore.Entries.Count > 0 &&

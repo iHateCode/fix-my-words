@@ -66,18 +66,21 @@ public sealed class ShortcutBox : Panel
     private void WatchForm()
     {
         if (FindForm() is not { } form || form == _form) return;
-        if (_form is not null) { _form.Activated -= OnFormActivity; _form.Deactivate -= OnFormActivity; }
+        if (_form is not null) { _form.Activated -= OnFormActivity; _form.Deactivate -= OnFormDeactivate; }
         _form = form;
         form.Activated += OnFormActivity;
-        form.Deactivate += OnFormActivity;
+        form.Deactivate += OnFormDeactivate;
     }
 
     private void OnFormActivity(object? sender, EventArgs e) => UpdateRecording();
 
+    // Form.ActiveForm may still name this window while it is being deactivated, so do not ask it here.
+    private void OnFormDeactivate(object? sender, EventArgs e) => UpdateRecording(inactive: true);
+
     // Tells the app only when the state changes, so the hotkeys are not registered again for nothing.
-    private void UpdateRecording()
+    private void UpdateRecording(bool inactive = false)
     {
-        var now = !IsDisposed && _box.Focused && _form is not null && Form.ActiveForm == _form;
+        var now = !inactive && !IsDisposed && _box.Focused && _form is not null && Form.ActiveForm == _form;
         if (now == _announced) return;
         _announced = now;
         _recording += now ? 1 : -1;

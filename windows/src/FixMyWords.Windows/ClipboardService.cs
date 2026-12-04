@@ -12,6 +12,19 @@ namespace FixMyWords.Windows;
 /// </summary>
 public sealed class ClipboardService
 {
+    /// <summary>What happened to a paste.</summary>
+    public enum PasteOutcome
+    {
+        /// <summary>Windows took every key press of Ctrl+V.</summary>
+        Pasted,
+        /// <summary>Nothing was sent: the target lost the focus, a key was held, or Windows reported that it took none of the key presses.</summary>
+        Refused,
+        /// <summary>Windows took only some of the key presses. The target may or may not have pasted.</summary>
+        MayHavePasted,
+    }
+
+    private enum Sent { All, None, Partly }
+
     private static readonly ushort[] StrayKeys = { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN };
 
     /// <summary>
@@ -43,23 +56,25 @@ public sealed class ClipboardService
 
     /// <summary>
     /// Pastes <paramref name="text"/> as plain text into the target, then restores the clipboard.
-    /// Returns false, pasting nothing, when the target window or control no longer has the focus, or when
-    /// Windows refuses the key presses. The user's clipboard is put back in every case.
+    /// Refused, pasting nothing, when the target window or control no longer has the focus, or if Windows
+    /// reports that it refused the key presses. The user's clipboard is put back in every case.
     /// </summary>
-    public async Task<bool> PasteTextAsync(string text, TargetInfo target)
+    public async Task<PasteOutcome> PasteTextAsync(string text, TargetInfo target)
     {
         if (target.Window != IntPtr.Zero) SetForegroundWindow(target.Window);
         await Task.Delay(80); // let focus settle before checking and sending keys
-        if (!target.StillFocused()) return false;
-        if (!await WaitForKeysUpAsync()) return false;
+        if (!target.StillFocused()) return PasteOutcome.Refused;
+        if (!await WaitForKeysUpAsync()) return PasteOutcome.Refused;
 
         var saved = Save();
         try
         {
             SetPlainText(text);
-            if (!SendChord(VK_CONTROL, VK_V)) return false; // blocked, for example by a higher-trust window
+            var sent = SendChord(VK_CONTROL, VK_V);
+            if (sent == Sent.None) return PasteOutcome.Refused; // Windows reported it took no key press
+            // A partly sent Ctrl+V may still paste, so wait as usual before the clipboard is put back.
             await Task.Delay(250); // let the target read the clipboard before we restore it
-            return true;
+            return sent == Sent.All ? PasteOutcome.Pasted : PasteOutcome.MayHavePasted;
         }
         finally { Restore(saved); }
     }
@@ -116,8 +131,11 @@ public sealed class ClipboardService
         return false;
     }
 
-    /// <summary>Returns false when Windows did not take every key press.</summary>
-    private static bool SendChord(ushort modifier, ushort key)
+    /// <summary>
+    /// Sends modifier down, key down, key up, modifier up, and says how many Windows reported it took.
+    /// When it took only some, the key-up events for the keys left down are sent, so no key stays held.
+    /// </summary>
+    private static Sent SendChord(ushort modifier, ushort key)
     {
         INPUT Key(ushort vk, bool up) => new()
         {
@@ -125,7 +143,16 @@ public sealed class ClipboardService
             u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0 } },
         };
         var inputs = new[] { Key(modifier, false), Key(key, false), Key(key, true), Key(modifier, true) };
-        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+        var taken = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (taken == inputs.Length) return Sent.All;
+        if (taken == 0) return Sent.None;
+
+        // taken is 1 (modifier down), 2 (and key down) or 3 (and key up): release what is still down.
+        var release = new List<INPUT>();
+        if (taken == 2) release.Add(Key(key, true));
+        release.Add(Key(modifier, true));
+        SendInput((uint)release.Count, release.ToArray(), Marshal.SizeOf<INPUT>());
+        return Sent.Partly;
     }
 
     // Save every format that can be read. Formats converted on demand may fail; those are skipped.

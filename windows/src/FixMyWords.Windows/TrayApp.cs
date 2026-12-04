@@ -224,15 +224,21 @@ public sealed class TrayApp : ApplicationContext
 
     /// <summary>
     /// Pastes the result and saves it to history. If the paste is refused (the user has moved on, or Windows
-    /// blocked the keys), nothing is pasted or saved and the user's clipboard is left as it was. A panel then
-    /// offers Copy; only a Copy puts the result on the clipboard and saves it to history, as on the Mac.
+    /// reported that it refused the key presses), nothing is pasted or saved and the user's clipboard is left
+    /// as it was. A panel then offers Copy; only a Copy puts the result on the clipboard and saves it to
+    /// history, as on the Mac. If Windows took only some of the key presses, the paste may have happened:
+    /// the user is not told that nothing was pasted, and nothing is saved to history.
     /// </summary>
     private async Task DeliverAsync(string original, string result, Core.Command command, TargetInfo target, Point cursor)
     {
-        if (await _clipboard.PasteTextAsync(result, target))
+        switch (await _clipboard.PasteTextAsync(result, target))
         {
-            if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
-            return;
+            case ClipboardService.PasteOutcome.Pasted:
+                if (_settings.HistoryEnabled) _history.Add(original, result, command.Name);
+                return;
+            case ClipboardService.PasteOutcome.MayHavePasted:
+                Log.Note("paste", "partly sent");
+                return;
         }
 
         Log.Note("paste", "refused");

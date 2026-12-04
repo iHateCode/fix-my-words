@@ -31,6 +31,7 @@ struct AISettingsView: View {
                 Text(hasKey ? "The model lists come from OpenRouter. Pick a model below."
                             : "Paste your OpenRouter key, then click Save. Click Test key to check it.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings.keyGuide")
             }
             Section("Main model") {
                 ModelPicker(modelID: $settings.primaryModel, effort: $settings.primaryEffort, catalogue: catalogue,
@@ -45,11 +46,9 @@ struct AISettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .task {
-            // Nothing goes to OpenRouter, the model list included, until a key is saved.
-            hasKey = keychain.read() != nil
-            if hasKey { await loadCatalogue() }
-        }
+        .onAppear { hasKey = keychain.read() != nil }
+        // Nothing goes to OpenRouter, the model list included, until a key is saved.
+        .task { if keychain.read() != nil { await loadCatalogue() } }
     }
 
     private func saveKey() {

@@ -9,12 +9,12 @@ We chose this over one cross-platform toolkit because the app runs all day in th
 - There are two codebases. The cost is drift. Three things hold them together: the shared files, a test on each side that the copy the app loads equals `shared/`, and the shared test cases in `shared/tests/`.
 - The Windows core (prompt, OpenRouter client, retry rules, clean-up, word diff, commands, history) is a plain class library in `windows/src/FixMyWords.Core`. It builds and tests on a Mac. Only the shell needs Windows.
 - The word diff is not identical on both sides. Where two equally short diffs exist, the Mac and Windows apps can pick different ones, in about one random case in ten. The highlighted changes are always correct; they can differ in where a repeated word is matched.
-- The Mac app was changed in Stage 0 only to load its prompt, commands and error messages from files. Its behaviour did not change by design. That change was not built in a real app, because the machine used had no Xcode.
+- The Mac app was changed in Stage 0 only to load its prompt, commands and error messages from files. Its behaviour did not change by design, except that from 2026-12-04 it no longer fetches the model list before a key is saved (see below). That change was not built in a real app, because the machine used had no Xcode.
 - Both apps must match on: the prompt text, the built-in commands and their ids, the error messages and buttons (except the permission message, which names each system's own setting), the retry rules, the 30-day history limit, and the 20,000-character highlight limit. They need not match on how the panel looks.
 
 ## Same behaviour on both apps (2026-12-04)
 
-The Mac app is the reference for user-facing behaviour. A user-facing change goes into both apps, or the gap is written down. For example, the key flow is the same on both: paste the key, click Save, then click Test key (Test key works only on a saved key), and nothing, the model list included, is requested from OpenRouter until a key is saved.
+The Mac app is the reference for user-facing behaviour. A user-facing change goes into both apps, or the gap is written down. For example, the key flow on both apps is: paste the key, click Save, then click Test key (Test key works only on a saved key), and nothing, the model list included, is requested from OpenRouter until a key is saved.
 
 ## Not verified
 

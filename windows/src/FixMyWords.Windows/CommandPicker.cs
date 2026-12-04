@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Core = FixMyWords.Core;
 
 namespace FixMyWords.Windows;
@@ -17,7 +16,11 @@ public sealed class CommandPicker : Form
     private readonly RowList _list = new();
     private readonly TextBox _search = new() { BorderStyle = BorderStyle.FixedSingle };
     private readonly Label _none = new() { Text = Strings.NoMatchingCommand, ForeColor = SystemColors.GrayText, AutoSize = true, Visible = false };
-    private readonly Label _close = new() { Text = "✕", ForeColor = SystemColors.GrayText, TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand };
+    private readonly Button _close = new()
+    {
+        Text = "✕", ForeColor = SystemColors.GrayText, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+        TabStop = false, UseVisualStyleBackColor = false, BackColor = SystemColors.Window,
+    };
     private readonly Label _title = new() { Text = Strings.AppName, ForeColor = SystemColors.GrayText, AutoSize = true };
     private readonly Point _anchor;
 
@@ -46,10 +49,14 @@ public sealed class CommandPicker : Form
         _none.Location = new Point(Pad + 6, _list.Top + 3);
         Controls.AddRange(new Control[] { _title, _close, _search, _none, _list });
 
-        _search.Named(Strings.SearchCommands);
-        _list.Named(Strings.AccessCommandList, Strings.AccessCommandListHelp);
+        // Focus stays in the search box, so it carries the help; the list is named for when a reader visits it.
+        _search.Named(Strings.SearchCommands, Strings.AccessCommandListHelp);
+        _list.Named(Strings.AccessCommandList);
+        _list.FormattingEnabled = true; // rows read by name, not as the raw Command record
+        _list.Format += (_, e) => e.Value = DisplayName((Core.Command)e.ListItem!);
+        _list.SelectedIndexChanged += (_, _) => AnnounceSelection();
         _close.Named(Strings.Close);
-        _close.AccessibleRole = AccessibleRole.PushButton;
+        _close.FlatAppearance.BorderSize = 0;
         _title.AccessibleRole = AccessibleRole.StaticText;
         _list.TabStop = false; // focus stays in the search box; the arrow keys are handled here
         ActiveControl = _search;
@@ -66,6 +73,7 @@ public sealed class CommandPicker : Form
             var i = _list.IndexFromPoint(e.Location);
             if (i >= 0) Pick(_visible[i].Command);
         };
+        _list.GotFocus += (_, _) => _search.Focus(); // a click on the list must not take typing away from the search
         _close.Click += (_, _) => Cancel();
         _search.TextChanged += (_, _) => Refilter();
         KeyDown += OnKey;
@@ -94,6 +102,20 @@ public sealed class CommandPicker : Form
         if (_list.Items.Count > 0) _list.SelectedIndex = 0; // back to the first match
         _list.EndUpdate();
         _none.Visible = _visible.Count == 0;
+        if (_visible.Count == 0 && IsHandleCreated) A11y.Announce(_search, Strings.NoMatchingCommand);
+        FitHeight();
+    }
+
+    // The panel fits its rows, as the Mac one does, and never grows past the screen (the list then scrolls).
+    private void FitHeight()
+    {
+        if (!IsHandleCreated) return;
+        var rowsPx = Math.Max(_visible.Count, 1) * _list.ItemHeight;
+        var chrome = Height - _list.Height;
+        var room = Screen.FromPoint(_anchor).WorkingArea.Height - chrome;
+        _list.Height = Math.Min(rowsPx, Math.Max(room, _list.ItemHeight));
+        Height = chrome + _list.Height;
+        Location = DpiPlacement.Near(_anchor, Size);
     }
 
     private static string DisplayName(Core.Command c) => c.Name is { Length: > 0 } n ? n : Strings.Untitled;
@@ -114,17 +136,24 @@ public sealed class CommandPicker : Form
             e.Handled = e.SuppressKeyPress = true;
             return;
         }
-        // Digits pick by position in the full list and are never typed into the search, as on the Mac.
-        if (e.Modifiers == Keys.None)
-        {
-            var digit = e.KeyCode is >= Keys.D1 and <= Keys.D9 ? e.KeyCode - Keys.D0
-                      : e.KeyCode is >= Keys.NumPad1 and <= Keys.NumPad9 ? e.KeyCode - Keys.NumPad0 : 0;
-            if (digit > 0)
-            {
-                if (digit <= _all.Count) Pick(_all[digit - 1]);
-                e.Handled = e.SuppressKeyPress = true;
-            }
-        }
+    }
+
+    // Digits pick by position in the full list and are never typed into the search, as on the Mac. Decided by the
+    // typed character, not the physical key, so it is right on every layout (on AZERTY the digits need Shift).
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        base.OnKeyPress(e);
+        if (e.KeyChar is < '1' or > '9') return;
+        var digit = e.KeyChar - '0';
+        if (digit <= _all.Count) Pick(_all[digit - 1]);
+        e.Handled = true;
+    }
+
+    private void AnnounceSelection()
+    {
+        if (_list.SelectedIndex < 0 || _list.SelectedIndex >= _visible.Count) return;
+        var (number, command) = _visible[_list.SelectedIndex];
+        A11y.Announce(_search, (number is { } n ? n + " " : "") + DisplayName(command));
     }
 
     private void DrawRow(Graphics g, Rectangle bounds, int index, bool selected)
@@ -165,18 +194,25 @@ public sealed class CommandPicker : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        if (Windows11) return; // DWM draws its own rounded border
         using var pen = new Pen(SystemColors.ControlDark);
         e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
     }
 
-    // Windows 11 rounds the corners when asked; Windows 10 ignores the attribute.
-    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    private static readonly bool Windows11 = Environment.OSVersion.Version.Build >= 22000;
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        var round = 2; // DWMWCP_ROUND
-        try { DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int)); } catch { /* no dwmapi: square corners */ }
+        if (!Windows11) return; // Windows 10 ignores both attributes; it keeps square corners and the painted border
+        NativeMethods.TrySetWindowAttribute(Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, 2); // DWMWCP_ROUND
+        NativeMethods.TrySetWindowAttribute(Handle, NativeMethods.DWMWA_BORDER_COLOR, ColorTranslator.ToWin32(SystemColors.ControlDark));
+    }
+
+    // A soft shadow, so the borderless panel does not look flat.
+    protected override CreateParams CreateParams
+    {
+        get { var cp = base.CreateParams; cp.ClassStyle |= 0x00020000; /* CS_DROPSHADOW */ return cp; }
     }
 
     // Placed in OnLoad, after the form has scaled to this screen's DPI, so Width and Height are real pixels.
@@ -184,7 +220,7 @@ public sealed class CommandPicker : Form
     {
         base.OnLoad(e);
         _list.ItemHeight = Scale(RowHeight);
-        Location = DpiPlacement.Near(_anchor, Size);
+        FitHeight();
     }
 
     protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); _search.Focus(); }

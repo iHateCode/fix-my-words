@@ -61,8 +61,8 @@ public static class Strings
     public const string Untitled = "Untitled";
 
     public const string AlreadyRunning = "Fix My Words is already running";
-    public const string FirstRunExplanation = "Fix My Words needs an OpenRouter key to work. Nothing is sent until you click Test key or Save.";
-    public const string GuideNoKey = "Paste your OpenRouter key, click Test key, then click Save. The model lists fill in after you save.";
+    public const string FirstRunExplanation = "Fix My Words needs an OpenRouter key to work. Nothing is sent until you save a key.";
+    public const string GuideNoKey = "Paste your OpenRouter key, then click Save. Click Test key to check it.";
     public const string GuideKeySaved = "The model lists come from OpenRouter. An empty model box uses the default.";
     public const string GuideModelListFailed = "Could not load the model list from OpenRouter. You can still type a model name, or leave the box empty to use the default.";
     public static string DefaultModel(string id) => "Default: " + id;
@@ -127,7 +127,7 @@ public static class Strings
     public const string KeyRemoved = "The key was removed.";
     public const string NoKeyStored = "No key is stored.";
     public const string Save = "Save";
-    public const string TypeAKey = "Type a key first.";
+    public const string TypeAKey = "Save a key first.";
     public const string KeyWorks = "The key works.";
     public const string DeleteStoredHistory = "History is now off. Delete the fixes already stored?";
 

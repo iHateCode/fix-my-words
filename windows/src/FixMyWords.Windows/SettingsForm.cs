@@ -19,6 +19,8 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _primaryThinking = Thinking(126);
     private readonly ComboBox _backup = Model(176);
     private readonly ComboBox _backupThinking = Thinking(176);
+    private Button _test = null!, _saveButton = null!;
+    private bool _hasKey; // a key is in Credential Manager; Test key needs one
     private ShortcutBox _hotkey = null!; // built in BuildGeneral, from the saved shortcut
     private readonly CheckBox _history = new() { Left = 12, Top = 292, Width = 340, Text = Strings.KeepHistory };
     private readonly CheckBox _updates = new() { Left = 12, Top = 344, Width = 370, Text = Strings.CheckForUpdates };
@@ -96,17 +98,20 @@ public sealed class SettingsForm : Form
         _primary.TextChanged += (_, _) => ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, null);
         _backup.TextChanged += (_, _) => ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, null);
 
-        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 378, Width = 90 };
-        test.Click += async (_, _) => await TestKeyAsync(test);
+        var test = _test = new Button { Text = Strings.TestKey, Left = 12, Top = 378, Width = 90 };
+        test.Click += async (_, _) => await TestKeyAsync();
         var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 378, Width = 100 };
         remove.Click += (_, _) => RemoveKey();
         var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 410, Width = 150 };
         openLog.Click += (_, _) => OpenLogFolder();
         var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 410, Width = 150 };
         copyDiag.Click += (_, _) => CopyDiagnostics();
-        var save = new Button { Text = Strings.Save, Left = 277, Top = 378, Width = 75 };
+        var save = _saveButton = new Button { Text = Strings.Save, Left = 277, Top = 378, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
+        _hasKey = CredentialStore.Read() is not null;
+        _key.TextChanged += (_, _) => UpdateKeyButtons();
+        UpdateKeyButtons();
 
         page.Controls.AddRange(new Control[]
         {
@@ -185,6 +190,8 @@ public sealed class SettingsForm : Form
         {
             CredentialStore.Delete();
             _key.Clear();
+            _hasKey = CredentialStore.Read() is not null;
+            UpdateKeyButtons();
             _key.PlaceholderText = Strings.KeyPlaceholder;
             ShowGuide();
             MessageBox.Show(CredentialStore.Read() is null ? Strings.KeyRemoved : Strings.NoKeyStored, Strings.AppName);
@@ -207,6 +214,14 @@ public sealed class SettingsForm : Form
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + Log.Folder + "\"") { UseShellExecute = true }); }
         catch (Exception e) { Log.Error("open log folder", e); }
+    }
+
+    // Same as the Mac: Test key waits for a saved key and tests that key. Save needs a new key to save, or a saved key
+    // (then it saves the other settings too: the key box is empty after a save).
+    private void UpdateKeyButtons()
+    {
+        _test.Enabled = _hasKey;
+        _saveButton.Enabled = _hasKey || _key.Text.Trim().Length > 0;
     }
 
     private void ShowGuide() => _guide.Text = CredentialStore.Read() is null ? Strings.GuideNoKey : Strings.GuideKeySaved;
@@ -235,11 +250,11 @@ public sealed class SettingsForm : Form
         }
     }
 
-    private async Task TestKeyAsync(Button button)
+    private async Task TestKeyAsync()
     {
-        var key = _key.Text.Trim().Length > 0 ? _key.Text.Trim() : CredentialStore.Read();
+        var key = CredentialStore.Read(); // the saved key, as on the Mac
         if (string.IsNullOrEmpty(key)) { MessageBox.Show(Strings.TypeAKey, Strings.AppName); return; }
-        button.Enabled = false;
+        _test.Enabled = false;
         try
         {
             await new Core.OpenRouterCatalogue(_http, _openRouter).TestKeyAsync(key);
@@ -251,7 +266,7 @@ public sealed class SettingsForm : Form
             // A company proxy or TLS inspection gets its own explanation.
             MessageBox.Show(DiagnosticHandler.Message(DiagnosticHandler.Take()) ?? Core.FixFailure.From(e).Message, Strings.AppName);
         }
-        finally { button.Enabled = true; }
+        finally { UpdateKeyButtons(); }
     }
 
     private void SaveGeneral()
@@ -284,6 +299,8 @@ public sealed class SettingsForm : Form
                 _historyStore.Clear();
 
             _key.Clear();
+            _hasKey = CredentialStore.Read() is not null;
+            UpdateKeyButtons();
             _key.PlaceholderText = Strings.KeySavedPlaceholder;
             ShowGuide();
             if (_catalogue.Count == 0 && CredentialStore.Read() is not null) _ = LoadModelsAsync();

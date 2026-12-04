@@ -13,6 +13,6 @@ internal static class Program
         if (!first) return;
 
         ApplicationConfiguration.Initialize();
-        Application.Run(new TrayApp(settings => new CoreFixEngine(Http, () => settings.BackupModel), new CoreWordDiff()));
+        Application.Run(new TrayApp(AppSettings.Load(), settings => new CoreFixEngine(Http, settings)));
     }
 }

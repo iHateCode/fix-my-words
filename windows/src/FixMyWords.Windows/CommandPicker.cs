@@ -1,3 +1,5 @@
+using Core = FixMyWords.Core;
+
 namespace FixMyWords.Windows;
 
 /// <summary>Small list near the cursor. Enter (or double-click) picks, Esc cancels.</summary>
@@ -5,9 +7,9 @@ public sealed class CommandPicker : Form
 {
     private readonly ListBox _list = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false };
 
-    public FixCommand? Chosen { get; private set; }
+    public Core.Command? Chosen { get; private set; }
 
-    public CommandPicker(IReadOnlyList<FixCommand> commands, Point cursor)
+    public CommandPicker(IReadOnlyList<Core.Command> commands, Point cursor)
     {
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         Text = "Fix My Words";
@@ -18,11 +20,12 @@ public sealed class CommandPicker : Form
         Size = new Size(240, 40 + commands.Count * 20);
 
         foreach (var c in commands) _list.Items.Add(c);
-        _list.DisplayMember = nameof(FixCommand.Name);
+        _list.Format += (_, e) => e.Value = ((Core.Command)e.ListItem!).Name is { Length: > 0 } n ? n : "Untitled";
+        _list.FormattingEnabled = true;
         _list.SelectedIndex = 0;
         Controls.Add(_list);
 
-        void Pick() { Chosen = _list.SelectedItem as FixCommand; DialogResult = DialogResult.OK; }
+        void Pick() { Chosen = _list.SelectedItem as Core.Command; DialogResult = DialogResult.OK; }
         _list.DoubleClick += (_, _) => Pick();
         KeyDown += (_, e) =>
         {

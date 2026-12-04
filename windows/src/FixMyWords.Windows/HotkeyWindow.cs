@@ -2,28 +2,27 @@ using System.ComponentModel;
 
 namespace FixMyWords.Windows;
 
-/// <summary>Hidden window that owns the global hotkey. Uses RegisterHotKey, no keyboard hook.</summary>
+/// <summary>Hidden window that owns the global hotkeys. Uses RegisterHotKey, no keyboard hook.</summary>
 public sealed class HotkeyWindow : NativeWindow, IDisposable
 {
-    private const int HotkeyId = 0x4657; // "FW"
-    private bool _registered;
+    private readonly HashSet<int> _registered = new();
 
-    public event Action? Pressed;
+    /// <summary>Raised with the id the hotkey was registered under.</summary>
+    public event Action<int>? Pressed;
 
     public HotkeyWindow() => CreateHandle(new CreateParams());
 
     /// <summary>Returns null on success, or a message for the user.</summary>
-    public string? Register(Keys modifiers, Keys key)
+    public string? Register(int id, Keys modifiers, Keys key)
     {
-        Unregister();
         uint mods = NativeMethods.MOD_NOREPEAT;
         if (modifiers.HasFlag(Keys.Control)) mods |= NativeMethods.MOD_CONTROL;
         if (modifiers.HasFlag(Keys.Shift)) mods |= NativeMethods.MOD_SHIFT;
         if (modifiers.HasFlag(Keys.Alt)) mods |= NativeMethods.MOD_ALT;
 
-        if (NativeMethods.RegisterHotKey(Handle, HotkeyId, mods, (uint)key))
+        if (NativeMethods.RegisterHotKey(Handle, id, mods, (uint)key))
         {
-            _registered = true;
+            _registered.Add(id);
             return null;
         }
         var error = new Win32Exception().NativeErrorCode;
@@ -32,21 +31,21 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
             : "Could not register the shortcut (error " + error + ").";
     }
 
-    public void Unregister()
+    public void UnregisterAll()
     {
-        if (_registered) NativeMethods.UnregisterHotKey(Handle, HotkeyId);
-        _registered = false;
+        foreach (var id in _registered) NativeMethods.UnregisterHotKey(Handle, id);
+        _registered.Clear();
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HotkeyId) Pressed?.Invoke();
+        if (m.Msg == NativeMethods.WM_HOTKEY && _registered.Contains(m.WParam.ToInt32())) Pressed?.Invoke(m.WParam.ToInt32());
         else base.WndProc(ref m);
     }
 
     public void Dispose()
     {
-        Unregister();
+        UnregisterAll();
         if (Handle != IntPtr.Zero) DestroyHandle();
     }
 }

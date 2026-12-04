@@ -1,8 +1,10 @@
+using Core = FixMyWords.Core;
+
 namespace FixMyWords.Windows;
 
 /// <summary>
 /// Small panel near the cursor. Shows the text growing while the fix streams in, then the changes
-/// (red removed, green added) when done. Accept is enabled only when the result is complete.
+/// (red removed, green added). A failure shows its message and the action button from the error table.
 /// </summary>
 public sealed class PreviewForm : Form
 {
@@ -13,20 +15,22 @@ public sealed class PreviewForm : Form
     };
     private readonly Button _accept = new() { Text = "Accept", DialogResult = DialogResult.OK, AutoSize = true, Enabled = false };
     private readonly Button _cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
-    private readonly string _original;
-    private readonly IWordDiff _diff;
-    private readonly TaskCompletionSource<bool> _closed = new();
+    private readonly Button _action = new() { AutoSize = true, Visible = false };
+    private readonly TaskCompletionSource<Core.FailureAction?> _closed = new();
+    private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 2000 };
+    private bool _finished;
 
-    /// <summary>Completes with true when the user accepted a finished result.</summary>
-    public Task<bool> Outcome => _closed.Task;
+    /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
+    public Task<Core.FailureAction?> Closed => _closed.Task;
+
+    /// <summary>True when the user pressed Accept on a finished result.</summary>
+    public bool Accepted { get; private set; }
 
     /// <summary>Raised when the user cancels or closes while the fix is still running.</summary>
     public event Action? Cancelled;
 
-    public PreviewForm(string original, IWordDiff diff, Point cursor)
+    public PreviewForm(Point cursor)
     {
-        _original = original;
-        _diff = diff;
         Text = "Fix My Words";
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
@@ -43,6 +47,7 @@ public sealed class PreviewForm : Form
         };
         buttons.Controls.Add(_cancel);
         buttons.Controls.Add(_accept);
+        buttons.Controls.Add(_action);
         Controls.Add(_text);
         Controls.Add(buttons);
 
@@ -52,60 +57,85 @@ public sealed class PreviewForm : Form
             Math.Clamp(cursor.X + 12, area.Left, Math.Max(area.Left, area.Right - Width)),
             Math.Clamp(cursor.Y + 12, area.Top, Math.Max(area.Top, area.Bottom - Height)));
 
+        _autoClose.Tick += (_, _) => Close();
         FormClosed += (_, _) =>
         {
-            var accepted = DialogResult == DialogResult.OK && _accept.Enabled;
-            if (!accepted) Cancelled?.Invoke();
-            _closed.TrySetResult(accepted);
+            _autoClose.Dispose();
+            Accepted = DialogResult == DialogResult.OK && _accept.Enabled;
+            if (!Accepted && !_finished) Cancelled?.Invoke();
+            _closed.TrySetResult(null);
         };
     }
 
     /// <summary>Shows the text so far, plain.</summary>
     public void ShowPartial(string textSoFar)
     {
-        if (IsDisposed) return;
-        _text.Text = textSoFar;
+        if (!IsDisposed) _text.Text = textSoFar;
     }
 
-    /// <summary>Shows the finished result as word changes and enables Accept.</summary>
-    public void Complete(string result)
+    /// <summary>Shows the finished result as word changes (plain text when there is no diff) and enables Accept.</summary>
+    public void ShowResult(Core.FixResult result)
     {
         if (IsDisposed) return;
+        _finished = true;
         _text.Clear();
-        if (!TryShowDiff(result)) _text.Text = result; // plain result as fallback
+        if (result.Diff.Count == 0) _text.Text = result.Result;
+        else foreach (var span in result.Diff) AppendSpan(span);
         _accept.Enabled = true;
         _accept.Focus();
     }
 
-    private bool TryShowDiff(string result)
+    /// <summary>Shows "No changes needed." and closes after 2 seconds.</summary>
+    public void ShowNoChanges()
     {
-        try
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Text = "No changes needed.";
+        _autoClose.Start();
+    }
+
+    /// <summary>Shows the message and, when the table has one, its button. Without a button it closes after 2 seconds.</summary>
+    public void ShowFailure(Core.FixFailure failure)
+    {
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Text = failure.Message; // plain text only: the message may carry the provider's words
+        if (failure.Action is not { } action) { _autoClose.Start(); return; }
+
+        _action.Text = action switch
         {
-            var parts = _diff.Diff(_original, result);
-            // A single "added" part means the differ gave up (too large): show the plain result.
-            if (parts.Count == 0 || (parts.Count == 1 && parts[0].Kind == DiffKind.Added && _original.Length > 0)) return false;
-            foreach (var part in parts)
-            {
-                _text.SelectionStart = _text.TextLength;
-                switch (part.Kind)
-                {
-                    case DiffKind.Removed:
-                        _text.SelectionColor = Color.Firebrick;
-                        _text.SelectionFont = new Font(_text.Font, FontStyle.Strikeout);
-                        break;
-                    case DiffKind.Added:
-                        _text.SelectionColor = Color.ForestGreen;
-                        _text.SelectionFont = new Font(_text.Font, FontStyle.Bold);
-                        break;
-                    default:
-                        _text.SelectionColor = _text.ForeColor;
-                        _text.SelectionFont = _text.Font;
-                        break;
-                }
-                _text.AppendText(part.Text);
-            }
-            return true;
+            Core.FailureAction.OpenSettings => "Open Settings",
+            Core.FailureAction.OpenOpenRouter => "Open OpenRouter",
+            Core.FailureAction.OpenSystemSettings => "Open Windows settings",
+            _ => "Retry",
+        };
+        _action.Visible = true;
+        _action.Click += (_, _) =>
+        {
+            _closed.TrySetResult(action);
+            Close();
+        };
+        _action.Focus();
+    }
+
+    private void AppendSpan(Core.DiffSpan span)
+    {
+        _text.SelectionStart = _text.TextLength;
+        switch (span.Kind)
+        {
+            case Core.DiffKind.Removed:
+                _text.SelectionColor = Color.Firebrick;
+                _text.SelectionFont = new Font(_text.Font, FontStyle.Strikeout);
+                break;
+            case Core.DiffKind.Added:
+                _text.SelectionColor = Color.ForestGreen;
+                _text.SelectionFont = new Font(_text.Font, FontStyle.Bold);
+                break;
+            default:
+                _text.SelectionColor = _text.ForeColor;
+                _text.SelectionFont = _text.Font;
+                break;
         }
-        catch { _text.Clear(); return false; }
+        _text.AppendText(span.Text);
     }
 }

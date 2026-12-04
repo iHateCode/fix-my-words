@@ -44,14 +44,19 @@ public sealed class TrayApp : ApplicationContext
 
         _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = Strings.AppName, ContextMenuStrip = menu, Visible = true };
 
+        // async void: an exception that escaped here would end the app, so nothing may escape.
         _hotkeys.Pressed += async id =>
         {
-            // The refused-paste panel opens without the focus; any of our shortcuts brings it to the front.
-            if (_refusedPanel is { IsDisposed: false } refused) { refused.TakeFocus(); return; }
-            var target = TargetInfo.Capture(); // before any panel of ours takes the focus
-            if (id == PickerHotkeyId) { await FixAsync(target, null); return; }
-            if (_commandHotkeyIds.TryGetValue(id, out var commandId) && _commands.Commands.FirstOrDefault(c => c.Id == commandId) is { } command)
-                await FixAsync(target, command);
+            try
+            {
+                // The refused-paste panel opens without the focus; any of our shortcuts brings it to the front.
+                if (_refusedPanel is { IsDisposed: false } refused) { refused.TakeFocus(); return; }
+                var target = TargetInfo.Capture(); // before any panel of ours takes the focus
+                if (id == PickerHotkeyId) { await FixAsync(target, null); return; }
+                if (_commandHotkeyIds.TryGetValue(id, out var commandId) && _commands.Commands.FirstOrDefault(c => c.Id == commandId) is { } command)
+                    await FixAsync(target, command);
+            }
+            catch (Exception e) { Log.Error("hotkey", e); }
         };
         RegisterHotkeys();
 

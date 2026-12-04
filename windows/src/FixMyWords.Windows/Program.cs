@@ -25,6 +25,7 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        if (PrivateFolder.LockDownError is { } e) Log.Error("private folder", e);
         Application.Run(new TrayApp(AppSettings.Load(), Http, settings => new CoreFixEngine(Http, settings)));
     }
 }

@@ -3,7 +3,7 @@
 `src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export and history. The WinForms shell (tray, hotkey, reading and pasting text, panels, Credential Manager) is built on top of it and is not in this folder yet.
 
 ```sh
-dotnet test windows/FixMyWords.sln     # 76 tests, no network
+dotnet test windows/FixMyWords.sln     # 86 tests at the last run, no network
 ```
 
 The core loads `shared/system-prompt.txt`, `commands.json` and `errors.json` from the repo's `shared/` folder. The csproj copies them to `shared/` next to `FixMyWords.Core.dll` (`SharedFiles.Folder`). A test checks the copies equal `shared/`. Change a prompt, command or message in `shared/` only.
@@ -70,6 +70,31 @@ FixResult r = await runner.RunAsync(
 
 `HistoryStore(directory)`: `Entries` (newest first), `Add(original, result, commandName)`, `Clear()`, `Search(query)`, `IsEnabled` (not saved by the core; the shell remembers it). Entries older than 30 days are removed when the store opens and on each `Add`. Plain JSON in `history.json`, no keys. Use a per-user folder such as `%LOCALAPPDATA%\FixMyWords`.
 
+## Catalogue and key test
+
+`OpenRouterCatalogue(HttpClient, OpenRouterSettings?)`:
+
+- `ModelsAsync()` returns `IReadOnlyList<CatalogueModel>` sorted by name (ordinal). `CatalogueModel`: `Id`, `Name`, `Efforts` (the thinking levels to offer), `DefaultEffort`, `CatalogueModel.AllEfforts`.
+- `TestKeyAsync(apiKey)` returns normally for a working key. Otherwise it throws `AiException` (401, 402, 429; any other status is `Server`). A network failure surfaces as `HttpRequestException`, as on the Mac, where `FixFailure.From` gives "Something went wrong.".
+
+## Gaps against the Swift core (`Packages/FixMyWordsCore`), file by file
+
+| Swift file | Status in C# |
+| --- | --- |
+| `AI/AIClient.swift`, `AI/OpenRouterClient.swift`, `AI/PromptBuilder.swift` | Ported. `OpenRouterClient.invalidate()` has no equivalent: the shell owns the `HttpClient`. |
+| `Commands/*` | Ported. The Mac app sets a broken `commands.json` aside; the Windows core only falls back to the built-ins and leaves the broken file where it is (the shell may rename it). |
+| `Diff/WordDiff.swift` | Ported with Myers' algorithm. **Known gap:** when several shortest diffs exist, Swift's `difference(from:)` can pick a different one. In 500 random tie-heavy inputs, 447 matched exactly; every one was equally short. The cause was not found: a literal port of the paper's algorithm, with and without common-prefix and common-suffix trimming, forward or reversed, did not match Swift on ties. |
+| `History/HistoryStore.swift` | Ported. `IsEnabled` is not saved by the core (Mac: `UserDefaults` key `historyEnabled`); the shell saves it. The Mac sets the file to owner-only (0600); Windows relies on a per-user folder. |
+| `Session/FixFailure.swift` | Ported; messages come from `errors.json` (`windows` entries). |
+| `Session/FixSession.swift` | The retry and backup rules, clean-up, edges, no-changes, instant-apply and the diff limit are in `FixRunner`. **Not ported (shell work):** the state machine for the panel (streaming, review, pasteRefused, done), `Accept`, the paste itself, the paste-refused path, `copyResult`, Cancel. The shell must call `HistoryStore.Add` after a successful paste and after Copy, as the Mac does. A paste-refused result must not be added to history. |
+| `AppSettings.swift` | Not ported: it is `UserDefaults` storage. The shell must store the main and backup model id and thinking level (a model with no thinking setting is `Effort = null`; missing means "use `ModelChoice.DefaultPrimary` / `DefaultBackup`"). The Mac's debug-only overrides for the server address, the timeout and the key service have no equivalent. |
+| `Secrets/KeychainStore.swift` | Shell: Credential Manager. |
+| `Text/TextAccess.swift`, `Text/SystemTextAccess.swift`, `Text/ClipboardSnapshot.swift` | Shell: reading the selection, the paste with its focus check, and the clipboard save and restore. The core only defines `CaptureException` for the errors. |
+
 ## Not in the core yet
 
-Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credential Manager, start at login, administrator-window detection, the model list fetch (`/models`) and the Test key call.
+Hotkey, reading and pasting, clipboard handling, tray, panels, settings, Credential Manager, start at login, administrator-window detection.
+
+## Tests
+
+The tests were last run at 86 passing. After that, no build or test was run (the Admiral's instruction). The shared cases in `shared/tests/` are not yet run against the C# core: that test class was not written.

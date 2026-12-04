@@ -18,10 +18,12 @@ public sealed class TrayApp : ApplicationContext
     private readonly HistoryStore _history = new();
     private readonly Dictionary<int, Guid> _commandHotkeyIds = new();
     private readonly ToolStripMenuItem _hint;
+    private readonly HttpClient _http;
     private bool _busy;
 
-    public TrayApp(AppSettings settings, Func<AppSettings, IFixEngine> engineFor)
+    public TrayApp(AppSettings settings, HttpClient http, Func<AppSettings, IFixEngine> engineFor)
     {
+        _http = http;
         _settings = settings;
         _engine = engineFor(settings);
 
@@ -76,7 +78,7 @@ public sealed class TrayApp : ApplicationContext
 
     private void OpenSettings()
     {
-        using var f = new SettingsForm(_settings, _commands);
+        using var f = new SettingsForm(_settings, _commands, _http);
         f.ShowDialog();
         RegisterHotkeys(); // commands and shortcuts may have changed, saved or not
     }
@@ -170,7 +172,7 @@ public sealed class TrayApp : ApplicationContext
                 default: panel.ShowResult(result); break;
             }
 
-            var action = await panel.Closed;
+            var action = await panel.Outcome;
             if (action != null) return action;
             if (panel.Accepted)
             {
@@ -187,7 +189,7 @@ public sealed class TrayApp : ApplicationContext
         using var panel = new PreviewForm(cursor);
         panel.Show();
         panel.ShowFailure(failure);
-        return await panel.Closed;
+        return await panel.Outcome;
     }
 
     private void HandleAction(Core.FailureAction? action)

@@ -7,19 +7,23 @@ public sealed class SettingsForm : Form
 {
     private readonly AppSettings _settings;
     private readonly Core.CommandStore _store;
+    private readonly HttpClient _http;
 
     // General
     private readonly TextBox _key = new() { UseSystemPasswordChar = true, Left = 12, Top = 28, Width = 340 };
-    private readonly TextBox _primary = new() { Left = 12, Top = 78, Width = 340, PlaceholderText = "Empty uses the built-in default" };
-    private readonly TextBox _backup = new() { Left = 12, Top = 128, Width = 340, PlaceholderText = "Empty uses the built-in default" };
+    // Editable drop-downs: pick from the OpenRouter list, or type any model id. Empty uses the built-in default.
+    private readonly ComboBox _primary = new() { Left = 12, Top = 78, Width = 340, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
+    private readonly ComboBox _backup = new() { Left = 12, Top = 128, Width = 340, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
+    private readonly Dictionary<string, string?> _efforts = new(); // model id to its default thinking level
     private readonly ComboBox _hotkey = new() { Left = 12, Top = 178, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox _startup = new() { Left = 12, Top = 212, Width = 340, Text = "Start Fix My Words at login" };
 
     // Commands
     private readonly ListBox _list = new() { Left = 12, Top = 12, Width = 230, Height = 230, IntegralHeight = false };
 
-    public SettingsForm(AppSettings settings, Core.CommandStore store)
+    public SettingsForm(AppSettings settings, Core.CommandStore store, HttpClient http)
     {
+        _http = http;
         _settings = settings;
         _store = store;
         Text = "Fix My Words settings";
@@ -49,6 +53,8 @@ public sealed class SettingsForm : Form
         _primary.Text = _settings.PrimaryModel;
         _backup.Text = _settings.BackupModel;
 
+        var test = new Button { Text = "Test key", Left = 12, Top = 270, Width = 90 };
+        test.Click += async (_, _) => await TestKeyAsync(test);
         var save = new Button { Text = "Save", Left = 277, Top = 270, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
@@ -59,8 +65,37 @@ public sealed class SettingsForm : Form
             new Label { Left = 12, Top = 60, AutoSize = true, Text = "Main model" }, _primary,
             new Label { Left = 12, Top = 110, AutoSize = true, Text = "Backup model" }, _backup,
             new Label { Left = 12, Top = 160, AutoSize = true, Text = "Shortcut that opens the command list" }, _hotkey,
-            _startup, save,
+            _startup, test, save,
         });
+        _ = LoadModelsAsync(); // fills the drop-downs; typing a model id works without it
+    }
+
+    private async Task LoadModelsAsync()
+    {
+        try
+        {
+            var models = await new Core.OpenRouterCatalogue(_http).ModelsAsync();
+            if (IsDisposed) return;
+            foreach (var m in models) _efforts[m.Id] = m.DefaultEffort;
+            var ids = models.Select(m => (object)m.Id).ToArray();
+            _primary.Items.AddRange(ids);
+            _backup.Items.AddRange(ids);
+        }
+        catch { /* offline: the boxes stay free text */ }
+    }
+
+    private async Task TestKeyAsync(Button button)
+    {
+        var key = _key.Text.Trim().Length > 0 ? _key.Text.Trim() : CredentialStore.Read();
+        if (string.IsNullOrEmpty(key)) { MessageBox.Show("Type a key first.", "Fix My Words"); return; }
+        button.Enabled = false;
+        try
+        {
+            await new Core.OpenRouterCatalogue(_http).TestKeyAsync(key);
+            MessageBox.Show("The key works.", "Fix My Words");
+        }
+        catch (Exception e) { MessageBox.Show(Core.FixFailure.From(e).Message, "Fix My Words"); }
+        finally { button.Enabled = true; }
     }
 
     private void SaveGeneral()
@@ -76,8 +111,15 @@ public sealed class SettingsForm : Form
             if (_key.Text.Trim().Length > 0) CredentialStore.Save(_key.Text.Trim());
             StartupRegistration.SetEnabled(_startup.Checked);
             _settings.Hotkey = label;
+            // The saved level stays only when the model did not change; a new model gets its listed level, or none.
+            var oldPrimary = _settings.PrimaryModel;
+            var oldBackup = _settings.BackupModel;
             _settings.PrimaryModel = _primary.Text.Trim();
             _settings.BackupModel = _backup.Text.Trim();
+            if (_efforts.TryGetValue(_settings.PrimaryModel, out var pe)) _settings.PrimaryEffort = pe;
+            else if (_settings.PrimaryModel != oldPrimary) _settings.PrimaryEffort = null;
+            if (_efforts.TryGetValue(_settings.BackupModel, out var be)) _settings.BackupEffort = be;
+            else if (_settings.BackupModel != oldBackup) _settings.BackupEffort = null;
             _settings.Save();
             _key.Clear();
             _key.PlaceholderText = "Key saved. Type to replace.";

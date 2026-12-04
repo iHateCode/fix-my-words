@@ -21,7 +21,7 @@ public sealed class PreviewForm : Form
     private bool _finished;
 
     /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
-    public Task<Core.FailureAction?> Closed => _closed.Task;
+    public Task<Core.FailureAction?> Outcome => _closed.Task;
 
     /// <summary>True when the user pressed Accept on a finished result.</summary>
     public bool Accepted { get; private set; }

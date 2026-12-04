@@ -32,6 +32,10 @@ public sealed class AppSettings
     public string PrimaryModel { get; set; } = "";
     public string BackupModel { get; set; } = "";
 
+    /// <summary>Thinking level for a model picked from the list; null sends none.</summary>
+    public string? PrimaryEffort { get; set; }
+    public string? BackupEffort { get; set; }
+
     private static string FilePath => Path.Combine(PrivateFolder.Path, "settings.json");
 
     public static AppSettings Load()

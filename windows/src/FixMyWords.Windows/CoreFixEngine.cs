@@ -17,16 +17,16 @@ public sealed class CoreFixEngine : IFixEngine
     public async Task<Core.FixResult> FixAsync(string text, Core.Command command, string apiKey, bool quietRetry,
                                                IProgress<string>? partial, CancellationToken ct)
     {
-        var primary = Choose(_settings.PrimaryModel, Core.ModelChoice.DefaultPrimary);
-        var backup = Choose(_settings.BackupModel, Core.ModelChoice.DefaultBackup);
+        var primary = Choose(_settings.PrimaryModel, _settings.PrimaryEffort, Core.ModelChoice.DefaultPrimary);
+        var backup = Choose(_settings.BackupModel, _settings.BackupEffort, Core.ModelChoice.DefaultBackup);
         return await _runner.RunAsync(apiKey, text, command, primary, backup, quietRetry, partial, ct);
     }
 
-    // Empty means the default. A model the user typed gets no reasoning setting.
-    private static Core.ModelChoice Choose(string id, Core.ModelChoice fallback)
+    // Empty means the default. A model the user typed or picked gets the effort Settings saved for it (maybe none).
+    private static Core.ModelChoice Choose(string id, string? effort, Core.ModelChoice fallback)
     {
         id = id.Trim();
         if (id.Length == 0 || id == fallback.Id) return fallback;
-        return new Core.ModelChoice(id, null);
+        return new Core.ModelChoice(id, effort);
     }
 }

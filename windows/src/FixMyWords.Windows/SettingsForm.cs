@@ -19,6 +19,8 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _primaryThinking = Thinking(126);
     private readonly ComboBox _backup = Model(176);
     private readonly ComboBox _backupThinking = Thinking(176);
+    /// <summary>Raised after a shortcut or a command is saved, so the app registers the new shortcuts at once.</summary>
+    public event Action? ShortcutsChanged;
     private bool _loadingModels;
     private Button _test = null!, _saveButton = null!;
     private bool _hasKey; // a key is in Credential Manager; Test key needs one
@@ -297,6 +299,7 @@ public sealed class SettingsForm : Form
             _historyStore.IsEnabled = _history.Checked;
             _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
+            ShortcutsChanged?.Invoke();
             // Off means nothing is written from now on; ask about what is already stored.
             if (turnedOff && _historyStore.Entries.Count > 0 &&
                 MessageBox.Show(Strings.DeleteStoredHistory, Strings.AppName, MessageBoxButtons.YesNo) == DialogResult.Yes)
@@ -449,6 +452,7 @@ public sealed class SettingsForm : Form
             }
             if (removedId is { } gone) _settings.CommandHotkeys.Remove(gone.ToString());
             _settings.Save();
+            ShortcutsChanged?.Invoke();
             Refill(id);
         }
         catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
@@ -460,5 +464,6 @@ public sealed class SettingsForm : Form
         var ids = _store.Commands.Select(c => c.Id.ToString()).ToHashSet();
         foreach (var k in _settings.CommandHotkeys.Keys.Where(k => !ids.Contains(k)).ToList()) _settings.CommandHotkeys.Remove(k);
         try { _settings.Save(); } catch { /* shown on the next explicit save */ }
+        ShortcutsChanged?.Invoke();
     }
 }

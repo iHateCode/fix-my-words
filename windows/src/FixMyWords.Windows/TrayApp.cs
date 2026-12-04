@@ -141,6 +141,8 @@ public sealed class TrayApp : ApplicationContext
         void Recording(bool on) { if (on) _hotkeys.UnregisterAll(); else RegisterHotkeys(quiet: true); }
         ShortcutBox.RecordingChanged += Recording;
         using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, _openRouter, needKey);
+        // A saved shortcut works at once, not when Settings closes. Not while a box is recording (that pause ends it).
+        f.ShortcutsChanged += () => { if (!ShortcutBox.Recording) RegisterHotkeys(); };
         try { f.ShowDialog(); }
         finally { ShortcutBox.RecordingChanged -= Recording; }
         _settingsForm = null;

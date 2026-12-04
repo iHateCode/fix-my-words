@@ -12,6 +12,12 @@ public sealed class ShortcutBox : Panel
     /// <summary>True while a box has the focus, false when it lets go. TrayApp (un)registers its global hotkeys.</summary>
     public static event Action<bool>? RecordingChanged;
 
+    /// <summary>True while some box is recording: it has the focus and its window is the active one.</summary>
+    public static bool Recording => _recording > 0;
+    private static int _recording;
+    private bool _announced;
+    private Form? _form;
+
     private readonly Recorder _box = new() { Left = 0, Top = 0, Width = 200 };
     private readonly Button _suggest = new() { Left = 206, Top = 0, Width = 110, Height = 23, Text = Strings.Suggestions };
     private readonly Label _message = new() { Left = 0, Top = 27, Width = 365, Height = 32, AccessibleRole = AccessibleRole.StaticText };
@@ -48,9 +54,34 @@ public sealed class ShortcutBox : Panel
         _suggest.Click += (_, _) => _menu.Show(_suggest, new Point(0, _suggest.Height));
 
         _box.Pressed += OnPressed;
-        _box.GotFocus += (_, _) => RecordingChanged?.Invoke(true);
-        _box.LostFocus += (_, _) => RecordingChanged?.Invoke(false);
+        // Recording means: this box has the focus AND its window is the active one. Leaving the window (clicking another
+        // app) ends it even though the box keeps the focus inside the form; coming back starts it again.
+        _box.GotFocus += (_, _) => UpdateRecording();
+        _box.LostFocus += (_, _) => UpdateRecording();
+        ParentChanged += (_, _) => WatchForm();
+        HandleCreated += (_, _) => WatchForm();
         Controls.AddRange(new Control[] { _box, _suggest, _message });
+    }
+
+    private void WatchForm()
+    {
+        if (FindForm() is not { } form || form == _form) return;
+        if (_form is not null) { _form.Activated -= OnFormActivity; _form.Deactivate -= OnFormActivity; }
+        _form = form;
+        form.Activated += OnFormActivity;
+        form.Deactivate += OnFormActivity;
+    }
+
+    private void OnFormActivity(object? sender, EventArgs e) => UpdateRecording();
+
+    // Tells the app only when the state changes, so the hotkeys are not registered again for nothing.
+    private void UpdateRecording()
+    {
+        var now = !IsDisposed && _box.Focused && _form is not null && Form.ActiveForm == _form;
+        if (now == _announced) return;
+        _announced = now;
+        _recording += now ? 1 : -1;
+        RecordingChanged?.Invoke(now);
     }
 
     /// <summary>Shows a saved label. One that is not safe is not shown.</summary>
@@ -122,7 +153,12 @@ public sealed class ShortcutBox : Panel
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _menu.Dispose();
+        if (disposing)
+        {
+            if (_form is not null) { _form.Activated -= OnFormActivity; _form.Deactivate -= OnFormActivity; }
+            if (_announced) { _announced = false; _recording--; RecordingChanged?.Invoke(false); }
+            _menu.Dispose();
+        }
         base.Dispose(disposing);
     }
 

@@ -20,6 +20,7 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _backupThinking = Thinking(128);
     private readonly ComboBox _hotkey = new() { Left = 12, Top = 178, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox _history = new() { Left = 12, Top = 212, Width = 340, Text = Strings.KeepHistory };
+    private readonly CheckBox _updates = new() { Left = 12, Top = 264, Width = 370, Text = Strings.CheckForUpdates };
     private readonly CheckBox _startup = new() { Left = 12, Top = 238, Width = 340, Text = Strings.StartAtLogin };
     private readonly Dictionary<string, Core.CatalogueModel> _catalogue = new();
 
@@ -52,7 +53,7 @@ public sealed class SettingsForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(400, 420);
+        ClientSize = new Size(400, 460);
 
         var tabs = new TabControl { Dock = DockStyle.Fill }.Named(Strings.AccessSettingsTabs);
         var general = new TabPage(Strings.TabGeneral);
@@ -69,6 +70,7 @@ public sealed class SettingsForm : Form
     {
         _startup.Checked = StartupRegistration.IsEnabled();
         _history.Checked = _settings.HistoryEnabled;
+        _updates.Checked = _settings.CheckForUpdates;
         _key.PlaceholderText = CredentialStore.Read() is null ? Strings.KeyPlaceholder : Strings.KeySavedPlaceholder;
         foreach (var h in AppSettings.Hotkeys) _hotkey.Items.Add(h.Label);
         _hotkey.SelectedItem = _settings.Hotkey;
@@ -82,13 +84,15 @@ public sealed class SettingsForm : Form
         _primary.TextChanged += (_, _) => ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, null);
         _backup.TextChanged += (_, _) => ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, null);
 
-        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 270, Width = 90 };
+        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 298, Width = 90 };
         test.Click += async (_, _) => await TestKeyAsync(test);
-        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 270, Width = 100 };
+        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 298, Width = 100 };
         remove.Click += (_, _) => RemoveKey();
-        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 302, Width = 150 };
+        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 330, Width = 150 };
         openLog.Click += (_, _) => OpenLogFolder();
-        var save = new Button { Text = Strings.Save, Left = 277, Top = 270, Width = 75 };
+        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 330, Width = 150 };
+        copyDiag.Click += (_, _) => CopyDiagnostics();
+        var save = new Button { Text = Strings.Save, Left = 277, Top = 298, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
 
@@ -100,12 +104,12 @@ public sealed class SettingsForm : Form
             new Label { Left = 12, Top = 110, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
             new Label { Left = 222, Top = 110, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
             new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
-            _history, _startup, test, remove, openLog, save,
+            _history, _startup, _updates, test, remove, openLog, copyDiag, save,
         });
 
         // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
-        var explain = new Label { Left = 12, Top = 340, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
-        var link = new LinkLabel { Left = 12, Top = 378, AutoSize = true, Text = Strings.GetAKey };
+        var explain = new Label { Left = 12, Top = 372, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
+        var link = new LinkLabel { Left = 12, Top = 410, AutoSize = true, Text = Strings.GetAKey };
         link.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Strings.GetAKeyUrl) { UseShellExecute = true }); }
@@ -124,11 +128,13 @@ public sealed class SettingsForm : Form
         _startup.Named(Strings.StartAtLogin);
         test.Named(Strings.TestKey);
         remove.Named(Strings.RemoveKey);
+        _updates.Named(Strings.CheckForUpdates);
+        copyDiag.Named(Strings.CopyDiagnostics);
         openLog.Named(Strings.OpenLogFolder);
         save.Named(Strings.Save);
         explain.Named(Strings.FirstRunExplanation);
         link.Named(Strings.GetAKey);
-        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, test, remove, openLog, save, link);
+        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -172,6 +178,17 @@ public sealed class SettingsForm : Form
             MessageBox.Show(CredentialStore.Read() is null ? Strings.KeyRemoved : Strings.NoKeyStored, Strings.AppName);
         }
         catch (Exception e) { Log.Error("remove key", e); MessageBox.Show(e.Message, Strings.AppName); }
+    }
+
+    // Version, system, models, key stored yes/no and the errors-only log: no key, text or history.
+    private void CopyDiagnostics()
+    {
+        try
+        {
+            Clipboard.SetText(Diagnostics.Build(_settings));
+            MessageBox.Show(Strings.DiagnosticsCopied, Strings.AppName);
+        }
+        catch (Exception e) { Log.Error("copy diagnostics", e); MessageBox.Show(e.Message, Strings.AppName); }
     }
 
     private static void OpenLogFolder()
@@ -236,6 +253,7 @@ public sealed class SettingsForm : Form
 
             var turnedOff = _settings.HistoryEnabled && !_history.Checked;
             _settings.HistoryEnabled = _history.Checked;
+            _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
             // Off means nothing is written from now on; ask about what is already stored.
             if (turnedOff && _historyStore.Entries.Count > 0 &&

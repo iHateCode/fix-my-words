@@ -28,6 +28,13 @@ public static class Log
         _ => $"{e.GetType().Name} hresult=0x{e.HResult:X8}",
     };
 
+    /// <summary>The last <paramref name="count"/> lines of the log, oldest first; empty when there is none.</summary>
+    public static IReadOnlyList<string> LastLines(int count)
+    {
+        try { lock (Gate) return File.Exists(FilePath) ? File.ReadLines(FilePath).TakeLast(count).ToList() : new List<string>(); }
+        catch { return new List<string>(); }
+    }
+
     private static void Write(string line)
     {
         try

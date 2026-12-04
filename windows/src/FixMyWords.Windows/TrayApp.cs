@@ -20,6 +20,8 @@ public sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _hint;
     private readonly HttpClient _http;
     private bool _busy;
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 60 * 60 * 1000 }; // looks hourly, asks at most daily
+    private string? _updateUrl;
 
     public TrayApp(AppSettings settings, HttpClient http, Func<AppSettings, IFixEngine> engineFor)
     {
@@ -56,6 +58,25 @@ public sealed class TrayApp : ApplicationContext
             if (CredentialStore.Read() is null) OpenSettings(needKey: true);
         }
         Application.Idle += OnIdle;
+
+        // Optional update check: balloon with a link; a click opens the release page. Nothing is downloaded.
+        _tray.BalloonTipClicked += (_, _) => { if (_updateUrl is { } url) { Open(url); _updateUrl = null; } };
+        _updateTimer.Tick += async (_, _) => await CheckForUpdateAsync();
+        _updateTimer.Start();
+        _ = CheckForUpdateAsync();
+    }
+
+    private async Task CheckForUpdateAsync()
+    {
+        if (!_settings.CheckForUpdates || DateTime.UtcNow - _settings.LastUpdateCheck < UpdateCheck.Every) return;
+        _settings.LastUpdateCheck = DateTime.UtcNow;
+        try { _settings.Save(); } catch (Exception e) { Log.Error("settings write", e); }
+        var current = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
+        if (await UpdateCheck.NewerReleaseAsync(_http, current) is { } url)
+        {
+            _updateUrl = url;
+            _tray.ShowBalloonTip(8000, Strings.AppName, Strings.UpdateUrlHint, ToolTipIcon.Info);
+        }
     }
 
     private void RegisterHotkeys()
@@ -241,7 +262,7 @@ public sealed class TrayApp : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _hotkeys.Dispose(); _tray.Visible = false; _tray.Dispose(); }
+        if (disposing) { _updateTimer.Dispose(); _hotkeys.Dispose(); _tray.Visible = false; _tray.Dispose(); }
         base.Dispose(disposing);
     }
 }

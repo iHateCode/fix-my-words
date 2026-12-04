@@ -89,6 +89,10 @@ public static class Strings
     public const string KeepHistory = "Keep a history of fixes";
     public const string TestKey = "Test key";
     public const string RemoveKey = "Remove key";
+    public const string CheckForUpdates = "Check for new versions (once a day, from GitHub)";
+    public const string CopyDiagnostics = "Copy diagnostics";
+    public const string DiagnosticsCopied = "Diagnostics copied. They hold no key, text or history.";
+    public const string UpdateUrlHint = "A newer version of Fix My Words is available. Click here to open its page.";
     public const string ConfirmRemoveKey = "Remove your OpenRouter key from Windows Credential Manager? Fix My Words stops working until you add a key again.";
     public const string KeyRemoved = "The key was removed.";
     public const string NoKeyStored = "No key is stored.";

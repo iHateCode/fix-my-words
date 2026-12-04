@@ -23,6 +23,12 @@ public sealed class AppSettings
     /// <summary>Off means nothing is written to the history.</summary>
     public bool HistoryEnabled { get; set; } = true;
 
+    /// <summary>Off by default. On: once a day, ask GitHub whether a newer Windows release exists.</summary>
+    public bool CheckForUpdates { get; set; }
+
+    /// <summary>When the last update check ran (UTC).</summary>
+    public DateTime LastUpdateCheck { get; set; }
+
     /// <summary>Empty means the built-in default.</summary>
     public string PrimaryModel { get; set; } = "";
     public string BackupModel { get; set; } = "";

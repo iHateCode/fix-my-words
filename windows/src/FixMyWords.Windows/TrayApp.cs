@@ -232,7 +232,7 @@ public sealed class TrayApp : ApplicationContext
     /// reported that it refused the key presses), nothing is pasted or saved and the user's clipboard is left
     /// as it was. A panel then offers Copy; only a Copy puts the result on the clipboard and saves it to
     /// history, as on the Mac. If Windows took only some of the key presses, the paste may have happened:
-    /// the user is not told that nothing was pasted, and nothing is saved to history.
+    /// a tray balloon asks the user to check their text, and nothing is saved to history.
     /// </summary>
     private async Task DeliverAsync(string original, string result, Core.Command command, TargetInfo target, Point cursor)
     {
@@ -243,6 +243,7 @@ public sealed class TrayApp : ApplicationContext
                 return;
             case ClipboardService.PasteOutcome.MayHavePasted:
                 Log.Note("paste", "partly sent");
+                Notify(Strings.PasteUncertain); // clipboard and history left as they are
                 return;
         }
 

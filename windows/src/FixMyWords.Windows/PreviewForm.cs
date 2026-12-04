@@ -65,6 +65,12 @@ public sealed class PreviewForm : Form
 
         _anchor = cursor;
 
+        // The panel is shown with Show, not ShowDialog. A button's DialogResult closes only a form shown with
+        // ShowDialog, so each button closes the panel itself. Enter (AcceptButton) and Esc (CancelButton) click
+        // these buttons, so they close it too. Setting DialogResult first keeps the result right either way.
+        _accept.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
+        _cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+
         _autoClose.Tick += (_, _) => Close();
         FormClosed += (_, _) =>
         {

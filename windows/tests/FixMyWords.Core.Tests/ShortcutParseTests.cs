@@ -29,8 +29,16 @@ public class ShortcutParseTests
     [InlineData(C | S, "W", ShortcutRefusal.Denied)]
     [InlineData(C | S, "Tab", ShortcutRefusal.KeyNotAllowed)]
     [InlineData(A | S, "Enter", ShortcutRefusal.KeyNotAllowed)]
-    [InlineData(C, "K", ShortcutRefusal.None)]
-    [InlineData(A, "K", ShortcutRefusal.None)]
+    [InlineData(C | S, "K", ShortcutRefusal.None)]
+    [InlineData(A | S, "D1", ShortcutRefusal.None)]
+    [InlineData(C, "K", ShortcutRefusal.NeedsShift)]
+    [InlineData(A, "D1", ShortcutRefusal.NeedsShift)]
+    [InlineData(C, "Space", ShortcutRefusal.NeedsShift)]
+    [InlineData(C, "F7", ShortcutRefusal.None)]                          // F keys are fine with Ctrl alone
+    [InlineData(A, "F9", ShortcutRefusal.None)]
+    [InlineData(A, "F24", ShortcutRefusal.None)]
+    [InlineData(A, "F4", ShortcutRefusal.Denied)]                        // closes the window
+    [InlineData(C, "F4", ShortcutRefusal.Denied)]                        // closes the tab
     public void CheckNamesTheRuleThatFails(ShortcutModifiers modifiers, string key, ShortcutRefusal expected) =>
         Assert.Equal(expected, SafeShortcuts.Check(new Shortcut(modifiers, key)));
 
@@ -44,6 +52,7 @@ public class ShortcutParseTests
             SafeShortcuts.Check(new Shortcut(C | A, "K")),
             SafeShortcuts.Check(new Shortcut(C | S, "W")),
             SafeShortcuts.Check(new Shortcut(C | S, "Tab")),
+            SafeShortcuts.Check(new Shortcut(C, "K")),
             SafeShortcuts.Check(new Shortcut(C | S, "K")),
         };
         Assert.Equal(Enum.GetValues<ShortcutRefusal>().OrderBy(v => v), seen.OrderBy(v => v));
@@ -55,6 +64,9 @@ public class ShortcutParseTests
     [InlineData(N, "Tab", ShortcutRefusal.NoCtrlOrAlt)]                   // breaks the modifier rule and the key rule
     [InlineData(W | S, "Tab", ShortcutRefusal.NoCtrlOrAlt)]               // breaks the modifier rule, Windows and the key rule
     [InlineData(W | C | A | S, "W", ShortcutRefusal.WindowsKey)]          // Windows, Ctrl+Alt (and not exactly Ctrl+Shift)
+    [InlineData(C, "Tab", ShortcutRefusal.KeyNotAllowed)]                 // breaks the key rule and needs Shift: key rule is first
+    [InlineData(A, "Enter", ShortcutRefusal.KeyNotAllowed)]
+    [InlineData(W | C, "K", ShortcutRefusal.WindowsKey)]                  // Windows and needs Shift
     public void CheckReturnsTheFirstRuleInEnumOrder(ShortcutModifiers modifiers, string key, ShortcutRefusal expected) =>
         Assert.Equal(expected, SafeShortcuts.Check(new Shortcut(modifiers, key)));
 
@@ -131,6 +143,8 @@ public class ShortcutParseTests
     [InlineData(C | S, "W")]
     [InlineData(C | S, "Tab")]
     [InlineData(C | S, "K")]
+    [InlineData(C, "K")]
+    [InlineData(A, "F4")]
     [InlineData(A, "F13")]
     public void IsSafeAgreesWithCheck(ShortcutModifiers modifiers, string key)
     {
@@ -206,6 +220,30 @@ public class ShortcutParseTests
     }
 
     [Fact]
+    public void EveryNonFunctionKeyNeedsShiftWithCtrlAloneOrAltAlone()
+    {
+        var keys = new[] { "K", "D1", "Space", "OemMinus", "NumPad5", "Up", "Home" };
+        Assert.All(keys, k =>
+        {
+            Assert.Equal(ShortcutRefusal.NeedsShift, SafeShortcuts.Check(new Shortcut(C, k)));
+            Assert.Equal(ShortcutRefusal.NeedsShift, SafeShortcuts.Check(new Shortcut(A, k)));
+            Assert.Equal(ShortcutRefusal.None, SafeShortcuts.Check(new Shortcut(C | S, k)));
+            Assert.Equal(ShortcutRefusal.None, SafeShortcuts.Check(new Shortcut(A | S, k)));
+        });
+    }
+
+    [Fact]
+    public void EveryFunctionKeyIsAllowedWithCtrlAloneAndAltAloneExceptF4()
+    {
+        var keys = Enumerable.Range(1, 24).Where(i => i != 4).Select(i => $"F{i}");
+        Assert.All(keys, k =>
+        {
+            Assert.Equal(ShortcutRefusal.None, SafeShortcuts.Check(new Shortcut(C, k)));
+            Assert.Equal(ShortcutRefusal.None, SafeShortcuts.Check(new Shortcut(A, k)));
+        });
+    }
+
+    [Fact]
     public void ParsingDoesNotCheckSafety()
     {
         var s = Parse("Shift+K");
@@ -213,3 +251,4 @@ public class ShortcutParseTests
         Assert.Equal(ShortcutRefusal.NoCtrlOrAlt, SafeShortcuts.Check(s));
     }
 }
+

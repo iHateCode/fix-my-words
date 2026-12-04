@@ -9,7 +9,8 @@ let package = Package(
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.1.0"),
     ],
     targets: [
-        .target(name: "FixMyWordsCore", dependencies: ["KeyboardShortcuts"]),
+        .target(name: "FixMyWordsCore", dependencies: ["KeyboardShortcuts"],
+                resources: [.copy("Resources/system-prompt.txt")]),
         .testTarget(name: "FixMyWordsCoreTests", dependencies: ["FixMyWordsCore"]),
     ]
 )

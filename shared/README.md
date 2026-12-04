@@ -9,4 +9,15 @@ Files that both the Mac app (Swift) and the future Windows app (C#) load. A chan
 | `errors.json` | One row per error kind: the message and the button | Each app's failure message code | JSON |
 | `tests/` | Shared test cases: input, expected output, one-line reason | Each app's unit tests | JSON |
 
-Only `README.md` exists so far. The other files are added piece by piece.
+Only `README.md` and `system-prompt.txt` exist so far. The other files are added piece by piece.
+
+## How the Swift package loads these files
+
+A Swift package can only bundle files inside its own folder, so it cannot read `shared/` directly. The choice: **a committed copy inside the package, guarded by a test.**
+
+- The copy lives in `Packages/FixMyWordsCore/Sources/FixMyWordsCore/Resources/` under the same file name, and is declared as a `.copy` resource in `Package.swift`.
+- `SharedResources` (`Sources/FixMyWordsCore/SharedResources.swift`) reads a bundled file with `Bundle.module`.
+- `Tests/FixMyWordsCoreTests/SharedFilesTests.swift` finds this folder from `#filePath` (the `sharedFolder` constant) and checks that what the app loads equals the file here. Tests that need a shared file can reuse `sharedFolder`.
+- When you change a file here, copy it over the package copy in the same commit. The test fails if you forget.
+
+A symlink was not used: the Mac app build goes through Xcode, and a symlinked resource may be bundled as a dangling link.

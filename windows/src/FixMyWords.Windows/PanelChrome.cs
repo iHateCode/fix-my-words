@@ -1,0 +1,145 @@
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+
+namespace FixMyWords.Windows;
+
+/// <summary>
+/// The look shared by the command list and the two panels, after the Mac's panels: no title bar, a header with the
+/// title and a quiet close button, Windows 11 rounded corners, soft colours, the system UI font. Light colours only:
+/// the app has no theme helper, so dark mode is not followed.
+/// </summary>
+internal static class PanelChrome
+{
+    public static int Scale(Control c, int px) => (int)Math.Round(px * c.DeviceDpi / 96.0);
+
+    /// <summary>Soft accent: the system highlight colour at about a quarter strength, like the Mac's selection.</summary>
+    public static Color SoftAccent => Color.FromArgb(64, SystemColors.Highlight);
+
+    /// <summary>A borderless, always-padded panel form. The 1 px extra padding leaves room for <see cref="PaintBorder"/>.</summary>
+    public static void Style(Form form, int padding)
+    {
+        form.FormBorderStyle = FormBorderStyle.None;
+        form.BackColor = SystemColors.Window;
+        form.Padding = new Padding(padding + 1);
+    }
+
+    public static readonly bool Windows11 = Environment.OSVersion.Version.Build >= 22000;
+
+    /// <summary>A 1 px border on Windows 10. Windows 11 draws its own rounded one (see <see cref="RoundCorners"/>).</summary>
+    public static void PaintBorder(Form form, Graphics g)
+    {
+        if (Windows11) return;
+        using var pen = new Pen(SystemColors.ControlDark);
+        g.DrawRectangle(pen, 0, 0, form.Width - 1, form.Height - 1);
+    }
+
+    /// <summary>Windows 11: rounded corners and a quiet border. Windows 10 ignores both and keeps square corners.</summary>
+    public static void RoundCorners(IntPtr handle)
+    {
+        if (!Windows11) return;
+        NativeMethods.TrySetWindowAttribute(handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, 2); // DWMWCP_ROUND
+        NativeMethods.TrySetWindowAttribute(handle, NativeMethods.DWMWA_BORDER_COLOR, ColorTranslator.ToWin32(SystemColors.ControlDark));
+    }
+
+    public static GraphicsPath RoundedRect(Rectangle r, int radius)
+    {
+        var d = radius * 2;
+        var p = new GraphicsPath();
+        p.AddArc(r.Left, r.Top, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>Lets the user drag the form by this control, as the Mac panel can be dragged by its background.</summary>
+    public static void DragFormBy(Control handle)
+    {
+        handle.MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left || handle.FindForm() is not { } form) return;
+            ReleaseCapture();
+            SendMessage(form.Handle, 0xA1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
+        };
+    }
+}
+
+/// <summary>The panel's title with a quiet close button on the right. The button does what Esc does.</summary>
+internal sealed class PanelHeader : Panel
+{
+    private readonly Label _title = new() { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+    private readonly Label _close = new()
+    {
+        Text = "✕", ForeColor = SystemColors.GrayText, TextAlign = ContentAlignment.MiddleCenter,
+        Dock = DockStyle.Right, Width = 26, Cursor = Cursors.Hand,
+    };
+
+    public event Action? CloseClicked;
+
+    public PanelHeader(string title)
+    {
+        Dock = DockStyle.Top;
+        Height = 28; // title row plus a small gap below
+        Padding = new Padding(0, 0, 0, 6);
+        _title.Text = title;
+        _title.ForeColor = SystemColors.GrayText;
+        _title.Font = new Font(Font, FontStyle.Bold);
+        Controls.Add(_title);
+        Controls.Add(_close);
+        _close.MouseEnter += (_, _) => _close.ForeColor = SystemColors.WindowText;
+        _close.MouseLeave += (_, _) => _close.ForeColor = SystemColors.GrayText;
+        _close.Click += (_, _) => CloseClicked?.Invoke();
+        _close.AccessibleName = Strings.Close;
+        _close.AccessibleRole = AccessibleRole.PushButton;
+        _title.AccessibleRole = AccessibleRole.StaticText;
+        PanelChrome.DragFormBy(_title);
+        PanelChrome.DragFormBy(this);
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string Title { get => _title.Text; set => _title.Text = value; }
+}
+
+/// <summary>A flat, rounded button. The primary one is filled with the accent colour. Shows a ring while it has the keyboard focus.</summary>
+internal sealed class PanelButton : Button
+{
+    private readonly bool _primary;
+
+    public PanelButton(bool primary = false)
+    {
+        _primary = primary;
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(8, 2, 8, 2);
+        MinimumSize = new Size(70, 28);
+        Margin = new Padding(6, 0, 0, 0);
+        UseVisualStyleBackColor = false;
+        BackColor = primary ? SystemColors.Highlight : SystemColors.ControlLight;
+        ForeColor = primary ? SystemColors.HighlightText : SystemColors.ControlText;
+        FlatAppearance.MouseOverBackColor = primary ? ControlPaint.Dark(SystemColors.Highlight, 0.1f) : SystemColors.ControlDark;
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Region?.Dispose();
+        using var path = PanelChrome.RoundedRect(new Rectangle(0, 0, Width, Height), PanelChrome.Scale(this, 5));
+        Region = new Region(path);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!Focused || !ShowFocusCues) return;
+        using var pen = new Pen(_primary ? SystemColors.HighlightText : SystemColors.Highlight, 2);
+        e.Graphics.DrawRectangle(pen, 2, 2, Width - 5, Height - 5);
+    }
+
+    protected override bool ShowFocusCues => true;
+}

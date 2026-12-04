@@ -196,7 +196,7 @@ public sealed class TrayApp : ApplicationContext
             // Apply instantly: no panel while it runs; the result is pasted without a review.
             if (!command.ApplyInstantly)
             {
-                panel = new PreviewForm(cursor);
+                panel = new PreviewForm(cursor, title: command.Name);
                 panel.Cancelled += cts.Cancel;
                 panel.Show();
             }
@@ -220,7 +220,7 @@ public sealed class TrayApp : ApplicationContext
                 return null;
             }
 
-            panel ??= new PreviewForm(cursor);
+            panel ??= new PreviewForm(cursor, title: command.Name);
             if (!panel.Visible) panel.Show();
             var network = DiagnosticHandler.Take(); // set when a proxy or TLS inspection broke the connection
             switch (result.Status)
@@ -237,6 +237,12 @@ public sealed class TrayApp : ApplicationContext
             var action = await panel.Outcome;
             if (action != null) return action;
             if (panel.Accepted) await DeliverAsync(selected, result.Result, command, target, cursor);
+            else if (panel.Copied)
+            {
+                // Copy on the review: the result goes to the clipboard and into history, nothing is pasted.
+                _clipboard.CopyText(result.Result);
+                _history.Add(selected, result.Result, command.Name);
+            }
             return null;
         }
         finally { panel?.Dispose(); }
@@ -264,7 +270,7 @@ public sealed class TrayApp : ApplicationContext
 
         Log.Note("paste", "refused");
         // Opened without taking the focus: the user may be typing elsewhere, and a key must not press Copy.
-        using var panel = _refusedPanel = new PreviewForm(cursor, activate: false);
+        using var panel = _refusedPanel = new PreviewForm(cursor, activate: false, title: command.Name);
         try
         {
             panel.Show();

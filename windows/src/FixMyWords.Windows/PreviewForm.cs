@@ -3,30 +3,38 @@ using Core = FixMyWords.Core;
 namespace FixMyWords.Windows;
 
 /// <summary>
-/// Small panel near the cursor. Shows the text growing while the fix streams in, then the changes
-/// (red removed, green added). A failure shows its message and the action button from the error table.
+/// Small panel near the cursor, laid out like the Mac's. While the fix streams in it shows the text growing; the
+/// review shows two columns, Changes (removed words struck through on soft red, added words on soft green) and
+/// New version, with Discard, Copy and Replace. A failure shows its message and the action button from the error table.
 /// </summary>
 public sealed class PreviewForm : Form
 {
-    private readonly RichTextBox _text = new()
-    {
-        ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical,
-        Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = SystemColors.Window,
-    };
-    private readonly Button _accept = new() { Text = Strings.Accept, DialogResult = DialogResult.OK, AutoSize = true, Enabled = false };
-    private readonly Button _cancel = new() { Text = Strings.Cancel, DialogResult = DialogResult.Cancel, AutoSize = true };
-    private readonly Button _action = new() { AutoSize = true, Visible = false };
+    private const int Pad = 14, NarrowWidth = 440, ReviewWidth = 840, NarrowHeight = 190, ReviewHeight = 330;
+
+    private readonly PanelHeader _header;
+    private readonly RichTextBox _text = NewBox();
+    private readonly RichTextBox _changes = NewBox(), _clean = NewBox();
+    private readonly TableLayoutPanel _columns = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Visible = false };
+    private readonly Label _note = new() { Dock = DockStyle.Bottom, AutoSize = true, ForeColor = SystemColors.GrayText, Visible = false, Padding = new Padding(0, 4, 0, 4) };
+    private readonly PanelButton _accept = new(primary: true) { Text = Strings.Replace, Enabled = false, Visible = false };
+    private readonly PanelButton _copy = new() { Text = Strings.Copy, Visible = false };
+    private readonly PanelButton _cancel = new() { Text = Strings.Cancel };
+    private readonly PanelButton _action = new(primary: true) { Visible = false };
     private readonly TaskCompletionSource<Core.FailureAction?> _closed = new();
     private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 2000 };
     private readonly Point _anchor;
     private readonly bool _activate;
     private bool _finished;
+    private bool _wide;
 
-    /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
+    /// <summary>Completes when the panel closes: null for Replace, Copy or Discard, or the action button the user pressed.</summary>
     public Task<Core.FailureAction?> Outcome => _closed.Task;
 
-    /// <summary>True when the user pressed Accept on a finished result, or Copy after a refused paste.</summary>
+    /// <summary>True when the user pressed Replace on a finished result, or Copy after a refused paste.</summary>
     public bool Accepted { get; private set; }
+
+    /// <summary>True when the user pressed Copy on a finished review: the result is to be copied, not pasted.</summary>
+    public bool Copied { get; private set; }
 
     /// <summary>Raised when the user cancels or closes while the fix is still running.</summary>
     public event Action? Cancelled;
@@ -35,47 +43,75 @@ public sealed class PreviewForm : Form
     /// False opens the panel without taking the focus, so keys the user types in another window cannot press
     /// its buttons. A click still works, and once clicked the panel is active as usual (Esc closes it).
     /// </param>
-    public PreviewForm(Point cursor, bool activate = true)
+    /// <param name="title">The panel's title: the command's name, as on the Mac. The app name when null.</param>
+    public PreviewForm(Point cursor, bool activate = true, string? title = null)
     {
         _activate = activate;
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.AppName;
-        FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         if (activate) TopMost = true; // the TopMost property activates the window; see CreateParams otherwise
-        Size = new Size(420, 220);
+        PanelChrome.Style(this, Pad);
+        ClientSize = new Size(NarrowWidth, NarrowHeight);
         AcceptButton = _accept;
         CancelButton = _cancel;
+        _header = new PanelHeader(string.IsNullOrWhiteSpace(title) ? Strings.AppName : title);
+
+        _columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _columns.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _columns.Controls.Add(Caption(Strings.ChangesCaption), 0, 0);
+        _columns.Controls.Add(Caption(Strings.NewVersionCaption), 1, 0);
+        _changes.Margin = new Padding(0, 0, 7, 0);
+        _clean.Margin = new Padding(7, 0, 0, 0);
+        _columns.Controls.Add(_changes, 0, 1);
+        _columns.Controls.Add(_clean, 1, 1);
 
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
-            AutoSize = true, Padding = new Padding(6),
+            AutoSize = true, Padding = new Padding(0, 6, 0, 0),
         };
-        buttons.Controls.Add(_cancel);
+        // Right to left, so the first added sits on the right: Replace, Copy, Discard, as on the Mac.
         buttons.Controls.Add(_accept);
         buttons.Controls.Add(_action);
-        Controls.Add(_text);
+        buttons.Controls.Add(_copy);
+        buttons.Controls.Add(_cancel);
+        var body = new Panel { Dock = DockStyle.Fill };
+        body.Controls.Add(_text);
+        body.Controls.Add(_columns);
+        // Fill first, then the edges: the later a control is added, the closer to the window edge it docks.
+        Controls.Add(body);
+        Controls.Add(_note);
         Controls.Add(buttons);
+        Controls.Add(_header);
 
-        // Screen readers and keyboard: named controls, reading order text then buttons, Enter accepts, Esc cancels.
+        // Screen readers and keyboard: named controls, reading order text then buttons, Enter replaces, Esc discards.
         _text.Named(Strings.AccessResult);
-        _accept.Named(Strings.Accept);
+        _changes.Named(Strings.ChangesCaption);
+        _clean.Named(Strings.NewVersionCaption);
+        _accept.Named(Strings.Replace);
+        _copy.Named(Strings.Copy);
         _cancel.Named(Strings.Cancel);
         _action.Named(Strings.ActionRetry);
-        A11y.Order(_text, buttons);
-        A11y.Order(_action, _accept, _cancel);
+        A11y.Order(_text, _changes, _clean, buttons);
+        A11y.Order(_action, _accept, _copy, _cancel);
         ActiveControl = _text;
 
         _anchor = cursor;
+        KeyPreview = true;
+        KeyDown += OnKey;
 
         // The panel is shown with Show, not ShowDialog. A button's DialogResult closes only a form shown with
         // ShowDialog, so each button closes the panel itself. Enter (AcceptButton) and Esc (CancelButton) click
         // these buttons, so they close it too. Setting DialogResult first keeps the result right either way.
         _accept.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
         _cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+        _copy.Click += (_, _) => { Copied = true; DialogResult = DialogResult.Cancel; Close(); };
+        _header.CloseClicked += () => _cancel.PerformClick(); // does what Esc does, so nothing is pasted
 
         _autoClose.Tick += (_, _) => Close();
         FormClosed += (_, _) =>
@@ -87,20 +123,62 @@ public sealed class PreviewForm : Form
         };
     }
 
+    private static RichTextBox NewBox() => new()
+    {
+        ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical, Dock = DockStyle.Fill,
+        BorderStyle = BorderStyle.None, BackColor = SystemColors.Window, DetectUrls = false,
+    };
+
+    private static Label Caption(string text) => new()
+    {
+        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 4),
+        Font = new Font(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Regular),
+    };
+
+    // Ctrl+C copies the result, as Command-C does on the Mac, unless the user has selected some text to copy.
+    private void OnKey(object? sender, KeyEventArgs e)
+    {
+        if (e is not { Control: true, KeyCode: Keys.C }) return;
+        if (ActiveControl is RichTextBox { SelectionLength: > 0 }) return;
+        var button = _copy.Visible && _copy.Enabled ? _copy : _accept.Visible && _accept.Enabled && _accept.Text == Strings.Copy ? _accept : null;
+        if (button is null) return;
+        button.PerformClick();
+        e.Handled = e.SuppressKeyPress = true;
+    }
+
     /// <summary>Shows the text so far, plain.</summary>
     public void ShowPartial(string textSoFar)
     {
         if (!IsDisposed) _text.Text = textSoFar;
     }
 
-    /// <summary>Shows the finished result as word changes (plain text when there is no diff) and enables Accept.</summary>
+    /// <summary>Shows the finished result as two columns, Changes and New version (one plain box when too long to highlight).</summary>
     public void ShowResult(Core.FixResult result)
     {
         if (IsDisposed) return;
         _finished = true;
-        _text.Clear();
-        if (result.Diff.Count == 0) _text.Text = result.Result;
-        else foreach (var span in result.Diff) AppendSpan(span);
+        var notes = new List<string>();
+        if (result.Diff.Count == 0)
+        {
+            _text.Text = result.Result;
+            notes.Add(Strings.TooLongToHighlight);
+        }
+        else
+        {
+            _changes.Clear();
+            foreach (var span in result.Diff) AppendSpan(_changes, span);
+            _clean.Text = result.Result;
+            _text.Visible = false;
+            _columns.Visible = true;
+            SetWide(true);
+        }
+        if (result.UsedBackup) notes.Add(Strings.BackupNote);
+        ShowNote(string.Join(Environment.NewLine, notes));
+
+        _cancel.Text = Strings.Discard;
+        _cancel.Named(Strings.Discard);
+        _copy.Visible = true;
+        _accept.Visible = true;
         _accept.Enabled = true;
         _accept.Focus();
         A11y.Announce(this, Strings.AnnounceResultReady + " " + result.Result);
@@ -132,6 +210,7 @@ public sealed class PreviewForm : Form
             Core.FailureAction.OpenSystemSettings => Strings.ActionOpenWindowsSettings,
             _ => Strings.ActionRetry,
         };
+        _action.Named(_action.Text);
         _action.Visible = true;
         _action.Click += (_, _) =>
         {
@@ -141,7 +220,7 @@ public sealed class PreviewForm : Form
         _action.Focus();
     }
 
-    /// <summary>Shows a message that stays until the user closes it (Esc or Cancel).</summary>
+    /// <summary>Shows a message that stays until the user closes it (Esc or Close).</summary>
     public void ShowMessage(string message)
     {
         if (IsDisposed) return;
@@ -153,7 +232,7 @@ public sealed class PreviewForm : Form
     }
 
     /// <summary>
-    /// The paste was refused: says so, shows the result, and offers Copy in place of Accept.
+    /// The paste was refused: says so, shows the result, and offers Copy as the main button.
     /// Nothing is on the clipboard until the user presses Copy. Copy is not given the focus: the user may be
     /// typing in another window, and focusing a control would also activate the panel. Open the panel with
     /// activate: false.
@@ -167,8 +246,10 @@ public sealed class PreviewForm : Form
         _text.Text = Strings.PasteRefused + " " + reach + Environment.NewLine + Environment.NewLine + result; // plain text only
         _accept.Text = Strings.Copy;
         _accept.Named(Strings.Copy);
+        _accept.Visible = true;
         _accept.Enabled = true;
         _cancel.Text = Strings.Close;
+        SetWide(false);
         A11y.Announce(this, Strings.PasteRefused + " " + reach);
     }
 
@@ -183,39 +264,72 @@ public sealed class PreviewForm : Form
         _accept.Focus();
     }
 
-    private void AppendSpan(Core.DiffSpan span)
+    private void ShowNote(string text)
     {
-        _text.SelectionStart = _text.TextLength;
+        _note.Text = text;
+        _note.Visible = text.Length > 0;
+    }
+
+    // The review is two columns wide and taller; the other states are one narrow column. Moves the panel back
+    // onto the screen after the change, as it grows to the right and down from the cursor.
+    private void SetWide(bool wide)
+    {
+        if (_wide == wide) return;
+        _wide = wide;
+        if (!IsHandleCreated) { ClientSize = new Size(wide ? ReviewWidth : NarrowWidth, wide ? ReviewHeight : NarrowHeight); return; }
+        ClientSize = new Size(PanelChrome.Scale(this, wide ? ReviewWidth : NarrowWidth), PanelChrome.Scale(this, wide ? ReviewHeight : NarrowHeight));
+        Location = DpiPlacement.Near(_anchor, Size);
+    }
+
+    /// <summary>Removed words struck through on soft red, added words on soft green: readable without colour.</summary>
+    private static void AppendSpan(RichTextBox box, Core.DiffSpan span)
+    {
+        box.SelectionStart = box.TextLength;
         switch (span.Kind)
         {
             case Core.DiffKind.Removed:
-                _text.SelectionColor = Color.Firebrick;
-                _text.SelectionFont = new Font(_text.Font, FontStyle.Strikeout);
+                box.SelectionBackColor = Color.FromArgb(255, 206, 203); // system red at a quarter strength on white
+                box.SelectionFont = new Font(box.Font, FontStyle.Strikeout);
                 break;
             case Core.DiffKind.Added:
-                _text.SelectionColor = Color.ForestGreen;
-                _text.SelectionFont = new Font(_text.Font, FontStyle.Bold);
+                box.SelectionBackColor = Color.FromArgb(204, 239, 214); // system green at a quarter strength on white
+                box.SelectionFont = box.Font;
                 break;
             default:
-                _text.SelectionColor = _text.ForeColor;
-                _text.SelectionFont = _text.Font;
+                box.SelectionBackColor = box.BackColor;
+                box.SelectionFont = box.Font;
                 break;
         }
-        _text.AppendText(span.Text);
+        box.SelectionColor = box.ForeColor;
+        box.AppendText(span.Text);
     }
 
     protected override bool ShowWithoutActivation => !_activate;
 
     // Without activation, stay on top through the window style: setting TopMost would activate the window.
+    // The class style adds a soft shadow, so the borderless panel does not look flat.
     protected override CreateParams CreateParams
     {
         get
         {
             const int WS_EX_TOPMOST = 0x00000008;
             var cp = base.CreateParams;
+            cp.ClassStyle |= 0x00020000; // CS_DROPSHADOW
             if (!_activate) cp.ExStyle |= WS_EX_TOPMOST;
             return cp;
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        PanelChrome.RoundCorners(Handle);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        PanelChrome.PaintBorder(this, e.Graphics);
     }
 
     // Placed in OnLoad, after the form has scaled to this screen's DPI, so Width and Height are real pixels.

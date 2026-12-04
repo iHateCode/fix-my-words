@@ -16,12 +16,7 @@ public sealed class CommandPicker : Form
     private readonly RowList _list = new();
     private readonly TextBox _search = new() { BorderStyle = BorderStyle.FixedSingle };
     private readonly Label _none = new() { Text = Strings.NoMatchingCommand, ForeColor = SystemColors.GrayText, AutoSize = true, Visible = false };
-    private readonly Button _close = new()
-    {
-        Text = "✕", ForeColor = SystemColors.GrayText, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
-        TabStop = false, UseVisualStyleBackColor = false, BackColor = SystemColors.Window,
-    };
-    private readonly Label _title = new() { Text = Strings.AppName, ForeColor = SystemColors.GrayText, AutoSize = true };
+    private readonly PanelHeader _header = new(Strings.AppName) { Dock = DockStyle.None };
     private readonly Point _anchor;
 
     public Core.Command? Chosen { get; private set; }
@@ -37,17 +32,15 @@ public sealed class CommandPicker : Form
         ShowInTaskbar = false;
         TopMost = true;
         KeyPreview = true;
-        BackColor = SystemColors.Window;
-        Padding = new Padding(1); // room for the painted border
+        PanelChrome.Style(this, 0);
         var rows = Math.Max(commands.Count, 1);
         ClientSize = new Size(PanelWidth, Pad + HeaderHeight + 6 + 24 + 6 + rows * RowHeight + Pad);
 
-        _title.Location = new Point(Pad, Pad);
-        _close.SetBounds(PanelWidth - Pad - 22, Pad - 2, 22, HeaderHeight);
+        _header.SetBounds(Pad, Pad, PanelWidth - 2 * Pad, HeaderHeight + 6);
         _search.SetBounds(Pad, Pad + HeaderHeight + 6, PanelWidth - 2 * Pad, 24);
         _list.SetBounds(Pad, Pad + HeaderHeight + 6 + 24 + 6, PanelWidth - 2 * Pad, rows * RowHeight);
         _none.Location = new Point(Pad + 6, _list.Top + 3);
-        Controls.AddRange(new Control[] { _title, _close, _search, _none, _list });
+        Controls.AddRange(new Control[] { _header, _search, _none, _list });
 
         // Focus stays in the search box, so it carries the help; the list is named for when a reader visits it.
         _search.Named(Strings.SearchCommands, Strings.AccessCommandListHelp);
@@ -55,9 +48,6 @@ public sealed class CommandPicker : Form
         _list.FormattingEnabled = true; // rows read by name, not as the raw Command record
         _list.Format += (_, e) => e.Value = DisplayName((Core.Command)e.ListItem!);
         _list.SelectedIndexChanged += (_, _) => AnnounceSelection();
-        _close.Named(Strings.Close);
-        _close.FlatAppearance.BorderSize = 0;
-        _title.AccessibleRole = AccessibleRole.StaticText;
         _list.TabStop = false; // focus stays in the search box; the arrow keys are handled here
         ActiveControl = _search;
 
@@ -74,7 +64,7 @@ public sealed class CommandPicker : Form
             if (i >= 0) Pick(_visible[i].Command);
         };
         _list.GotFocus += (_, _) => _search.Focus(); // a click on the list must not take typing away from the search
-        _close.Click += (_, _) => Cancel();
+        _header.CloseClicked += Cancel;
         _search.TextChanged += (_, _) => Refilter();
         KeyDown += OnKey;
         Deactivate += (_, _) => Cancel();
@@ -164,8 +154,8 @@ public sealed class CommandPicker : Form
         g.FillRectangle(SystemBrushes.Window, bounds);
         if (selected)
         {
-            using var path = RoundedRect(Rectangle.Inflate(bounds, -1, -1), Scale(5));
-            using var brush = new SolidBrush(Color.FromArgb(64, SystemColors.Highlight));
+            using var path = PanelChrome.RoundedRect(Rectangle.Inflate(bounds, -1, -1), Scale(5));
+            using var brush = new SolidBrush(PanelChrome.SoftAccent);
             g.FillPath(brush, path);
         }
         var pad = Scale(6);
@@ -179,34 +169,16 @@ public sealed class CommandPicker : Form
 
     private int Scale(int px) => (int)Math.Round(px * DeviceDpi / 96.0);
 
-    private static System.Drawing.Drawing2D.GraphicsPath RoundedRect(Rectangle r, int radius)
-    {
-        var d = radius * 2;
-        var p = new System.Drawing.Drawing2D.GraphicsPath();
-        p.AddArc(r.Left, r.Top, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
-
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (Windows11) return; // DWM draws its own rounded border
-        using var pen = new Pen(SystemColors.ControlDark);
-        e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        PanelChrome.PaintBorder(this, e.Graphics);
     }
-
-    private static readonly bool Windows11 = Environment.OSVersion.Version.Build >= 22000;
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (!Windows11) return; // Windows 10 ignores both attributes; it keeps square corners and the painted border
-        NativeMethods.TrySetWindowAttribute(Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, 2); // DWMWCP_ROUND
-        NativeMethods.TrySetWindowAttribute(Handle, NativeMethods.DWMWA_BORDER_COLOR, ColorTranslator.ToWin32(SystemColors.ControlDark));
+        PanelChrome.RoundCorners(Handle);
     }
 
     // A soft shadow, so the borderless panel does not look flat.

@@ -67,6 +67,9 @@ public sealed class OpenRouterCatalogue(HttpClient http, OpenRouterSettings? set
         Check(response);
     }
 
+    // Deliberately not AiException.FromCode: this copies the Mac's AISettingsView.check, which maps only 401,
+    // 402 and 429 and calls every other status a server error. Changing it here alone would make the two apps
+    // answer "Test key" differently.
     private static void Check(HttpResponseMessage response)
     {
         var status = (int)response.StatusCode;

@@ -124,7 +124,7 @@ public sealed class SettingsForm : Form
     {
         try
         {
-            var models = await new Core.OpenRouterCatalogue(_http, OpenRouterEndpoint.Settings()).ModelsAsync();
+            var models = await new Core.OpenRouterCatalogue(_http, Core.EndpointPolicy.Settings(Environment.GetEnvironmentVariable(Core.EndpointPolicy.Variable))).ModelsAsync();
             if (IsDisposed) return;
             foreach (var m in models) _catalogue[m.Id] = m;
             var ids = models.Select(m => (object)m.Id).ToArray();
@@ -143,7 +143,7 @@ public sealed class SettingsForm : Form
         button.Enabled = false;
         try
         {
-            await new Core.OpenRouterCatalogue(_http, OpenRouterEndpoint.Settings()).TestKeyAsync(key);
+            await new Core.OpenRouterCatalogue(_http, Core.EndpointPolicy.Settings(Environment.GetEnvironmentVariable(Core.EndpointPolicy.Variable))).TestKeyAsync(key);
             MessageBox.Show(Strings.KeyWorks, Strings.AppName);
         }
         catch (Exception e) { MessageBox.Show(Core.FixFailure.From(e).Message, Strings.AppName); }
@@ -155,7 +155,7 @@ public sealed class SettingsForm : Form
         try
         {
             var label = (string)_hotkey.SelectedItem!;
-            if (_settings.CommandHotkeys.ContainsValue(label))
+            if (Core.SafeShortcuts.Duplicates(label, _settings.CommandHotkeys).Count > 0)
             {
                 MessageBox.Show(Strings.ShortcutUsedByCommand, Strings.AppName);
                 return;
@@ -228,8 +228,7 @@ public sealed class SettingsForm : Form
 
     // Shortcuts that another command or the picker already uses.
     private HashSet<string> Taken(Guid? except) =>
-        _settings.CommandHotkeys.Where(kv => kv.Key != except?.ToString()).Select(kv => kv.Value)
-            .Append(_settings.Hotkey).ToHashSet();
+        Core.SafeShortcuts.Taken(_settings.Hotkey, _settings.CommandHotkeys, except?.ToString()).ToHashSet();
 
     private void Add()
     {

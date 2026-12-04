@@ -15,14 +15,21 @@ public sealed class SettingsForm : Form
     // General
     private readonly TextBox _key = new() { UseSystemPasswordChar = true, Left = 12, Top = 28, Width = 340 };
     // Editable drop-downs: pick from the OpenRouter list, or type any model id. Empty uses the built-in default.
-    private readonly ComboBox _primary = Model(78);
-    private readonly ComboBox _primaryThinking = Thinking(78);
-    private readonly ComboBox _backup = Model(128);
-    private readonly ComboBox _backupThinking = Thinking(128);
-    private readonly ComboBox _hotkey = new() { Left = 12, Top = 178, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly CheckBox _history = new() { Left = 12, Top = 212, Width = 340, Text = Strings.KeepHistory };
-    private readonly CheckBox _updates = new() { Left = 12, Top = 264, Width = 370, Text = Strings.CheckForUpdates };
-    private readonly CheckBox _startup = new() { Left = 12, Top = 238, Width = 340, Text = Strings.StartAtLogin };
+    private readonly ComboBox _primary = Model(126);
+    private readonly ComboBox _primaryThinking = Thinking(126);
+    private readonly ComboBox _backup = Model(176);
+    private readonly ComboBox _backupThinking = Thinking(176);
+    /// <summary>Raised after a shortcut or a command is saved, so the app registers the new shortcuts at once.</summary>
+    public event Action? ShortcutsChanged;
+    private bool _loadingModels;
+    private Button _test = null!, _saveButton = null!;
+    private bool _hasKey; // a key is in Credential Manager; Test key needs one
+    private ShortcutBox _hotkey = null!; // built in BuildGeneral, from the saved shortcut
+    private readonly CheckBox _history = new() { Left = 12, Top = 292, Width = 340, Text = Strings.KeepHistory };
+    private readonly CheckBox _updates = new() { Left = 12, Top = 344, Width = 370, Text = Strings.CheckForUpdates };
+    private readonly CheckBox _startup = new() { Left = 12, Top = 318, Width = 340, Text = Strings.StartAtLogin };
+    // Says what to do next, under the key box. Room for three lines.
+    private readonly Label _guide = new() { Left = 12, Top = 54, Width = 365, Height = 48 };
     private readonly Dictionary<string, Core.CatalogueModel> _catalogue = new();
 
     // Commands
@@ -55,7 +62,7 @@ public sealed class SettingsForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(400, 460);
+        ClientSize = new Size(400, 540);
 
         var tabs = new TabControl { Dock = DockStyle.Fill }.Named(Strings.AccessSettingsTabs);
         var general = new TabPage(Strings.TabGeneral);
@@ -74,9 +81,17 @@ public sealed class SettingsForm : Form
         _history.Checked = _settings.HistoryEnabled;
         _updates.Checked = _settings.CheckForUpdates;
         _key.PlaceholderText = CredentialStore.Read() is null ? Strings.KeyPlaceholder : Strings.KeySavedPlaceholder;
-        foreach (var h in AppSettings.Hotkeys) _hotkey.Items.Add(h.Label);
-        _hotkey.SelectedItem = _settings.Hotkey;
-        if (_hotkey.SelectedIndex < 0) _hotkey.SelectedIndex = 0;
+        ShowGuide();
+        // Empty model box = built-in default. ComboBox has no PlaceholderText, so set the cue banner by message.
+        _primary.HandleCreated += (_, _) => NativeMethods.SetCue(_primary, Strings.DefaultModel(Core.ModelChoice.DefaultPrimary.Id));
+        _backup.HandleCreated += (_, _) => NativeMethods.SetCue(_backup, Strings.DefaultModel(Core.ModelChoice.DefaultBackup.Id));
+        // A saved shortcut that is not usable shows as the first suggestion, which is what the app registers.
+        var saved = AppSettings.Resolve(_settings.Hotkey)?.Label ?? AppSettings.Hotkeys[0].Label;
+        _hotkey = new ShortcutBox(Strings.LabelShortcut, saved)
+        {
+            Left = 12, Top = 226, TakenMessage = Strings.ShortcutUsedByCommand,
+            Taken = _settings.CommandHotkeys.Values.ToHashSet(),
+        };
 
         _primary.Text = _settings.PrimaryModel;
         _backup.Text = _settings.BackupModel;
@@ -86,32 +101,35 @@ public sealed class SettingsForm : Form
         _primary.TextChanged += (_, _) => ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, null);
         _backup.TextChanged += (_, _) => ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, null);
 
-        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 298, Width = 90 };
-        test.Click += async (_, _) => await TestKeyAsync(test);
-        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 298, Width = 100 };
+        var test = _test = new Button { Text = Strings.TestKey, Left = 12, Top = 378, Width = 90 };
+        test.Click += async (_, _) => await TestKeyAsync();
+        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 378, Width = 100 };
         remove.Click += (_, _) => RemoveKey();
-        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 330, Width = 150 };
+        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 410, Width = 150 };
         openLog.Click += (_, _) => OpenLogFolder();
-        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 330, Width = 150 };
+        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 410, Width = 150 };
         copyDiag.Click += (_, _) => CopyDiagnostics();
-        var save = new Button { Text = Strings.Save, Left = 277, Top = 298, Width = 75 };
+        var save = _saveButton = new Button { Text = Strings.Save, Left = 277, Top = 378, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
+        _hasKey = CredentialStore.Read() is not null;
+        _key.TextChanged += (_, _) => UpdateKeyButtons();
+        UpdateKeyButtons();
 
         page.Controls.AddRange(new Control[]
         {
-            new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelKey }, _key,
-            new Label { Left = 12, Top = 60, AutoSize = true, Text = Strings.LabelMainModel }, _primary,
-            new Label { Left = 222, Top = 60, AutoSize = true, Text = Strings.LabelThinking }, _primaryThinking,
-            new Label { Left = 12, Top = 110, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
-            new Label { Left = 222, Top = 110, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
-            new Label { Left = 12, Top = 160, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
+            new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelKey }, _key, _guide,
+            new Label { Left = 12, Top = 108, AutoSize = true, Text = Strings.LabelMainModel }, _primary,
+            new Label { Left = 222, Top = 108, AutoSize = true, Text = Strings.LabelThinking }, _primaryThinking,
+            new Label { Left = 12, Top = 158, AutoSize = true, Text = Strings.LabelBackupModel }, _backup,
+            new Label { Left = 222, Top = 158, AutoSize = true, Text = Strings.LabelThinking }, _backupThinking,
+            new Label { Left = 12, Top = 208, AutoSize = true, Text = Strings.LabelShortcut }, _hotkey,
             _history, _startup, _updates, test, remove, openLog, copyDiag, save,
         });
 
         // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
-        var explain = new Label { Left = 12, Top = 372, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
-        var link = new LinkLabel { Left = 12, Top = 410, AutoSize = true, Text = Strings.GetAKey };
+        var explain = new Label { Left = 12, Top = 452, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
+        var link = new LinkLabel { Left = 12, Top = 490, AutoSize = true, Text = Strings.GetAKey };
         link.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Strings.GetAKeyUrl) { UseShellExecute = true }); }
@@ -125,7 +143,6 @@ public sealed class SettingsForm : Form
         _primaryThinking.Named(Strings.LabelMainModel + " " + Strings.LabelThinking);
         _backup.Named(Strings.LabelBackupModel);
         _backupThinking.Named(Strings.LabelBackupModel + " " + Strings.LabelThinking);
-        _hotkey.Named(Strings.LabelShortcut);
         _history.Named(Strings.KeepHistory);
         _startup.Named(Strings.StartAtLogin);
         test.Named(Strings.TestKey);
@@ -176,7 +193,10 @@ public sealed class SettingsForm : Form
         {
             CredentialStore.Delete();
             _key.Clear();
+            _hasKey = CredentialStore.Read() is not null;
+            UpdateKeyButtons();
             _key.PlaceholderText = Strings.KeyPlaceholder;
+            ShowGuide();
             MessageBox.Show(CredentialStore.Read() is null ? Strings.KeyRemoved : Strings.NoKeyStored, Strings.AppName);
         }
         catch (Exception e) { Log.Error("remove key", e); MessageBox.Show(e.Message, Strings.AppName); }
@@ -199,8 +219,20 @@ public sealed class SettingsForm : Form
         catch (Exception e) { Log.Error("open log folder", e); }
     }
 
+    // Same as the Mac: Test key waits for a saved key and tests that key. Save needs a new key to save, or a saved key
+    // (then it saves the other settings too: the key box is empty after a save).
+    private void UpdateKeyButtons()
+    {
+        _test.Enabled = _hasKey;
+        _saveButton.Enabled = _hasKey || _key.Text.Trim().Length > 0;
+    }
+
+    private void ShowGuide() => _guide.Text = CredentialStore.Read() is null ? Strings.GuideNoKey : Strings.GuideKeySaved;
+
     private async Task LoadModelsAsync()
     {
+        if (_loadingModels) return; // one load at a time, or each model id would be listed twice
+        _loadingModels = true;
         try
         {
             var models = await new Core.OpenRouterCatalogue(_http, _openRouter).ModelsAsync();
@@ -212,14 +244,23 @@ public sealed class SettingsForm : Form
             ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, _settings.PrimaryEffort);
             ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, _settings.BackupEffort);
         }
-        catch (Exception e) { Log.Error("model list", e); /* offline: the boxes stay free text and the thinking boxes stay off */ }
+        catch (Exception e)
+        {
+            Log.Error("model list", e); // offline: the boxes stay free text and the thinking boxes stay off
+            if (!IsDisposed)
+            {
+                _guide.Text = Strings.GuideModelListFailed;
+                A11y.Announce(_guide, Strings.GuideModelListFailed);
+            }
+        }
+        finally { _loadingModels = false; }
     }
 
-    private async Task TestKeyAsync(Button button)
+    private async Task TestKeyAsync()
     {
-        var key = _key.Text.Trim().Length > 0 ? _key.Text.Trim() : CredentialStore.Read();
+        var key = CredentialStore.Read(); // the saved key, as on the Mac
         if (string.IsNullOrEmpty(key)) { MessageBox.Show(Strings.TypeAKey, Strings.AppName); return; }
-        button.Enabled = false;
+        _test.Enabled = false;
         try
         {
             await new Core.OpenRouterCatalogue(_http, _openRouter).TestKeyAsync(key);
@@ -231,14 +272,14 @@ public sealed class SettingsForm : Form
             // A company proxy or TLS inspection gets its own explanation.
             MessageBox.Show(DiagnosticHandler.Message(DiagnosticHandler.Take()) ?? Core.FixFailure.From(e).Message, Strings.AppName);
         }
-        finally { button.Enabled = true; }
+        finally { UpdateKeyButtons(); }
     }
 
     private void SaveGeneral()
     {
         try
         {
-            var label = (string)_hotkey.SelectedItem!;
+            var label = _hotkey.Value ?? AppSettings.Hotkeys[0].Label;
             if (Core.SafeShortcuts.Duplicates(label, _settings.CommandHotkeys).Count > 0)
             {
                 MessageBox.Show(Strings.ShortcutUsedByCommand, Strings.AppName);
@@ -258,14 +299,18 @@ public sealed class SettingsForm : Form
             _historyStore.IsEnabled = _history.Checked;
             _settings.CheckForUpdates = _updates.Checked;
             _settings.Save();
+            ShortcutsChanged?.Invoke();
             // Off means nothing is written from now on; ask about what is already stored.
             if (turnedOff && _historyStore.Entries.Count > 0 &&
                 MessageBox.Show(Strings.DeleteStoredHistory, Strings.AppName, MessageBoxButtons.YesNo) == DialogResult.Yes)
                 _historyStore.Clear();
 
             _key.Clear();
+            _hasKey = CredentialStore.Read() is not null;
+            UpdateKeyButtons();
             _key.PlaceholderText = Strings.KeySavedPlaceholder;
-            if (newKey && _catalogue.Count == 0) _ = LoadModelsAsync();
+            ShowGuide();
+            if (_catalogue.Count == 0 && CredentialStore.Read() is not null) _ = LoadModelsAsync();
         }
         catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
     }
@@ -407,6 +452,7 @@ public sealed class SettingsForm : Form
             }
             if (removedId is { } gone) _settings.CommandHotkeys.Remove(gone.ToString());
             _settings.Save();
+            ShortcutsChanged?.Invoke();
             Refill(id);
         }
         catch (Exception e) { MessageBox.Show(e.Message, Strings.AppName); }
@@ -418,5 +464,6 @@ public sealed class SettingsForm : Form
         var ids = _store.Commands.Select(c => c.Id.ToString()).ToHashSet();
         foreach (var k in _settings.CommandHotkeys.Keys.Where(k => !ids.Contains(k)).ToList()) _settings.CommandHotkeys.Remove(k);
         try { _settings.Save(); } catch { /* shown on the next explicit save */ }
+        ShortcutsChanged?.Invoke();
     }
 }

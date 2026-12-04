@@ -8,6 +8,14 @@ internal static class NativeMethods
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
     public const int ERROR_HOTKEY_ALREADY_REGISTERED = 1409;
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+    private const int CB_SETCUEBANNER = 0x1703;
+
+    /// <summary>Grey hint text for an empty editable drop-down (ComboBox has no PlaceholderText).</summary>
+    public static void SetCue(System.Windows.Forms.ComboBox box, string text) => SendMessage(box.Handle, CB_SETCUEBANNER, IntPtr.Zero, text);
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint vk);
 

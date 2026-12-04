@@ -92,8 +92,11 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
-    private void RegisterHotkeys()
+    private bool _quiet; // set while re-registering after a shortcut box lost focus: no balloon, no repeated log lines
+
+    private void RegisterHotkeys(bool quiet = false)
     {
+        _quiet = quiet;
         _hotkeys.UnregisterAll();
         _commandHotkeyIds.Clear();
         var problems = new List<string>();
@@ -110,15 +113,21 @@ public sealed class TrayApp : ApplicationContext
             else _commandHotkeyIds[id] = command.Id;
             id++;
         }
-        if (problems.Count > 0) Log.Note("hotkey", problems.Count + " not registered");
-        if (problems.Count > 0) _tray.ShowBalloonTip(5000, Strings.AppName, problems[0], ToolTipIcon.Warning);
+        if (problems.Count > 0 && !quiet) Log.Note("hotkey", problems.Count + " not registered");
+        if (problems.Count > 0 && !quiet) _tray.ShowBalloonTip(5000, Strings.AppName, problems[0], ToolTipIcon.Warning);
     }
 
-    private (string Label, Keys Modifiers, Keys Key) MainShortcut() => Find(_settings.Hotkey) ?? AppSettings.Hotkeys[0];
-
-    private static (string Label, Keys Modifiers, Keys Key)? Find(string label)
+    private (string Label, Keys Modifiers, Keys Key) MainShortcut()
     {
-        foreach (var h in AppSettings.Hotkeys) if (h.Label == label) return h;
+        if (AppSettings.Resolve(_settings.Hotkey) is { } h) return h;
+        if (!_quiet) Log.Note("shortcut", "main shortcut not usable; using the first suggestion");
+        return AppSettings.Hotkeys[0];
+    }
+
+    private (string Label, Keys Modifiers, Keys Key)? Find(string label)
+    {
+        if (AppSettings.Resolve(label) is { } h) return h;
+        if (!_quiet) Log.Note("shortcut", "a command shortcut is not usable; it is left off");
         return null;
     }
 
@@ -128,8 +137,14 @@ public sealed class TrayApp : ApplicationContext
     private void OpenSettings(bool needKey = false)
     {
         if (_settingsForm is { IsDisposed: false } open) { open.Activate(); return; } // already showing
+        // While a shortcut box has the focus our own hotkeys are off, or pressing one would run it instead of recording it.
+        void Recording(bool on) { if (on) _hotkeys.UnregisterAll(); else RegisterHotkeys(quiet: true); }
+        ShortcutBox.RecordingChanged += Recording;
         using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, _openRouter, needKey);
-        f.ShowDialog();
+        // A saved shortcut works at once, not when Settings closes. Not while a box is recording (that pause ends it).
+        f.ShortcutsChanged += () => { if (!ShortcutBox.Recording) RegisterHotkeys(); };
+        try { f.ShowDialog(); }
+        finally { ShortcutBox.RecordingChanged -= Recording; }
         _settingsForm = null;
         RegisterHotkeys(); // commands and shortcuts may have changed, saved or not
     }

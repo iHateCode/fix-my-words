@@ -12,7 +12,7 @@ public sealed class CommandEditForm : Form
         MaxLength = Core.CommandStore.MaxInstructionLength,
     };
     private readonly CheckBox _instant = new() { Left = 12, Top = 194, Width = 396, Text = Strings.ApplyInstantly };
-    private readonly ComboBox _hotkey = new() { Left = 12, Top = 244, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ShortcutBox _hotkey;
     private readonly IReadOnlySet<string> _taken;
     private readonly Core.Command? _existing;
 
@@ -32,18 +32,15 @@ public sealed class CommandEditForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(420, 320);
+        ClientSize = new Size(420, 352);
 
-        _hotkey.Items.Add(Strings.NoShortcut);
-        foreach (var h in AppSettings.Hotkeys) _hotkey.Items.Add(h.Label);
+        _hotkey = new ShortcutBox(Strings.LabelCommandShortcut, hotkeyLabel) { Left = 12, Top = 244, AllowEmpty = true, Taken = taken };
         _name.Text = existing?.Name ?? "";
         _instruction.Text = existing?.Instruction ?? "";
         _instant.Checked = existing?.ApplyInstantly ?? false;
-        _hotkey.SelectedItem = hotkeyLabel ?? Strings.NoShortcut;
-        if (_hotkey.SelectedIndex < 0) _hotkey.SelectedIndex = 0;
 
-        var ok = new Button { Text = Strings.Save, Left = 252, Top = 280, Width = 75 };
-        var cancel = new Button { Text = Strings.Cancel, Left = 333, Top = 280, Width = 75, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = Strings.Save, Left = 252, Top = 312, Width = 75 };
+        var cancel = new Button { Text = Strings.Cancel, Left = 333, Top = 312, Width = 75, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) => Accept();
         AcceptButton = ok;
         CancelButton = cancel;
@@ -51,7 +48,6 @@ public sealed class CommandEditForm : Form
         _name.Named(Strings.LabelName);
         _instruction.Named(Strings.LabelInstruction);
         _instant.Named(Strings.ApplyInstantly);
-        _hotkey.Named(Strings.LabelCommandShortcut);
         ok.Named(Strings.Save);
         cancel.Named(Strings.Cancel);
         A11y.Order(_name, _instruction, _instant, _hotkey, ok, cancel);
@@ -69,8 +65,8 @@ public sealed class CommandEditForm : Form
     private void Accept()
     {
         if (_instruction.Text.Trim().Length == 0) { MessageBox.Show(Strings.WriteInstruction, Strings.AppName); return; }
-        var label = (string)_hotkey.SelectedItem!;
-        if (label != Strings.NoShortcut && _taken.Contains(label))
+        var label = _hotkey.Value;
+        if (label is not null && _taken.Contains(label))
         {
             MessageBox.Show(Strings.ShortcutUsed, Strings.AppName);
             return;
@@ -81,7 +77,7 @@ public sealed class CommandEditForm : Form
             Instruction = _instruction.Text,
             ApplyInstantly = _instant.Checked,
         };
-        HotkeyLabel = label == Strings.NoShortcut ? null : label;
+        HotkeyLabel = label;
         DialogResult = DialogResult.OK;
     }
 }

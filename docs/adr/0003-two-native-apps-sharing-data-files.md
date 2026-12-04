@@ -12,6 +12,10 @@ We chose this over one cross-platform toolkit because the app runs all day in th
 - The Mac app was changed in Stage 0 only to load its prompt, commands and error messages from files. Its behaviour did not change by design. That change was not built in a real app, because the machine used had no Xcode.
 - Both apps must match on: the prompt text, the built-in commands and their ids, the error messages and buttons (except the permission message, which names each system's own setting), the retry rules, the 30-day history limit, and the 20,000-character highlight limit. They need not match on how the panel looks.
 
+## Same behaviour on both apps (2026-12-04)
+
+The Mac app is the reference for user-facing behaviour. A user-facing change goes into both apps, or the gap is written down. For example, the key flow is the same on both: paste the key, click Save, then click Test key (Test key works only on a saved key), and nothing, the model list included, is requested from OpenRouter until a key is saved.
+
 ## Not verified
 
 - Nothing has been built or run on Windows. The C# code compiled and its tests ran only on a Mac.

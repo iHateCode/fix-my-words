@@ -2,6 +2,9 @@ namespace FixMyWords.Windows;
 
 internal static class Program
 {
+    // One HttpClient for the life of the app.
+    private static readonly HttpClient Http = new();
+
     [STAThread]
     private static void Main()
     {
@@ -10,6 +13,6 @@ internal static class Program
         if (!first) return;
 
         ApplicationConfiguration.Initialize();
-        Application.Run(new TrayApp(new StubFixEngine(), new SimpleWordDiff()));
+        Application.Run(new TrayApp(settings => new CoreFixEngine(Http, () => settings.BackupModel), new CoreWordDiff()));
     }
 }

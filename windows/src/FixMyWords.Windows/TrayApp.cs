@@ -13,9 +13,9 @@ public sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _hint;
     private bool _busy;
 
-    public TrayApp(IFixEngine engine, IWordDiff diff)
+    public TrayApp(Func<AppSettings, IFixEngine> engineFor, IWordDiff diff)
     {
-        _engine = engine;
+        _engine = engineFor(_settings);
         _diff = diff;
 
         var menu = new ContextMenuStrip();

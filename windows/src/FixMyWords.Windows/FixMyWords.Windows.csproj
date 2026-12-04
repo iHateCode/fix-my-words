@@ -13,4 +13,8 @@
     <RootNamespace>FixMyWords.Windows</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../FixMyWords.Core/FixMyWords.Core.csproj" />
+  </ItemGroup>
+
 </Project>

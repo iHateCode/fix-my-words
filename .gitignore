@@ -13,6 +13,6 @@ build/
 # Local signing team (copy Config/Signing.local.xcconfig.example)
 Config/Signing.local.xcconfig
 
-
+# .NET build output
 windows/**/bin/
 windows/**/obj/

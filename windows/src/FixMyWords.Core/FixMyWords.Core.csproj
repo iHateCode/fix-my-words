@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>FixMyWords.Core</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The files both apps load. Copied next to the assembly, in a shared/ folder, from the repo's shared/. -->
+  <ItemGroup>
+    <Content Include="../../../shared/system-prompt.txt" Link="shared/system-prompt.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../shared/commands.json" Link="shared/commands.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../shared/errors.json" Link="shared/errors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FixMyWords.Core.Tests" />
+  </ItemGroup>
+
+</Project>

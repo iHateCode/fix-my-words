@@ -88,7 +88,7 @@ public sealed class ShortcutBox : Panel
     private void Commit(Core.Shortcut s)
     {
         var refusal = Core.SafeShortcuts.Check(s);
-        if (refusal != Core.ShortcutRefusal.None) { Say(Strings.ShortcutRefusalText(refusal)); return; }
+        if (refusal != Core.ShortcutRefusal.None) { Say(Strings.ShortcutRefusalText(refusal, s)); return; }
         if (s.Label != _committed && Taken.Contains(s.Label)) { Say(TakenMessage); return; }
         _committed = s.Label;
         _box.Text = s.Label;

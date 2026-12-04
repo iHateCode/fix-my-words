@@ -4,7 +4,7 @@ namespace FixMyWords.Core;
 public enum ShortcutModifiers { None = 0, Control = 1, Shift = 2, Alt = 4, Windows = 8 }
 
 /// Why a shortcut was refused, in the order the rules are checked.
-public enum ShortcutRefusal { None, NoCtrlOrAlt, WindowsKey, CtrlAlt, Denied, KeyNotAllowed }
+public enum ShortcutRefusal { None, NoCtrlOrAlt, WindowsKey, CtrlAlt, Denied, KeyNotAllowed, NeedsShift }
 
 /// A global shortcut. `Key` is the name of a System.Windows.Forms.Keys value (for example "Space", "F6", "D1"),
 /// so this file needs no Windows library and can be tested anywhere.
@@ -66,8 +66,13 @@ public sealed record Shortcut(ShortcutModifiers Modifiers, string Key)
 /// The shortcuts the Windows app offers, and the rules that make them safe to offer.
 public static class SafeShortcuts
 {
-    // Ctrl+Shift+W closes the whole window in Chrome and Edge.
-    private static readonly Shortcut[] Denied = { new(ShortcutModifiers.Control | ShortcutModifiers.Shift, "W") };
+    // Ctrl+Shift+W closes the whole window in Chrome and Edge; Alt+F4 and Ctrl+F4 close a window or a tab.
+    private static readonly Shortcut[] Denied =
+    {
+        new(ShortcutModifiers.Control | ShortcutModifiers.Shift, "W"),
+        new(ShortcutModifiers.Alt, "F4"),
+        new(ShortcutModifiers.Control, "F4"),
+    };
 
     /// The key names a shortcut may use (names of System.Windows.Forms.Keys values).
     internal static readonly IReadOnlySet<string> AllowedKeys = BuildAllowedKeys();
@@ -106,7 +111,7 @@ public static class SafeShortcuts
     public static Shortcut? Find(string? label) => All.FirstOrDefault(s => s.Label == label);
 
     /// The first rule the shortcut breaks, or None. Safe means: Ctrl or Alt is held; no Windows key (reserved);
-    /// not Ctrl+Alt (AltGr on many keyboards); not on the denied list; and the key is an ordinary one.
+    /// not Ctrl+Alt (AltGr on many keyboards); not on the denied list; the key is an ordinary one; and Ctrl or Alt comes with Shift unless the key is F1..F24.
     public static ShortcutRefusal Check(Shortcut s)
     {
         if (!s.Modifiers.HasFlag(ShortcutModifiers.Control) && !s.Modifiers.HasFlag(ShortcutModifiers.Alt)) return ShortcutRefusal.NoCtrlOrAlt;
@@ -114,8 +119,13 @@ public static class SafeShortcuts
         if (s.Modifiers.HasFlag(ShortcutModifiers.Control) && s.Modifiers.HasFlag(ShortcutModifiers.Alt)) return ShortcutRefusal.CtrlAlt;
         if (Denied.Contains(s)) return ShortcutRefusal.Denied;
         if (!AllowedKeys.Contains(s.Key)) return ShortcutRefusal.KeyNotAllowed;
+        // Ctrl or Alt alone belongs to other apps (Ctrl+C), except with a function key.
+        if (!s.Modifiers.HasFlag(ShortcutModifiers.Shift) && !IsFunctionKey(s.Key)) return ShortcutRefusal.NeedsShift;
         return ShortcutRefusal.None;
     }
+
+    private static bool IsFunctionKey(string key) =>
+        key.Length >= 2 && key[0] == 'F' && int.TryParse(key.AsSpan(1), out var n) && n is >= 1 and <= 24;
 
     public static bool IsSafe(Shortcut s) => Check(s) == ShortcutRefusal.None;
 

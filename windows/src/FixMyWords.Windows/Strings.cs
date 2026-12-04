@@ -31,14 +31,17 @@ public static class Strings
     public const string ShortcutWindowsKey = "Windows keeps shortcuts with the Windows key for itself.";
     public const string ShortcutCtrlAlt = "Ctrl+Alt types accented letters on many keyboards.";
     public const string ShortcutDenied = "Ctrl+Shift+W closes the whole window in Chrome and Edge.";
+    public const string ShortcutNeedsShift = "Ctrl or Alt on its own with that key is used by other apps (Ctrl+C copies). Add Shift.";
+    public const string ShortcutDeniedClose = "Alt+F4 and Ctrl+F4 close windows and tabs.";
     public const string ShortcutKeyNotAllowed = "That key can't be used for a shortcut.";
 
-    public static string ShortcutRefusalText(FixMyWords.Core.ShortcutRefusal r) => r switch
+    public static string ShortcutRefusalText(FixMyWords.Core.ShortcutRefusal r, FixMyWords.Core.Shortcut s) => r switch
     {
         FixMyWords.Core.ShortcutRefusal.NoCtrlOrAlt => ShortcutNoCtrlOrAlt,
         FixMyWords.Core.ShortcutRefusal.WindowsKey => ShortcutWindowsKey,
         FixMyWords.Core.ShortcutRefusal.CtrlAlt => ShortcutCtrlAlt,
-        FixMyWords.Core.ShortcutRefusal.Denied => ShortcutDenied,
+        FixMyWords.Core.ShortcutRefusal.Denied => s.Key == "W" ? ShortcutDenied : ShortcutDeniedClose,
+        FixMyWords.Core.ShortcutRefusal.NeedsShift => ShortcutNeedsShift,
         FixMyWords.Core.ShortcutRefusal.KeyNotAllowed => ShortcutKeyNotAllowed,
         _ => "",
     };

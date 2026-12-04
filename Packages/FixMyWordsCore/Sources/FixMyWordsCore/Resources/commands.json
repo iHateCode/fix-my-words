@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "commands": [
+    {
+      "id": "5F1C0001-0000-4000-8000-000000000001",
+      "name": "Proofread",
+      "instruction": "Fix spelling, grammar and punctuation only. Do not change wording, tone or meaning.",
+      "applyInstantly": false,
+      "builtInID": "proofread"
+    },
+    {
+      "id": "5F1C0001-0000-4000-8000-000000000002",
+      "name": "Rewrite",
+      "instruction": "Rewrite this to read more clearly. Keep the meaning and roughly the same length.",
+      "applyInstantly": false,
+      "builtInID": "rewrite"
+    },
+    {
+      "id": "5F1C0001-0000-4000-8000-000000000003",
+      "name": "Friendlier",
+      "instruction": "Make this warmer and friendlier. Keep the meaning.",
+      "applyInstantly": false,
+      "builtInID": "friendlier"
+    },
+    {
+      "id": "5F1C0001-0000-4000-8000-000000000004",
+      "name": "More professional",
+      "instruction": "Make this more professional and polished. Keep the meaning.",
+      "applyInstantly": false,
+      "builtInID": "professional"
+    },
+    {
+      "id": "5F1C0001-0000-4000-8000-000000000005",
+      "name": "Shorter",
+      "instruction": "Make this shorter. Keep every important point.",
+      "applyInstantly": false,
+      "builtInID": "shorter"
+    }
+  ]
+}

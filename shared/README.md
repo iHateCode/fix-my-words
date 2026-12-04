@@ -9,7 +9,7 @@ Files that both the Mac app (Swift) and the future Windows app (C#) load. A chan
 | `errors.json` | One row per error kind: the message and the button | Each app's failure message code | JSON |
 | `tests/` | Shared test cases: input, expected output, one-line reason | Each app's unit tests | JSON |
 
-Only `README.md` and `system-prompt.txt` exist so far. The other files are added piece by piece.
+Only `README.md`, `system-prompt.txt` and `commands.json` exist so far. The other files are added piece by piece.
 
 ## How the Swift package loads these files
 

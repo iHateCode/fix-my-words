@@ -1,0 +1,141 @@
+using Core = FixMyWords.Core;
+
+namespace FixMyWords.Windows;
+
+/// <summary>
+/// Small panel near the cursor. Shows the text growing while the fix streams in, then the changes
+/// (red removed, green added). A failure shows its message and the action button from the error table.
+/// </summary>
+public sealed class PreviewForm : Form
+{
+    private readonly RichTextBox _text = new()
+    {
+        ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical,
+        Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = SystemColors.Window,
+    };
+    private readonly Button _accept = new() { Text = "Accept", DialogResult = DialogResult.OK, AutoSize = true, Enabled = false };
+    private readonly Button _cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+    private readonly Button _action = new() { AutoSize = true, Visible = false };
+    private readonly TaskCompletionSource<Core.FailureAction?> _closed = new();
+    private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 2000 };
+    private bool _finished;
+
+    /// <summary>Completes when the panel closes: null for Accept or Cancel, or the action button the user pressed.</summary>
+    public Task<Core.FailureAction?> Closed => _closed.Task;
+
+    /// <summary>True when the user pressed Accept on a finished result.</summary>
+    public bool Accepted { get; private set; }
+
+    /// <summary>Raised when the user cancels or closes while the fix is still running.</summary>
+    public event Action? Cancelled;
+
+    public PreviewForm(Point cursor)
+    {
+        Text = "Fix My Words";
+        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        TopMost = true;
+        Size = new Size(420, 220);
+        AcceptButton = _accept;
+        CancelButton = _cancel;
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
+            AutoSize = true, Padding = new Padding(6),
+        };
+        buttons.Controls.Add(_cancel);
+        buttons.Controls.Add(_accept);
+        buttons.Controls.Add(_action);
+        Controls.Add(_text);
+        Controls.Add(buttons);
+
+        // Keep the panel fully on the screen that holds the cursor.
+        var area = Screen.FromPoint(cursor).WorkingArea;
+        Location = new Point(
+            Math.Clamp(cursor.X + 12, area.Left, Math.Max(area.Left, area.Right - Width)),
+            Math.Clamp(cursor.Y + 12, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+
+        _autoClose.Tick += (_, _) => Close();
+        FormClosed += (_, _) =>
+        {
+            _autoClose.Dispose();
+            Accepted = DialogResult == DialogResult.OK && _accept.Enabled;
+            if (!Accepted && !_finished) Cancelled?.Invoke();
+            _closed.TrySetResult(null);
+        };
+    }
+
+    /// <summary>Shows the text so far, plain.</summary>
+    public void ShowPartial(string textSoFar)
+    {
+        if (!IsDisposed) _text.Text = textSoFar;
+    }
+
+    /// <summary>Shows the finished result as word changes (plain text when there is no diff) and enables Accept.</summary>
+    public void ShowResult(Core.FixResult result)
+    {
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Clear();
+        if (result.Diff.Count == 0) _text.Text = result.Result;
+        else foreach (var span in result.Diff) AppendSpan(span);
+        _accept.Enabled = true;
+        _accept.Focus();
+    }
+
+    /// <summary>Shows "No changes needed." and closes after 2 seconds.</summary>
+    public void ShowNoChanges()
+    {
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Text = "No changes needed.";
+        _autoClose.Start();
+    }
+
+    /// <summary>Shows the message and, when the table has one, its button. Without a button it closes after 2 seconds.</summary>
+    public void ShowFailure(Core.FixFailure failure)
+    {
+        if (IsDisposed) return;
+        _finished = true;
+        _text.Text = failure.Message; // plain text only: the message may carry the provider's words
+        if (failure.Action is not { } action) { _autoClose.Start(); return; }
+
+        _action.Text = action switch
+        {
+            Core.FailureAction.OpenSettings => "Open Settings",
+            Core.FailureAction.OpenOpenRouter => "Open OpenRouter",
+            Core.FailureAction.OpenSystemSettings => "Open Windows settings",
+            _ => "Retry",
+        };
+        _action.Visible = true;
+        _action.Click += (_, _) =>
+        {
+            _closed.TrySetResult(action);
+            Close();
+        };
+        _action.Focus();
+    }
+
+    private void AppendSpan(Core.DiffSpan span)
+    {
+        _text.SelectionStart = _text.TextLength;
+        switch (span.Kind)
+        {
+            case Core.DiffKind.Removed:
+                _text.SelectionColor = Color.Firebrick;
+                _text.SelectionFont = new Font(_text.Font, FontStyle.Strikeout);
+                break;
+            case Core.DiffKind.Added:
+                _text.SelectionColor = Color.ForestGreen;
+                _text.SelectionFont = new Font(_text.Font, FontStyle.Bold);
+                break;
+            default:
+                _text.SelectionColor = _text.ForeColor;
+                _text.SelectionFont = _text.Font;
+                break;
+        }
+        _text.AppendText(span.Text);
+    }
+}

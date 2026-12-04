@@ -1,0 +1,32 @@
+using Core = FixMyWords.Core;
+
+namespace FixMyWords.Windows;
+
+/// <summary>Runs fixes through the core library: shared prompt, retry and backup rules.</summary>
+public sealed class CoreFixEngine : IFixEngine
+{
+    private readonly Core.FixRunner _runner;
+    private readonly AppSettings _settings;
+
+    public CoreFixEngine(HttpClient http, AppSettings settings)
+    {
+        _runner = new Core.FixRunner(new Core.OpenRouterClient(http));
+        _settings = settings;
+    }
+
+    public async Task<Core.FixResult> FixAsync(string text, Core.Command command, string apiKey, bool quietRetry,
+                                               IProgress<string>? partial, CancellationToken ct)
+    {
+        var primary = Choose(_settings.PrimaryModel, Core.ModelChoice.DefaultPrimary);
+        var backup = Choose(_settings.BackupModel, Core.ModelChoice.DefaultBackup);
+        return await _runner.RunAsync(apiKey, text, command, primary, backup, quietRetry, partial, ct);
+    }
+
+    // Empty means the default. A model the user typed gets no reasoning setting.
+    private static Core.ModelChoice Choose(string id, Core.ModelChoice fallback)
+    {
+        id = id.Trim();
+        if (id.Length == 0 || id == fallback.Id) return fallback;
+        return new Core.ModelChoice(id, null);
+    }
+}

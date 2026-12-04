@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using Core = FixMyWords.Core;
+
+namespace FixMyWords.Windows;
+
+/// <summary>Tray icon and menu, no main window. Owns the hotkeys and the fix flow.</summary>
+public sealed class TrayApp : ApplicationContext
+{
+    private const int PickerHotkeyId = 1;
+    private const int FirstCommandHotkeyId = 100;
+
+    private readonly NotifyIcon _tray;
+    private readonly HotkeyWindow _hotkeys = new();
+    private readonly ClipboardService _clipboard = new();
+    private readonly IFixEngine _engine;
+    private readonly AppSettings _settings;
+    private readonly Core.CommandStore _commands = new(PrivateFolder.Path);
+    private readonly HistoryStore _history = new();
+    private readonly Dictionary<int, Guid> _commandHotkeyIds = new();
+    private readonly ToolStripMenuItem _hint;
+    private bool _busy;
+
+    public TrayApp(AppSettings settings, Func<AppSettings, IFixEngine> engineFor)
+    {
+        _settings = settings;
+        _engine = engineFor(settings);
+
+        var menu = new ContextMenuStrip();
+        // No "Fix" item: when the menu opens, Windows has already moved focus to the taskbar, so the
+        // window holding the selection cannot be found reliably. The hotkey is the way to fix text.
+        _hint = new ToolStripMenuItem { Enabled = false };
+        menu.Items.Add(_hint);
+        menu.Items.Add("History", null, (_, _) => { using var f = new HistoryForm(_history); f.ShowDialog(); });
+        menu.Items.Add("Settings", null, (_, _) => OpenSettings());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quit", null, (_, _) => ExitThread());
+
+        _tray = new NotifyIcon { Icon = TrayIcon.Create(), Text = "Fix My Words", ContextMenuStrip = menu, Visible = true };
+
+        _hotkeys.Pressed += async id =>
+        {
+            var window = NativeMethods.GetForegroundWindow();
+            if (id == PickerHotkeyId) { await FixAsync(window, null); return; }
+            if (_commandHotkeyIds.TryGetValue(id, out var commandId) && _commands.Commands.FirstOrDefault(c => c.Id == commandId) is { } command)
+                await FixAsync(window, command);
+        };
+        RegisterHotkeys();
+    }
+
+    private void RegisterHotkeys()
+    {
+        _hotkeys.UnregisterAll();
+        _commandHotkeyIds.Clear();
+        var problems = new List<string>();
+
+        var main = Find(_settings.Hotkey) ?? AppSettings.Hotkeys[0];
+        _hint.Text = "Select text, then press " + main.Label;
+        if (_hotkeys.Register(PickerHotkeyId, main.Modifiers, main.Key) is { } p) problems.Add(p);
+
+        var id = FirstCommandHotkeyId;
+        foreach (var command in _commands.Commands)
+        {
+            if (!_settings.CommandHotkeys.TryGetValue(command.Id.ToString(), out var label) || Find(label) is not { } h) continue;
+            if (_hotkeys.Register(id, h.Modifiers, h.Key) is { } problem) problems.Add(command.Name + ": " + problem);
+            else _commandHotkeyIds[id] = command.Id;
+            id++;
+        }
+        if (problems.Count > 0) _tray.ShowBalloonTip(5000, "Fix My Words", problems[0], ToolTipIcon.Warning);
+    }
+
+    private static (string Label, Keys Modifiers, Keys Key)? Find(string label)
+    {
+        foreach (var h in AppSettings.Hotkeys) if (h.Label == label) return h;
+        return null;
+    }
+
+    private void OpenSettings()
+    {
+        using var f = new SettingsForm(_settings, _commands);
+        f.ShowDialog();
+        RegisterHotkeys(); // commands and shortcuts may have changed, saved or not
+    }
+
+    private async Task FixAsync(IntPtr window, Core.Command? preset)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            if (ElevationCheck.IsBlocked(window)) { Notify(ElevationCheck.Message); return; }
+
+            NativeMethods.GetCursorPos(out var p);
+            var cursor = new Point(p.X, p.Y);
+
+            var key = CredentialStore.Read();
+            if (string.IsNullOrEmpty(key))
+            {
+                HandleAction(await ShowFailureAsync(Core.FixFailure.From(new Core.AiException(Core.AiErrorKind.NoKey)), cursor));
+                return;
+            }
+
+            // Read the selection before any panel opens, so the target keeps focus until then.
+            var selected = await _clipboard.ReadSelectionAsync();
+            if (string.IsNullOrEmpty(selected))
+            {
+                await ShowFailureAsync(Core.FixFailure.From(new Core.CaptureException(Core.CaptureErrorKind.NothingSelected)), cursor);
+                return;
+            }
+
+            var command = preset;
+            if (command is null)
+            {
+                using var picker = new CommandPicker(_commands.Commands, cursor);
+                if (picker.ShowDialog() != DialogResult.OK || picker.Chosen is not { } chosen) return;
+                command = chosen;
+            }
+
+            var quietRetry = true;
+            while (true)
+            {
+                var action = await RunOnceAsync(selected, command, key, quietRetry, window, cursor);
+                if (action != Core.FailureAction.Retry) { HandleAction(action); break; }
+                quietRetry = false; // the Retry button: main model once, then the backup
+            }
+        }
+        catch (Exception e) { Notify(Core.FixFailure.From(e).Message); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>One attempt. Returns the failure button the user pressed, or null.</summary>
+    private async Task<Core.FailureAction?> RunOnceAsync(string selected, Core.Command command, string key, bool quietRetry, IntPtr window, Point cursor)
+    {
+        using var cts = new CancellationTokenSource();
+        PreviewForm? panel = null;
+        try
+        {
+            // Apply instantly: no panel while it runs; the result is pasted without a review.
+            if (!command.ApplyInstantly)
+            {
+                panel = new PreviewForm(cursor);
+                panel.Cancelled += cts.Cancel;
+                panel.Show();
+            }
+
+            Core.FixResult result;
+            try
+            {
+                result = await _engine.FixAsync(selected, command, key, quietRetry,
+                    panel is null ? null : new Progress<string>(panel.ShowPartial), cts.Token);
+            }
+            catch (OperationCanceledException) { return null; } // user cancelled while it streamed
+            catch (Exception e)
+            {
+                result = new Core.FixResult(Core.FixStatus.Failed, selected, selected, Array.Empty<Core.DiffSpan>(), false, Core.FixFailure.From(e));
+            }
+
+            if (result.Status is Core.FixStatus.Applied)
+            {
+                await _clipboard.PasteTextAsync(result.Result, window);
+                _history.Add(selected, result.Result, command.Name);
+                return null;
+            }
+
+            panel ??= new PreviewForm(cursor);
+            if (!panel.Visible) panel.Show();
+            switch (result.Status)
+            {
+                case Core.FixStatus.Failed: panel.ShowFailure(result.Failure!); break;
+                case Core.FixStatus.NoChanges: panel.ShowNoChanges(); break;
+                default: panel.ShowResult(result); break;
+            }
+
+            var action = await panel.Closed;
+            if (action != null) return action;
+            if (panel.Accepted)
+            {
+                await _clipboard.PasteTextAsync(result.Result, window);
+                _history.Add(selected, result.Result, command.Name);
+            }
+            return null;
+        }
+        finally { panel?.Dispose(); }
+    }
+
+    private async Task<Core.FailureAction?> ShowFailureAsync(Core.FixFailure failure, Point cursor)
+    {
+        using var panel = new PreviewForm(cursor);
+        panel.Show();
+        panel.ShowFailure(failure);
+        return await panel.Closed;
+    }
+
+    private void HandleAction(Core.FailureAction? action)
+    {
+        switch (action)
+        {
+            case Core.FailureAction.OpenSettings: OpenSettings(); break;
+            case Core.FailureAction.OpenOpenRouter: Open("https://openrouter.ai/settings/credits"); break;
+            case Core.FailureAction.OpenSystemSettings: Open("ms-settings:privacy"); break;
+        }
+    }
+
+    private static void Open(string target)
+    {
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+        catch { /* nothing to open it with: ignore */ }
+    }
+
+    private void Notify(string message) => _tray.ShowBalloonTip(4000, "Fix My Words", message, ToolTipIcon.Info);
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _hotkeys.Dispose(); _tray.Visible = false; _tray.Dispose(); }
+        base.Dispose(disposing);
+    }
+}

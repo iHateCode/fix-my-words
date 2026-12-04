@@ -9,7 +9,7 @@ public static class Diagnostics
 {
     public static string Build(AppSettings settings, FixMyWords.Core.OpenRouterSettings openRouter)
     {
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
+        var version = AppInfo.Version;
         var sb = new StringBuilder();
         sb.AppendLine("Fix My Words " + version);
         sb.AppendLine("Windows: " + Environment.OSVersion.VersionString);

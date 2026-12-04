@@ -16,7 +16,7 @@ public sealed class AboutForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(420, 250);
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
+        var version = AppInfo.Version;
         var title = new Label { Left = 12, Top = 12, AutoSize = true, Text = Strings.AppName + " " + version, Font = new Font(Font, FontStyle.Bold) };
         var licence = Link(40, Strings.AboutLicence, Strings.LicenceUrl);
         var notices = new Label { Left = 12, Top = 70, Width = 396, Height = 56, Text = Strings.AboutNotices };

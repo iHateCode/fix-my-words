@@ -1,0 +1,579 @@
+{
+  "suite": "history",
+  "covers": "HistoryStore: the 30-day cutoff, saving, Clear and search (README: 'Entries older than 30 days are removed over time, and Clear deletes them all'; Privacy: 'hidden when the app starts and removed from disk the next time a fix is saved to History')",
+  "entry_format": "{\"age_seconds\": seconds before 'now' when the entry was made, \"commandName\", \"original\", \"result\"}. The test turns age_seconds into a date at run time, because the cutoff is measured from the clock. Entry files are private to each app, so cases never name a file format.",
+  "cutoff": "30 x 24 x 60 x 60 = 2,592,000 seconds. An entry older than that is dropped. The exact boundary (age = 2,592,000 s) is not tested: it depends on the clock reading between two calls. The cases use 29 days 23 hours (kept) and 30 days 1 hour (dropped).",
+  "case_format": "'file' is the entries on disk before the app starts ('absent' = no file, or file_raw for text that is not a history file); 'enabled' defaults to true; 'visible' is the entries the app shows, newest first, in order; 'file_entries_after' counts entries in the file on disk.",
+  "not_shared": "The history file's owner-only permission (0600 on Mac) is OS specific and left to each app's own tests.",
+  "load_cases": [
+    {
+      "id": "cutoff-at-load",
+      "reason": "Entries older than 30 days are hidden when the app starts; 29 days 23 hours stays, 30 days 1 hour goes. Order is kept.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          },
+          {
+            "age_seconds": 2595600,
+            "commandName": "Proofread",
+            "original": "ancient",
+            "result": "Ancient"
+          },
+          {
+            "age_seconds": 7776000,
+            "commandName": "Proofread",
+            "original": "older",
+            "result": "Older"
+          }
+        ]
+      },
+      "expected": {
+        "visible": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ]
+      }
+    },
+    {
+      "id": "all-recent",
+      "reason": "Nothing is removed when everything is recent.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ]
+      },
+      "expected": {
+        "visible": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ]
+      }
+    },
+    {
+      "id": "all-old",
+      "reason": "If every entry is old the list is empty.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 2595600,
+            "commandName": "Proofread",
+            "original": "ancient",
+            "result": "Ancient"
+          },
+          {
+            "age_seconds": 7776000,
+            "commandName": "Proofread",
+            "original": "older",
+            "result": "Older"
+          }
+        ]
+      },
+      "expected": {
+        "visible": []
+      }
+    },
+    {
+      "id": "no-file",
+      "reason": "No history file means an empty list.",
+      "input": {
+        "file": "absent"
+      },
+      "expected": {
+        "visible": []
+      }
+    },
+    {
+      "id": "broken-file",
+      "reason": "A history file that cannot be read means an empty list.",
+      "input": {
+        "file_raw": "not json"
+      },
+      "expected": {
+        "visible": []
+      }
+    },
+    {
+      "id": "old-stays-on-disk-until-next-save",
+      "reason": "README: hidden at start, removed from disk the next time a fix is saved. Loading alone does not rewrite the file.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 2595600,
+            "commandName": "Proofread",
+            "original": "ancient",
+            "result": "Ancient"
+          }
+        ]
+      },
+      "expected": {
+        "visible": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          }
+        ],
+        "file_entries_after_load": 2
+      }
+    }
+  ],
+  "add_cases": [
+    {
+      "id": "add-prunes-disk",
+      "reason": "Saving a new fix writes the file without the old entries; the new entry is first.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2595600,
+            "commandName": "Proofread",
+            "original": "ancient",
+            "result": "Ancient"
+          },
+          {
+            "age_seconds": 7776000,
+            "commandName": "Proofread",
+            "original": "older",
+            "result": "Older"
+          }
+        ],
+        "add": {
+          "commandName": "Proofread",
+          "original": "x",
+          "result": "y"
+        }
+      },
+      "expected": {
+        "visible": [
+          {
+            "commandName": "Proofread",
+            "original": "x",
+            "result": "y"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ],
+        "file_entries_after": 2
+      }
+    },
+    {
+      "id": "add-newest-first",
+      "reason": "New entries go to the top.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ],
+        "add": {
+          "commandName": "Shorter",
+          "original": "o",
+          "result": "r"
+        }
+      },
+      "expected": {
+        "visible": [
+          {
+            "commandName": "Shorter",
+            "original": "o",
+            "result": "r"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ]
+      }
+    },
+    {
+      "id": "add-to-empty",
+      "reason": "The first entry creates the list.",
+      "input": {
+        "file": "absent",
+        "add": {
+          "commandName": "Shorter",
+          "original": "o",
+          "result": "r"
+        }
+      },
+      "expected": {
+        "visible": [
+          {
+            "commandName": "Shorter",
+            "original": "o",
+            "result": "r"
+          }
+        ],
+        "file_entries_after": 1
+      }
+    },
+    {
+      "id": "history-off-adds-nothing",
+      "reason": "README: turning History off stops new entries but keeps the saved ones.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ],
+        "enabled": false,
+        "add": {
+          "commandName": "Shorter",
+          "original": "o",
+          "result": "r"
+        }
+      },
+      "expected": {
+        "visible": [
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          }
+        ],
+        "file_entries_after": 1
+      }
+    },
+    {
+      "id": "new-entry-has-recent-date",
+      "reason": "A new entry is stamped with the current time (within a few seconds of now).",
+      "input": {
+        "file": "absent",
+        "add": {
+          "commandName": "Shorter",
+          "original": "o",
+          "result": "r"
+        }
+      },
+      "expected": {
+        "newest_age_seconds_at_most": 5
+      }
+    }
+  ],
+  "clear_cases": [
+    {
+      "id": "clear-deletes-all",
+      "reason": "Clear deletes every entry, on disk too.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ]
+      },
+      "expected": {
+        "visible": [],
+        "file_entries_after": 0
+      }
+    }
+  ],
+  "search_cases": [
+    {
+      "id": "match-original",
+      "reason": "Search looks in the original text, ignoring case.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ],
+        "query": "TEH"
+      },
+      "expected": {
+        "originals": [
+          "teh cat"
+        ]
+      }
+    },
+    {
+      "id": "match-result",
+      "reason": "Search looks in the result text too.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ],
+        "query": "short"
+      },
+      "expected": {
+        "originals": [
+          "long text"
+        ]
+      }
+    },
+    {
+      "id": "match-in-the-middle",
+      "reason": "A match anywhere in the text counts.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ],
+        "query": "ell"
+      },
+      "expected": {
+        "originals": [
+          "hello"
+        ]
+      }
+    },
+    {
+      "id": "empty-query-returns-all",
+      "reason": "An empty search shows everything, newest first as stored.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ],
+        "query": ""
+      },
+      "expected": {
+        "originals": [
+          "teh cat",
+          "hello",
+          "long text"
+        ]
+      }
+    },
+    {
+      "id": "command-name-not-searched",
+      "reason": "The command name is not searched.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ],
+        "query": "Rewrite"
+      },
+      "expected": {
+        "originals": []
+      }
+    },
+    {
+      "id": "no-match",
+      "reason": "No match gives an empty list.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 86400,
+            "commandName": "Rewrite",
+            "original": "hello",
+            "result": "hi"
+          },
+          {
+            "age_seconds": 2588400,
+            "commandName": "Shorter",
+            "original": "long text",
+            "result": "short"
+          }
+        ],
+        "query": "zzz"
+      },
+      "expected": {
+        "originals": []
+      }
+    },
+    {
+      "id": "old-entries-not-found",
+      "reason": "Entries past 30 days are not searchable, since they are hidden.",
+      "input": {
+        "file": [
+          {
+            "age_seconds": 0,
+            "commandName": "Proofread",
+            "original": "teh cat",
+            "result": "the cat"
+          },
+          {
+            "age_seconds": 2595600,
+            "commandName": "Proofread",
+            "original": "ancient",
+            "result": "Ancient"
+          }
+        ],
+        "query": "ancient"
+      },
+      "expected": {
+        "originals": []
+      }
+    }
+  ]
+}

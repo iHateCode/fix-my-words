@@ -1,0 +1,399 @@
+{
+  "suite": "word-diff",
+  "covers": "WordDiff.spans(from:to:) and the 20,000-character highlight limit (README: 'Over 20,000 characters, the panel shows the result without highlighted changes.')",
+  "spans_format": "Each span is {\"kind\": \"same\"|\"removed\"|\"added\", \"text\": string}. Adjacent spans of one kind are already merged. Where a removal and an addition sit at the same place, the removal comes first.",
+  "cases": [
+    {
+      "id": "identical",
+      "reason": "Equal text gives one same span.",
+      "input": {
+        "old": "Hello world",
+        "new": "Hello world"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "Hello world"
+        }
+      ]
+    },
+    {
+      "id": "both-empty",
+      "reason": "Two empty strings give no spans at all.",
+      "input": {
+        "old": "",
+        "new": ""
+      },
+      "expected": []
+    },
+    {
+      "id": "from-empty",
+      "reason": "Text from nothing is one added span.",
+      "input": {
+        "old": "",
+        "new": "hi"
+      },
+      "expected": [
+        {
+          "kind": "added",
+          "text": "hi"
+        }
+      ]
+    },
+    {
+      "id": "to-empty",
+      "reason": "Text to nothing is one removed span.",
+      "input": {
+        "old": "hi there",
+        "new": ""
+      },
+      "expected": [
+        {
+          "kind": "removed",
+          "text": "hi there"
+        }
+      ]
+    },
+    {
+      "id": "two-word-swaps",
+      "reason": "Changed words show removed then added; the spaces between them stay same and merge with neighbours.",
+      "input": {
+        "old": "I has a apple",
+        "new": "I have an apple"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "I "
+        },
+        {
+          "kind": "removed",
+          "text": "has"
+        },
+        {
+          "kind": "added",
+          "text": "have"
+        },
+        {
+          "kind": "same",
+          "text": " "
+        },
+        {
+          "kind": "removed",
+          "text": "a"
+        },
+        {
+          "kind": "added",
+          "text": "an"
+        },
+        {
+          "kind": "same",
+          "text": " apple"
+        }
+      ]
+    },
+    {
+      "id": "word-added-at-end",
+      "reason": "A word appended at the end: the added span carries the space before it.",
+      "input": {
+        "old": "Hello world",
+        "new": "Hello world again"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "Hello world"
+        },
+        {
+          "kind": "added",
+          "text": " again"
+        }
+      ]
+    },
+    {
+      "id": "word-removed-at-end",
+      "reason": "A word cut from the end: the removed span carries the space before it.",
+      "input": {
+        "old": "Hello world again",
+        "new": "Hello world"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "Hello world"
+        },
+        {
+          "kind": "removed",
+          "text": " again"
+        }
+      ]
+    },
+    {
+      "id": "word-removed-at-start",
+      "reason": "A word cut from the start: the removed span carries the space after it.",
+      "input": {
+        "old": "Well hello",
+        "new": "hello"
+      },
+      "expected": [
+        {
+          "kind": "removed",
+          "text": "Well "
+        },
+        {
+          "kind": "same",
+          "text": "hello"
+        }
+      ]
+    },
+    {
+      "id": "punctuation-stays-in-word",
+      "reason": "Punctuation is part of the word token, so 'fine.' is unchanged and 'Its' to 'It's' is one swap.",
+      "input": {
+        "old": "Its fine.",
+        "new": "It's fine."
+      },
+      "expected": [
+        {
+          "kind": "removed",
+          "text": "Its"
+        },
+        {
+          "kind": "added",
+          "text": "It's"
+        },
+        {
+          "kind": "same",
+          "text": " fine."
+        }
+      ]
+    },
+    {
+      "id": "punctuation-change-marks-whole-word",
+      "reason": "Adding a full stop changes the whole token 'world' to 'world.'.",
+      "input": {
+        "old": "Hello world",
+        "new": "Hello world."
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "Hello "
+        },
+        {
+          "kind": "removed",
+          "text": "world"
+        },
+        {
+          "kind": "added",
+          "text": "world."
+        }
+      ]
+    },
+    {
+      "id": "double-space-collapsed",
+      "reason": "Whitespace runs are tokens too, compared exactly: two spaces to one is a visible change.",
+      "input": {
+        "old": "a  b",
+        "new": "a b"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "a"
+        },
+        {
+          "kind": "removed",
+          "text": "  "
+        },
+        {
+          "kind": "added",
+          "text": " "
+        },
+        {
+          "kind": "same",
+          "text": "b"
+        }
+      ]
+    },
+    {
+      "id": "line-break-kept",
+      "reason": "A newline is a whitespace token and survives as same text.",
+      "input": {
+        "old": "one\ntwo",
+        "new": "one\nthree"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "one\n"
+        },
+        {
+          "kind": "removed",
+          "text": "two"
+        },
+        {
+          "kind": "added",
+          "text": "three"
+        }
+      ]
+    },
+    {
+      "id": "line-break-to-space",
+      "reason": "Replacing a newline by a space is a change, because the whitespace tokens differ.",
+      "input": {
+        "old": "one\ntwo",
+        "new": "one two"
+      },
+      "expected": [
+        {
+          "kind": "same",
+          "text": "one"
+        },
+        {
+          "kind": "removed",
+          "text": "\n"
+        },
+        {
+          "kind": "added",
+          "text": " "
+        },
+        {
+          "kind": "same",
+          "text": "two"
+        }
+      ]
+    },
+    {
+      "id": "every-word-different",
+      "reason": "Nothing in common but the space: each word is swapped, the space stays same.",
+      "input": {
+        "old": "a b",
+        "new": "c d"
+      },
+      "expected": [
+        {
+          "kind": "removed",
+          "text": "a"
+        },
+        {
+          "kind": "added",
+          "text": "c"
+        },
+        {
+          "kind": "same",
+          "text": " "
+        },
+        {
+          "kind": "removed",
+          "text": "b"
+        },
+        {
+          "kind": "added",
+          "text": "d"
+        }
+      ]
+    },
+    {
+      "id": "accent-is-a-change",
+      "reason": "Tokens compare as exact text: 'café' (precomposed é, U+00E9) to 'cafe' is a swap.",
+      "input": {
+        "old": "café au lait",
+        "new": "cafe au lait"
+      },
+      "expected": [
+        {
+          "kind": "removed",
+          "text": "café"
+        },
+        {
+          "kind": "added",
+          "text": "cafe"
+        },
+        {
+          "kind": "same",
+          "text": " au lait"
+        }
+      ]
+    },
+    {
+      "id": "case-is-a-change",
+      "reason": "Comparison is case sensitive.",
+      "input": {
+        "old": "hello World",
+        "new": "Hello World"
+      },
+      "expected": [
+        {
+          "kind": "removed",
+          "text": "hello"
+        },
+        {
+          "kind": "added",
+          "text": "Hello"
+        },
+        {
+          "kind": "same",
+          "text": " World"
+        }
+      ]
+    }
+  ],
+  "limit_cases": {
+    "reason_for_section": "FixSession shows no highlight when the selection core is longer than WordDiff.maxHighlightLength = 20000 characters. Characters are counted as Swift counts them (grapheme clusters; the inputs here are plain ASCII, so characters = UTF-16 units = bytes).",
+    "max_highlight_length": 20000,
+    "cases": [
+      {
+        "id": "limit-exactly-20000",
+        "reason": "Exactly 20,000 characters is still highlighted.",
+        "input": {
+          "core_build": {
+            "word": "abcd",
+            "separator": " ",
+            "count": 3999,
+            "then_append": "abcde"
+          },
+          "core_length": 20000,
+          "answer_replaces_first_word_with": "wxyz"
+        },
+        "expected": {
+          "highlighted": true,
+          "span_count": 3,
+          "first_two_spans": [
+            {
+              "kind": "removed",
+              "text": "abcd"
+            },
+            {
+              "kind": "added",
+              "text": "wxyz"
+            }
+          ],
+          "last_span": {
+            "kind": "same",
+            "length": 19996
+          }
+        }
+      },
+      {
+        "id": "limit-20001",
+        "reason": "One character over the limit: the diff is empty and the plain result is shown.",
+        "input": {
+          "core_build": {
+            "word": "abcd",
+            "separator": " ",
+            "count": 3999,
+            "then_append": "abcdef"
+          },
+          "core_length": 20001,
+          "answer_replaces_first_word_with": "wxyz"
+        },
+        "expected": {
+          "highlighted": false,
+          "diff": []
+        }
+      }
+    ],
+    "build_rule": "core = (word + separator) repeated `count` times, then `then_append` (no separator before it). 3999 x 'abcd ' = 19,995 characters, plus 5 = 20,000, plus 6 = 20,001. The model answer is the same text with the first word 'abcd' replaced by the given word. The highlighted diff has exactly three spans: removed first word, added new word, then one same span holding every other character (the core length minus 4). The selection is the core with no edge whitespace."
+  }
+}

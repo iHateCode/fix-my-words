@@ -1,14 +1,15 @@
 using System.Windows.Automation;
+using Core = FixMyWords.Core;
 
 namespace FixMyWords.Windows;
 
 /// <summary>
 /// Reads the selection through UI Automation (TextPattern.GetSelection on the focused element).
-/// Leaves the clipboard alone. Returns null when the app does not offer it, so the caller falls back to Ctrl+C.
+/// Leaves the clipboard alone. Returns null when the app does not offer it, or when the selection is longer
+/// than Core.SelectionLimit.UiaMaxChars, so the caller falls back to Ctrl+C, which reads the whole selection.
 /// </summary>
 public static class UiaSelection
 {
-    private const int MaxChars = 50_000;
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(800);
 
     public static async Task<string?> TryReadAsync()
@@ -31,8 +32,9 @@ public static class UiaSelection
             var ranges = ((TextPattern)pattern).GetSelection();
             if (ranges.Length == 0) return null;
 
-            var text = string.Concat(ranges.Select(r => r.GetText(MaxChars)));
-            return text.Length > 0 ? text : null;
+            // GetText(max) cuts the text off silently, and the fix is pasted over the whole selection.
+            // Reading one character past the limit shows a longer selection; that read is never used.
+            return Core.SelectionLimit.JoinUiaRanges(ranges.Select(r => r.GetText(Core.SelectionLimit.UiaReadLength)));
         }
         catch { return null; } // element went away, access denied, pattern not really supported: fall back
     }

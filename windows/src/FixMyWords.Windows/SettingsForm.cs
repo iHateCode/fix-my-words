@@ -19,10 +19,10 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _primaryThinking = Thinking(126);
     private readonly ComboBox _backup = Model(176);
     private readonly ComboBox _backupThinking = Thinking(176);
-    private readonly ComboBox _hotkey = new() { Left = 12, Top = 226, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly CheckBox _history = new() { Left = 12, Top = 260, Width = 340, Text = Strings.KeepHistory };
-    private readonly CheckBox _updates = new() { Left = 12, Top = 312, Width = 370, Text = Strings.CheckForUpdates };
-    private readonly CheckBox _startup = new() { Left = 12, Top = 286, Width = 340, Text = Strings.StartAtLogin };
+    private ShortcutBox _hotkey = null!; // built in BuildGeneral, from the saved shortcut
+    private readonly CheckBox _history = new() { Left = 12, Top = 292, Width = 340, Text = Strings.KeepHistory };
+    private readonly CheckBox _updates = new() { Left = 12, Top = 344, Width = 370, Text = Strings.CheckForUpdates };
+    private readonly CheckBox _startup = new() { Left = 12, Top = 318, Width = 340, Text = Strings.StartAtLogin };
     // Says what to do next, under the key box. Room for three lines.
     private readonly Label _guide = new() { Left = 12, Top = 54, Width = 365, Height = 48 };
     private readonly Dictionary<string, Core.CatalogueModel> _catalogue = new();
@@ -57,7 +57,7 @@ public sealed class SettingsForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(400, 508);
+        ClientSize = new Size(400, 540);
 
         var tabs = new TabControl { Dock = DockStyle.Fill }.Named(Strings.AccessSettingsTabs);
         var general = new TabPage(Strings.TabGeneral);
@@ -80,9 +80,13 @@ public sealed class SettingsForm : Form
         // Empty model box = built-in default. ComboBox has no PlaceholderText, so set the cue banner by message.
         _primary.HandleCreated += (_, _) => NativeMethods.SetCue(_primary, Strings.DefaultModel(Core.ModelChoice.DefaultPrimary.Id));
         _backup.HandleCreated += (_, _) => NativeMethods.SetCue(_backup, Strings.DefaultModel(Core.ModelChoice.DefaultBackup.Id));
-        foreach (var h in AppSettings.Hotkeys) _hotkey.Items.Add(h.Label);
-        _hotkey.SelectedItem = _settings.Hotkey;
-        if (_hotkey.SelectedIndex < 0) _hotkey.SelectedIndex = 0;
+        // A saved shortcut that is not usable shows as the first suggestion, which is what the app registers.
+        var saved = AppSettings.Resolve(_settings.Hotkey)?.Label ?? AppSettings.Hotkeys[0].Label;
+        _hotkey = new ShortcutBox(Strings.LabelShortcut, saved)
+        {
+            Left = 12, Top = 226, TakenMessage = Strings.ShortcutUsedByCommand,
+            Taken = _settings.CommandHotkeys.Values.ToHashSet(),
+        };
 
         _primary.Text = _settings.PrimaryModel;
         _backup.Text = _settings.BackupModel;
@@ -92,15 +96,15 @@ public sealed class SettingsForm : Form
         _primary.TextChanged += (_, _) => ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, null);
         _backup.TextChanged += (_, _) => ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, null);
 
-        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 346, Width = 90 };
+        var test = new Button { Text = Strings.TestKey, Left = 12, Top = 378, Width = 90 };
         test.Click += async (_, _) => await TestKeyAsync(test);
-        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 346, Width = 100 };
+        var remove = new Button { Text = Strings.RemoveKey, Left = 112, Top = 378, Width = 100 };
         remove.Click += (_, _) => RemoveKey();
-        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 378, Width = 150 };
+        var openLog = new Button { Text = Strings.OpenLogFolder, Left = 12, Top = 410, Width = 150 };
         openLog.Click += (_, _) => OpenLogFolder();
-        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 378, Width = 150 };
+        var copyDiag = new Button { Text = Strings.CopyDiagnostics, Left = 172, Top = 410, Width = 150 };
         copyDiag.Click += (_, _) => CopyDiagnostics();
-        var save = new Button { Text = Strings.Save, Left = 277, Top = 346, Width = 75 };
+        var save = new Button { Text = Strings.Save, Left = 277, Top = 378, Width = 75 };
         save.Click += (_, _) => SaveGeneral();
         AcceptButton = save;
 
@@ -116,8 +120,8 @@ public sealed class SettingsForm : Form
         });
 
         // Said once, below the buttons; on first run it is shown in bold and the key box gets the focus.
-        var explain = new Label { Left = 12, Top = 420, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
-        var link = new LinkLabel { Left = 12, Top = 458, AutoSize = true, Text = Strings.GetAKey };
+        var explain = new Label { Left = 12, Top = 452, Width = 365, Height = 34, Text = Strings.FirstRunExplanation };
+        var link = new LinkLabel { Left = 12, Top = 490, AutoSize = true, Text = Strings.GetAKey };
         link.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Strings.GetAKeyUrl) { UseShellExecute = true }); }
@@ -131,7 +135,6 @@ public sealed class SettingsForm : Form
         _primaryThinking.Named(Strings.LabelMainModel + " " + Strings.LabelThinking);
         _backup.Named(Strings.LabelBackupModel);
         _backupThinking.Named(Strings.LabelBackupModel + " " + Strings.LabelThinking);
-        _hotkey.Named(Strings.LabelShortcut);
         _history.Named(Strings.KeepHistory);
         _startup.Named(Strings.StartAtLogin);
         test.Named(Strings.TestKey);
@@ -142,7 +145,7 @@ public sealed class SettingsForm : Form
         save.Named(Strings.Save);
         explain.Named(Strings.FirstRunExplanation);
         link.Named(Strings.GetAKey);
-        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey, _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
+        A11y.Order(_key, _primary, _primaryThinking, _backup, _backupThinking, _hotkey.Stops[0], _hotkey.Stops[1], _history, _startup, _updates, test, remove, openLog, copyDiag, save, link);
         page.Controls.AddRange(new Control[] { explain, link });
         if (_needKey) Shown += (_, _) => _key.Focus();
 
@@ -255,7 +258,7 @@ public sealed class SettingsForm : Form
     {
         try
         {
-            var label = (string)_hotkey.SelectedItem!;
+            var label = _hotkey.Value ?? AppSettings.Hotkeys[0].Label;
             if (Core.SafeShortcuts.Duplicates(label, _settings.CommandHotkeys).Count > 0)
             {
                 MessageBox.Show(Strings.ShortcutUsedByCommand, Strings.AppName);

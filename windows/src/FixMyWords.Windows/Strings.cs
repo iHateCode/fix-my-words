@@ -24,6 +24,24 @@ public static class Strings
     public static string ShortcutFailed(int error) => "Could not register the shortcut (error " + error + ").";
     public const string ShortcutUsedByCommand = "A command already uses that shortcut. Pick another.";
     public const string ShortcutUsed = "That shortcut is already used. Pick another.";
+    public const string ShortcutPressKeys = "Press the keys you want";
+    public const string ShortcutRecorderHint = "Click here, then press the keys";
+    public const string Suggestions = "Suggestions";
+    public const string ShortcutNoCtrlOrAlt = "Use Ctrl or Alt with the key, or ordinary typing would trigger it.";
+    public const string ShortcutWindowsKey = "Windows keeps shortcuts with the Windows key for itself.";
+    public const string ShortcutCtrlAlt = "Ctrl+Alt types accented letters on many keyboards.";
+    public const string ShortcutDenied = "Ctrl+Shift+W closes the whole window in Chrome and Edge.";
+    public const string ShortcutKeyNotAllowed = "That key can't be used for a shortcut.";
+
+    public static string ShortcutRefusalText(FixMyWords.Core.ShortcutRefusal r) => r switch
+    {
+        FixMyWords.Core.ShortcutRefusal.NoCtrlOrAlt => ShortcutNoCtrlOrAlt,
+        FixMyWords.Core.ShortcutRefusal.WindowsKey => ShortcutWindowsKey,
+        FixMyWords.Core.ShortcutRefusal.CtrlAlt => ShortcutCtrlAlt,
+        FixMyWords.Core.ShortcutRefusal.Denied => ShortcutDenied,
+        FixMyWords.Core.ShortcutRefusal.KeyNotAllowed => ShortcutKeyNotAllowed,
+        _ => "",
+    };
 
     // Panels
     public const string Accept = "Accept";

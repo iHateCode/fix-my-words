@@ -194,6 +194,16 @@ public class ShortcutParseTests
         Assert.Equal(key, Parse(text).Key);
 
     [Theory]
+    [InlineData("ctrl+shift+pageup", "PageUp")]
+    [InlineData("ctrl+shift+PAGEDOWN", "PageDown")]
+    [InlineData("ctrl+shift+numpad5", "NumPad5")]
+    [InlineData("ctrl+shift+oemopenbrackets", "OemOpenBrackets")]
+    [InlineData("ctrl+shift+printscreen", "PrintScreen")]
+    [InlineData("ctrl+shift+capslock", "CapsLock")]
+    public void MultiWordKeyNamesGetTheirSpellingBack(string text, string key) =>
+        Assert.Equal(key, Parse(text).Key);
+
+    [Theory]
     [InlineData("Ctrl+Shift+K")]
     [InlineData("Alt+F6")]
     [InlineData("Ctrl+Alt+Shift+Space")]
@@ -251,5 +261,6 @@ public class ShortcutParseTests
         Assert.Equal(ShortcutRefusal.NoCtrlOrAlt, SafeShortcuts.Check(s));
     }
 }
+
 
 

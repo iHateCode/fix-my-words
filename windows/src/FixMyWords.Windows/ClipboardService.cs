@@ -2,13 +2,15 @@ using System.Runtime.InteropServices;
 using ClipboardHistoryItemsResultStatus = Windows.ApplicationModel.DataTransfer.ClipboardHistoryItemsResultStatus;
 using StandardDataFormats = Windows.ApplicationModel.DataTransfer.StandardDataFormats;
 using static FixMyWords.Windows.NativeMethods;
+using Core = FixMyWords.Core;
 using WinClipboard = Windows.ApplicationModel.DataTransfer.Clipboard;
 
 namespace FixMyWords.Windows;
 
 /// <summary>
 /// Reads the selection with a guarded Ctrl+C and pastes text back with Ctrl+V.
-/// The user's clipboard is saved first and restored after. Call on the UI (STA) thread.
+/// The user's clipboard is saved first and restored after, with the exceptions in Core.ClipboardRestore.
+/// Call on the UI (STA) thread.
 /// </summary>
 public sealed class ClipboardService
 {
@@ -58,7 +60,8 @@ public sealed class ClipboardService
     /// Pastes <paramref name="text"/> as plain text into the target, then restores the clipboard.
     /// Refused, pasting nothing, when the target window or control no longer has the focus (checked again
     /// right before Ctrl+V is sent), or if Windows
-    /// reports that it refused the key presses. The user's clipboard is put back in every case.
+    /// reports that it refused the key presses. The user's clipboard is put back, unless it held a marked secret
+    /// (the result stays instead) or another app wrote to the clipboard during the wait (that is left alone).
     /// </summary>
     public async Task<PasteOutcome> PasteTextAsync(string text, TargetInfo target)
     {
@@ -67,20 +70,28 @@ public sealed class ClipboardService
         if (!target.StillFocused()) return PasteOutcome.Refused;
         if (!await WaitForKeysUpAsync()) return PasteOutcome.Refused;
 
-        var saved = Save();
+        Dictionary<string, object>? saved = Save();
         try
         {
             SetPlainText(text);
+            var afterSet = GetClipboardSequenceNumber();
             // Check again just before the keys go: the wait for held keys can take up to a second, and an
             // Alt+Tab in that time would send Ctrl+V, and the user's text, to another window.
             if (!target.StillFocused()) return PasteOutcome.Refused;
             var sent = SendChord(VK_CONTROL, VK_V);
             if (sent == Sent.None) return PasteOutcome.Refused; // Windows reported it took no key press
-            // A partly sent Ctrl+V may still paste, so wait as usual before the clipboard is put back.
-            await Task.Delay(250); // let the target read the clipboard before we restore it
+            // Let the target read the clipboard before it changes. A partly sent Ctrl+V may still paste, so it waits too.
+            await Task.Delay(Core.ClipboardRestore.Wait);
+            switch (Core.ClipboardRestore.Decide(saved.Keys, afterSet, GetClipboardSequenceNumber()))
+            {
+                case Core.RestoreChoice.KeepResult: Log.Note("clipboard", "secret not put back"); break;
+                case Core.RestoreChoice.LeaveAlone: Log.Note("clipboard", "changed by another app; left alone"); break;
+                default: Restore(saved); break;
+            }
+            saved = null; // decided: the finally below must not restore again
             return sent == Sent.All ? PasteOutcome.Pasted : PasteOutcome.MayHavePasted;
         }
-        finally { Restore(saved); }
+        finally { if (saved != null) Restore(saved); } // refused before Ctrl+V: put the user's clipboard back now
     }
 
     /// <summary>Puts the result on the clipboard as plain text, kept out of clipboard history. Only when the user presses Copy.</summary>

@@ -9,6 +9,17 @@ public sealed class AppSettings
     public static readonly (string Label, Keys Modifiers, Keys Key)[] Hotkeys = FixMyWords.Core.SafeShortcuts.All
         .Select(s => (s.Label, ToKeys(s.Modifiers), Enum.Parse<Keys>(s.Key))).ToArray();
 
+    /// <summary>
+    /// A stored label as something RegisterHotKey can take: it must parse, be safe, and name a real key.
+    /// Null otherwise (the caller falls back and logs).
+    /// </summary>
+    public static (string Label, Keys Modifiers, Keys Key)? Resolve(string? label)
+    {
+        if (!FixMyWords.Core.Shortcut.TryParse(label, out var s) || !FixMyWords.Core.SafeShortcuts.IsSafe(s!)) return null;
+        if (!Enum.TryParse<Keys>(s!.Key, out var key) || !Enum.IsDefined(key)) return null;
+        return (s.Label, ToKeys(s.Modifiers), key);
+    }
+
     private static Keys ToKeys(FixMyWords.Core.ShortcutModifiers m) =>
         (m.HasFlag(FixMyWords.Core.ShortcutModifiers.Control) ? Keys.Control : 0) |
         (m.HasFlag(FixMyWords.Core.ShortcutModifiers.Shift) ? Keys.Shift : 0) |

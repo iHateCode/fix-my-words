@@ -114,11 +114,17 @@ public sealed class TrayApp : ApplicationContext
         if (problems.Count > 0) _tray.ShowBalloonTip(5000, Strings.AppName, problems[0], ToolTipIcon.Warning);
     }
 
-    private (string Label, Keys Modifiers, Keys Key) MainShortcut() => Find(_settings.Hotkey) ?? AppSettings.Hotkeys[0];
+    private (string Label, Keys Modifiers, Keys Key) MainShortcut()
+    {
+        if (AppSettings.Resolve(_settings.Hotkey) is { } h) return h;
+        Log.Note("shortcut", "main shortcut not usable; using the first suggestion");
+        return AppSettings.Hotkeys[0];
+    }
 
     private static (string Label, Keys Modifiers, Keys Key)? Find(string label)
     {
-        foreach (var h in AppSettings.Hotkeys) if (h.Label == label) return h;
+        if (AppSettings.Resolve(label) is { } h) return h;
+        Log.Note("shortcut", "a command shortcut is not usable; it is left off");
         return null;
     }
 
@@ -128,8 +134,12 @@ public sealed class TrayApp : ApplicationContext
     private void OpenSettings(bool needKey = false)
     {
         if (_settingsForm is { IsDisposed: false } open) { open.Activate(); return; } // already showing
+        // While a shortcut box has the focus our own hotkeys are off, or pressing one would run it instead of recording it.
+        void Recording(bool on) { if (on) _hotkeys.UnregisterAll(); else RegisterHotkeys(); }
+        ShortcutBox.RecordingChanged += Recording;
         using var f = _settingsForm = new SettingsForm(_settings, _commands, _history, _http, _openRouter, needKey);
-        f.ShowDialog();
+        try { f.ShowDialog(); }
+        finally { ShortcutBox.RecordingChanged -= Recording; }
         _settingsForm = null;
         RegisterHotkeys(); // commands and shortcuts may have changed, saved or not
     }

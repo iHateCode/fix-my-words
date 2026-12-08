@@ -14,7 +14,7 @@
 
 **What has been built and tested, and what has not (2026-12-04).**
 
-- The core and its unit tests build and pass on a Mac: 159 tests, including the shared cases in `shared/tests/`.
+- The core and its unit tests build and pass on a Mac: 297 tests on 2026-12-08, including the shared cases in `shared/tests/`.
 - The shell compiles on a Mac (`EnableWindowsTargeting`), but it has never run. Nothing Windows-specific has run on Windows: the tray icon, the hotkey, reading the selection, pasting, the panels, Credential Manager, the encrypted files and start at login.
 - The installer, the publish script and profiles, and the CI workflow have never been tried.
 - The shared test cases in `shared/tests/` run against the C# core (`SharedCasesTests`). The parts of a session case that belong to the shell (the panel, the paste and the clipboard) are not covered.
@@ -23,7 +23,7 @@
 **The first five things to check on a real PC:**
 
 1. **It builds and starts.** Build the solution, start the app, and see the tray icon. Check that the default shortcut registers and that a clashing shortcut gives the "in use" message. Record your own shortcut in Settings and in a command, and try AltGr, Shift alone, and Ctrl+Shift+W (all refused).
-2. **A whole fix works in Notepad.** In Settings → AI, paste the key, click Save (the key goes to Credential Manager and the model lists fill in), then click Test key (it is enabled once a key is saved and tests the saved key), select text, press the shortcut, pick Proofread, accept, and see the text replaced. Look at the clipboard afterwards: it must be back as it was.
+2. **A whole fix works in Notepad.** In Settings → General, paste the key, click Save (the key goes to Credential Manager and the model lists fill in), then click Test key (it is enabled once a key is saved and tests the saved key), select text, press the shortcut, pick Proofread, accept, and see the text replaced. Look at the clipboard afterwards: it must be back as it was.
 3. **Reading the selection in the apps the README names.** Word, Outlook and Teams first, then Chrome, Edge, Slack and VS Code. For each: does the UI Automation read return the right text, and does the guarded Ctrl+C fallback run when it does not? Then select more than 50,000 characters and fix them: the Ctrl+C fallback must take the whole selection, and no text may be lost.
 4. **Paste safety.** Do Accept, Cancel, Enter and Esc close the panel? Does focus return to the right window with the selection still selected? Is nothing typed if a modifier key is held when the shortcut is pressed? Does a refused paste show "Nothing was pasted" with a Copy button, leave the clipboard as it was, and save nothing to history until Copy is pressed? To get one, turn on Apply instantly for a command, run it, and switch to another window while the fix runs. (Moving away before pressing Accept does not do it: Accept brings the target window back first. Closing the target window, or clicking into another text box in the same window, before pressing Accept should.) The panel opens without the focus. Press the shortcut while it is open: the panel must come to the front with Copy focused, and the panel text and the screen reader must say that the shortcut does this. Check with the keyboard only and with Narrator. While the review panel is open, the shortcuts still do nothing and give no sign; note whether that confuses. Does Win+V clipboard history keep the captured text? When the "Nothing was pasted" panel appears while you are typing in another window, it must not take the focus: keep typing (Space, Enter) and check the panel's Copy is not pressed and your clipboard is unchanged. A click on Copy must still work.
 5. **Administrator windows, and stored data.** Select text in an elevated window and check the app says so instead of failing silently. Then try a window whose process the app cannot read: an elevated window run as another account (for example, one started by typing an administrator's password at the Windows permission prompt). The app must paste nothing, save nothing to history, leave the clipboard as it was, and show "Windows does not let Fix My Words type into this window." (not the administrator message); the log gets an "elevation" note. Then check what happens if Windows blocks the paste into a higher-trust window: start a fix with Apply instantly in a normal window, and switch to an elevated window with a text box focused before the result arrives. Note whether the app shows "Nothing was pasted" (Windows reported that it refused the key presses) or shows nothing; either way, no text may land in the elevated window and the clipboard must be as it was. Then open `%LOCALAPPDATA%\FixMyWords\history.json` as another Windows user: the folder must be closed to them and the file encrypted. Check start at login in the registry and that turning it off removes it. Finally, force the Ctrl+C read (select more than 50,000 characters) in Outlook, Teams, a Remote Desktop window and a UWP app such as Sticky Notes, then use Copy diagnostics and look for "copy owner" lines: they show where the clipboard owner differs from the target, which decides whether a stricter owner check is safe.
@@ -33,7 +33,7 @@
 `src/FixMyWords.Core` is the cross-platform C# core (net10.0). It holds everything that is not Windows-specific: prompt, commands, errors, the OpenRouter client, the retry rules, text clean-up, the word diff, command import/export, history, safe file storage, the clipboard restore rule, the test-server address rule, the safe shortcut list and the selection length limit. The WinForms shell in `src/FixMyWords.Windows` (tray, hotkey, reading and pasting text, panels, Settings, history, Credential Manager) is built on top of it.
 
 ```sh
-dotnet test windows/tests/FixMyWords.Core.Tests   # 159 tests on 2026-12-04, no network
+dotnet test windows/tests/FixMyWords.Core.Tests   # 297 tests on 2026-12-08, no network
 dotnet build windows/src/FixMyWords.Windows       # compiles on a Mac too; runs only on Windows
 ```
 
@@ -135,7 +135,7 @@ The app passes `DpapiProtector`, so `history.json` is encrypted with DPAPI (Wind
 | Swift file | Status in C# |
 | --- | --- |
 | `AI/AIClient.swift`, `AI/OpenRouterClient.swift`, `AI/PromptBuilder.swift` | Ported. `OpenRouterClient.invalidate()` has no equivalent: the shell owns the `HttpClient`. |
-| `Commands/*` | Ported. As on the Mac, a broken `commands.json` is set aside (`commands.json.bad`) and the built-ins are used. |
+| `Commands/*` | Ported. A broken `commands.json` is set aside and the built-ins are used, but not as on the Mac. The Mac renames it `commands.broken-<ISO time>.json`, so each broken file is kept, and shows an alert. Windows moves it to `commands.json.bad`, replacing any earlier `.bad` file, and shows no message. |
 | `Diff/WordDiff.swift` | Ported with Myers' algorithm. **Known gap:** when several shortest diffs exist, Swift's `difference(from:)` can pick a different one. In 500 random tie-heavy inputs, 447 matched exactly; every one was equally short. The cause was not found: a literal port of the paper's algorithm, with and without common-prefix and common-suffix trimming, forward or reversed, did not match Swift on ties. |
 | `History/HistoryStore.swift` | Ported to the core, and the app uses it with DPAPI encryption (see History). The on/off setting is in the shell's `settings.json`. The Mac sets the file to owner-only (0600); Windows encrypts the file and closes the folder to other users. |
 | `Session/FixFailure.swift` | Ported; messages come from `errors.json` (`windows` entries). |
@@ -184,7 +184,7 @@ The uninstaller asks whether to delete your settings, commands and history in `%
 
 ## Tests
 
-159 core tests passed on a Mac on 2026-12-04. `SharedCasesTests` runs every file in `shared/tests/` against the core: word diff, clean-up, AI streams, sessions (through `FixRunner`), command files and history. Each test also checks a minimum number of cases ran, so an emptied file fails. The shell has no tests and has never run.
+297 core tests passed on a Mac on 2026-12-08. `SharedCasesTests` runs every file in `shared/tests/` against the core: word diff, clean-up, AI streams, sessions (through `FixRunner`), command files and history. Each test also checks a minimum number of cases ran, so an emptied file fails. The shell has no tests and has never run.
 
 
 ## Testing on Windows

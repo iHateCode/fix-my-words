@@ -25,6 +25,10 @@ public sealed class FixRunner(IAiClient ai)
         ModelChoice primary, ModelChoice backup, bool quietRetry = true,
         IProgress<string>? partial = null, CancellationToken cancellationToken = default)
     {
+        // Only whitespace: refuse as "Select some text first." and send nothing, as the Mac does.
+        if (TextCleanup.IsBlank(selection))
+            return new FixResult(FixStatus.Failed, selection, "", Array.Empty<DiffSpan>(), false,
+                FixFailure.From(new CaptureException(CaptureErrorKind.NothingSelected)));
         var edges = TextCleanup.SplitEdges(selection);
         var model = primary;
         var retriedPrimary = !quietRetry;

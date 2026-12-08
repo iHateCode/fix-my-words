@@ -238,6 +238,8 @@ public class FixRunnerTests
         Assert.True(TextCleanup.IsBlank(null));
         Assert.True(TextCleanup.IsBlank(" \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000\u200A\u200B\u2028\u2029\u202F\u205F\u3000"));
         Assert.False(TextCleanup.IsBlank(" a "));
+        Assert.False(TextCleanup.IsBlank("a\u200Bb"));   // a zero-width space between words: still sent
+        Assert.False(TextCleanup.IsBlank("\u00A0word\u00A0"));   // no-break spaces around a word: still sent
         Assert.False(TextCleanup.IsBlank("\uFEFF"));   // zero-width no-break space: not whitespace on the Mac
         Assert.False(TextCleanup.IsBlank("\u180E"));   // Mongolian vowel separator: not whitespace on the Mac
         Assert.False(TextCleanup.IsBlank("\u00AD"));   // soft hyphen

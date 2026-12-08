@@ -30,7 +30,8 @@ public sealed class CommandStore
         try { Commands = Read(File.ReadAllText(_path)).Commands; }
         catch (CommandImportException)
         {
-            // Set a broken file aside, as the Mac app does, so the next save does not overwrite the user's commands.
+            // Set a broken file aside so the next save does not overwrite the user's commands. Unlike the Mac,
+            // one `.bad` file is kept and no message is shown (see the README gap table).
             try { File.Move(_path, _path + ".bad", overwrite: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // unreadable just now: leave it

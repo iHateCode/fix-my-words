@@ -50,7 +50,7 @@ How to read the table:
 | 2.5 | The copy read waits up to 1 s for the clipboard to change. If nothing changes, the app says "Select some text first." | **Differs.** Waits 500 ms. Not stated. | **none** |
 | 2.6 | The clipboard is saved before the copy read and put back after it. Items over 50 MB are not saved. | Same, without the 50 MB rule. **Differs:** Windows also deletes the copied text from Win+V history (best effort). On purpose. | MUI (test19); manual 4 |
 | 2.7 | No selection: "Select some text first." in a panel that closes after 2 s. | Same message and timing (`TrayApp.cs`, `PreviewForm.cs`). | MU, W (message text from `errors.json`) |
-| 2.8 | A selection of only spaces or line breaks counts as no selection. | **Differs.** Only an empty read is refused; spaces alone are sent to the model. Not stated; looks like a bug. | **none** |
+| 2.8 | A selection of only spaces or line breaks counts as no selection: "Select some text first.", and nothing is sent. | Same, in `TextCleanup.IsBlank`, used by `FixRunner.cs` and `TrayApp.cs`. | W (`ClientAndRunnerTests`: `WhitespaceOnlySelectionIsRefusedWithoutARequest`, `IsBlankMatchesTheMacWhitespaceSet`) (Windows only) |
 | 2.9 | Without Accessibility permission, a panel names the setting and offers to open it. | **Differs.** No permission is needed. An administrator window gives a balloon, "Fix My Words can't read text from administrator windows."; a window the app cannot read gives "Windows does not let Fix My Words type into this window." (`ElevationCheck.cs`). On purpose (ADR 0005). | MU, W (errors table); manual 5 |
 
 ## 3. The AI request, models, retry and backup
@@ -233,7 +233,6 @@ How to read the table:
 | 2.4 | Not stated |
 | 2.5 | Not stated |
 | 2.6 | Yes |
-| 2.8 | Not stated; looks like a bug |
 | 2.9 | Yes |
 | 3.8 | Not stated (look only) |
 | 3.13 | Not stated |
@@ -299,4 +298,4 @@ How to read the table:
 
 ## Not checked by anything
 
-1.6, 1.7, 1.10, 1.11, 1.12, 1.14, 2.1, 2.5, 2.8, 3.3, 3.13, 3.20, 3.21, 4.6, 4.8, 4.12, 4.14, 4.16, 4.17, 5.6, 6.3, 7.1, 7.2, 7.6, 7.10, 7.12, 7.13, 8.3, 8.5, 8.6, 8.8, 9.7, 10.1, 10.3, 10.6, 10.7, 10.9, 11.1, 11.2, 12.1, 12.2, 12.3, 12.4, 12.5, 13.4
+1.6, 1.7, 1.10, 1.11, 1.12, 1.14, 2.1, 2.5, 3.3, 3.13, 3.20, 3.21, 4.6, 4.8, 4.12, 4.14, 4.16, 4.17, 5.6, 6.3, 7.1, 7.2, 7.6, 7.10, 7.12, 7.13, 8.3, 8.5, 8.6, 8.8, 9.7, 10.1, 10.3, 10.6, 10.7, 10.9, 11.1, 11.2, 12.1, 12.2, 12.3, 12.4, 12.5, 13.4

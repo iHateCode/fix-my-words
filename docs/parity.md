@@ -1,6 +1,6 @@
 # Mac and Windows parity checklist
 
-This list compares what the Mac app does with what the Windows app does, one behaviour per row. It was written from the code at commit `765312e` (2026-12-08): the Mac app in `FixMyWords/` and `Packages/FixMyWordsCore/`, the Windows app in `windows/src/`, the installer in `windows/installer/`, and the tests on both sides. Where a README and the code disagree, this list follows the code. The Mac app is the reference (ADR 0003).
+This list compares what the Mac app does with what the Windows app does, one behaviour per row. It was written from the code at commit `765312e` (2026-12-08); row 2.8 includes the blank-selection fix (`80f2ddf`). The code read was the Mac app in `FixMyWords/` and `Packages/FixMyWordsCore/`, the Windows app in `windows/src/`, the installer in `windows/installer/`, and the tests on both sides. Where a README and the code disagree, this list follows the code. The Mac app is the reference (ADR 0003).
 
 How to read the table:
 
@@ -76,7 +76,7 @@ How to read the table:
 | 3.17 | When nothing changed, "No changes needed." shows and closes after 1.5 s. | **Differs.** Closes after 2 s. Not stated. | S; MUI (test17) |
 | 3.18 | Apply instantly pastes without review; the panel shows the streaming answer meanwhile. | Same paste. **Differs:** no panel while it runs. Not stated. | S; MUI (test04); W |
 | 3.19 | A debug build can point at a test server with an environment value; any http or https address is taken. A release build ignores it. | Same idea (`FIXMYWORDS_OPENROUTER_BASE_URL`). **Differs:** only https, or http to localhost, is taken (`EndpointPolicy.cs`). On purpose. | W (Windows only) |
-| 3.20 | An unexpected error shows "Something went wrong." in the panel, with Retry. | **Differs.** A tray balloon with no Retry (`TrayApp.cs`). Not stated. | **none** |
+| 3.20 | An unexpected error shows "Something went wrong." in the panel, with Retry. | **Differs.** Same during the AI request ("Something went wrong." in the panel, with Retry). An unexpected error while reading the selection or pasting gives a tray balloon with no Retry (`TrayApp.cs`). Not stated. | **none** |
 | 3.21 | Not applicable. | **Differs.** Windows only: when a test server is set, the tray tooltip adds " (test server)" (`TrayApp.cs`). | **none** |
 
 ## 4. Review panel

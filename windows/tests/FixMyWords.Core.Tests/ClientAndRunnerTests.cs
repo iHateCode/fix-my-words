@@ -204,6 +204,45 @@ public class FixRunnerTests
         Assert.False(r.UsedBackup);
     }
 
+    // Spaces, tabs, line breaks, a no-break space, an em space, a line separator, NEL and a zero-width space:
+    // all whitespace to the Mac's `.whitespacesAndNewlines`.
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("   \t\n")]
+    [InlineData("\r\n\r\n")]
+    [InlineData("\u00A0\u2003")]
+    [InlineData("\u2028\u0085 ")]
+    [InlineData("\u200B")]
+    public async Task WhitespaceOnlySelectionIsRefusedWithoutARequest(string selection)
+    {
+        var ai = new ScriptedAi();   // any call would fail: the script is empty
+        foreach (var instant in new[] { false, true })
+        {
+            var r = await Run(ai, selection, Cmd with { ApplyInstantly = instant });
+            Assert.Equal(FixStatus.Failed, r.Status);
+            Assert.Equal(selection, r.Original);
+            Assert.Equal("", r.Result);
+            Assert.Equal(new FixFailure("Select some text first.", null), r.Failure);
+        }
+        var manual = await Run(ai, selection, quietRetry: false);   // the Retry button
+        Assert.Equal(FixStatus.Failed, manual.Status);
+        Assert.Empty(ai.Models);
+    }
+
+    // The Mac's set, listed on macOS on 2026-12-08: U+0009-000D, 0020, 0085, 00A0, 1680, 2000-200B, 2028, 2029,
+    // 202F, 205F, 3000.
+    [Fact]
+    public void IsBlankMatchesTheMacWhitespaceSet()
+    {
+        Assert.True(TextCleanup.IsBlank(null));
+        Assert.True(TextCleanup.IsBlank(" \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000\u200A\u200B\u2028\u2029\u202F\u205F\u3000"));
+        Assert.False(TextCleanup.IsBlank(" a "));
+        Assert.False(TextCleanup.IsBlank("\uFEFF"));   // zero-width no-break space: not whitespace on the Mac
+        Assert.False(TextCleanup.IsBlank("\u180E"));   // Mongolian vowel separator: not whitespace on the Mac
+        Assert.False(TextCleanup.IsBlank("\u00AD"));   // soft hyphen
+    }
+
     [Fact]
     public async Task UnchangedTextIsNoChanges() =>
         Assert.Equal(FixStatus.NoChanges, (await Run(new ScriptedAi("\"I has a cat\""), "I has a cat")).Status);

@@ -206,7 +206,7 @@ public sealed class TrayApp : ApplicationContext
 
             // Read the selection before any panel opens, so the target keeps focus until then.
             var selected = await _clipboard.ReadSelectionAsync(target.Window);
-            if (string.IsNullOrEmpty(selected))
+            if (Core.TextCleanup.IsBlank(selected))
             {
                 Log.Note("fix", "stopped: nothing selected");
                 await ShowFailureAsync(Core.FixFailure.From(new Core.CaptureException(Core.CaptureErrorKind.NothingSelected)), cursor);

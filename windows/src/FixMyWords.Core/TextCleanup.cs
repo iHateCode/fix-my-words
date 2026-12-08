@@ -24,6 +24,11 @@ public static class TextCleanup
         return s;
     }
 
+    /// True when there is nothing to fix: no text, or only whitespace (spaces, tabs, line breaks and the other
+    /// Unicode whitespace). Matches the Mac, which trims `.whitespacesAndNewlines` and refuses what is left empty.
+    /// That set is .NET's whitespace plus the zero-width space (U+200B), checked on macOS on 2026-12-08.
+    public static bool IsBlank([System.Diagnostics.CodeAnalysis.NotNullWhen(false)] string? s) => s is null || s.All(c => char.IsWhiteSpace(c) || c == '\u200B');
+
     public static Edges SplitEdges(string s)
     {
         var start = 0;

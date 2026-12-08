@@ -16,6 +16,8 @@ We chose this over one cross-platform toolkit because the app runs all day in th
 
 The Mac app is the reference for user-facing behaviour. A user-facing change goes into both apps, or the gap is written down. For example, the key flow on both apps is: paste the key, click Save, then click Test key (Test key works only on a saved key), and nothing, the model list included, is requested from OpenRouter until a key is saved.
 
+The row-by-row list of where the two apps match or differ, and what tests each row, is in [`docs/parity.md`](../parity.md).
+
 ## Not verified
 
 - Nothing has been built or run on Windows. The C# code compiled and its tests ran only on a Mac.

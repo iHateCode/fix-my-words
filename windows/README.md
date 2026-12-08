@@ -11,6 +11,7 @@
 - `installer/`, `publish/`, `scripts/publish.ps1`: an Inno Setup script and publish profiles.
 - `.github/workflows/windows.yml`: the CI build, test and package jobs.
 - The shared data files and test cases in `shared/`, and three decision records (`docs/adr/0003` to `0005`).
+- `docs/parity.md`: a row-by-row checklist of where the Mac and Windows apps match or differ, and what tests each row.
 
 **What has been built and tested, and what has not (2026-12-04).**
 

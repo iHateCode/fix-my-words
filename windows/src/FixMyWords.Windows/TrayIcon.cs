@@ -1,43 +1,22 @@
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
-using System.Runtime.InteropServices;
+using System.Reflection;
 
 namespace FixMyWords.Windows;
 
-/// <summary>Draws the tray icon in code: a blue rounded square with a white F.</summary>
+/// <summary>Loads the embedded multi-size Fix My Words icon for the system tray and dialog windows.</summary>
 public static class TrayIcon
 {
-    public static Icon Create()
-    {
-        using var bitmap = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using var path = new GraphicsPath();
-            const int r = 8;
-            path.AddArc(1, 1, r * 2, r * 2, 180, 90);
-            path.AddArc(31 - r * 2, 1, r * 2, r * 2, 270, 90);
-            path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90);
-            path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
-            path.CloseFigure();
-            using var fill = new SolidBrush(Color.FromArgb(0x2B, 0x6C, 0xE0));
-            g.FillPath(fill, path);
-            using var font = new Font("Segoe UI", 17, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("F", font, Brushes.White, new RectangleF(0, 1, 32, 32), format);
-        }
-        // Clone so the icon owns its own handle, then free the handle GetHicon made: Icon.FromHandle does
-        // not own it, so disposing the temporary icon would not.
-        var handle = bitmap.GetHicon();
-        try
-        {
-            using var temp = Icon.FromHandle(handle);
-            return (Icon)temp.Clone();
-        }
-        finally { DestroyIcon(handle); }
-    }
+    private const string ResourceName = "FixMyWords.ico";
 
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr handle);
+    /// <summary>Shared multi-size app icon for window title bars and Alt+Tab.</summary>
+    public static Icon AppIcon { get; } = Load(null);
+
+    /// <summary>Creates a DPI-matched icon for the system tray.</summary>
+    public static Icon Create() => Load(SystemInformation.SmallIconSize);
+
+    private static Icon Load(Size? size)
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException($"Missing embedded icon resource '{ResourceName}'.");
+        return size is { } s ? new Icon(stream, s) : new Icon(stream);
+    }
 }

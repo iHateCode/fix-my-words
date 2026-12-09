@@ -15,6 +15,7 @@ public sealed class HistoryForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.HistoryTitle;
+        Icon = TrayIcon.AppIcon;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(640, 450);
 

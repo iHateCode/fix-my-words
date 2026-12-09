@@ -59,6 +59,7 @@ public sealed class SettingsForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.SettingsTitle;
+        Icon = TrayIcon.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;

@@ -44,6 +44,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
+SetupIconFile=..\src\FixMyWords.Windows\FixMyWords.ico
 OutputDir={#OutDir}
 OutputBaseFilename=FixMyWords-{#AppVersion}-setup
 Compression=lzma2

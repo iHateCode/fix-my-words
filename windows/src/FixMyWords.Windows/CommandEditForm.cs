@@ -14,7 +14,7 @@ public sealed class CommandEditForm : Form
     };
     private readonly Label _counter = new()
     {
-        Left = 12, Top = 190, Width = 396, Height = 18,
+        Left = 12, Top = 190, AutoSize = true,
         ForeColor = SystemColors.GrayText,
         AccessibleRole = AccessibleRole.StaticText,
     };
@@ -57,7 +57,6 @@ public sealed class CommandEditForm : Form
 
         _name.Named(Strings.LabelName);
         _instruction.Named(Strings.LabelInstruction);
-        _counter.Named(Strings.AccessInstructionCount);
         _instant.Named(Strings.ApplyInstantly);
         ok.Named(Strings.Save);
         cancel.Named(Strings.Cancel);
@@ -78,24 +77,28 @@ public sealed class CommandEditForm : Form
     {
         if (_trimming) return;
         var text = _instruction.Text;
-        var count = Core.WordDiff.CharacterCount(text);
-        if (count > Core.CommandStore.MaxInstructionLength)
+        var trimmed = Core.CommandStore.TrimInstruction(text, out var count);
+        if (!ReferenceEquals(trimmed, text))
         {
             var caret = _instruction.SelectionStart;
-            var trimmed = Core.CommandStore.TrimInstruction(text);
             _trimming = true;
             try
             {
                 _instruction.Text = trimmed;
                 _instruction.SelectionStart = Math.Min(caret, trimmed.Length);
+                _instruction.ScrollToCaret();
             }
             finally { _trimming = false; }
-            count = Core.CommandStore.MaxInstructionLength;
         }
         UpdateCounter(count);
     }
 
-    private void UpdateCounter(int count) => _counter.Text = Strings.InstructionCount(count, Core.CommandStore.MaxInstructionLength);
+    private void UpdateCounter(int count)
+    {
+        var text = Strings.InstructionCount(count, Core.CommandStore.MaxInstructionLength);
+        _counter.Text = text;
+        _counter.AccessibleName = $"{Strings.AccessInstructionCount}: {text}";
+    }
 
     private void Accept()
     {

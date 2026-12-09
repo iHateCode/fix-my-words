@@ -88,6 +88,11 @@ public class CatalogueTests
         Assert.True(noneSaved.Enabled);
         Assert.True(noneSaved.IncludeNotSent);
         Assert.Null(noneSaved.Selected);
+
+        var blankSaved = ThinkingOptions.For(empty, "openai/gpt-6-luna", "");
+        Assert.True(blankSaved.Enabled);
+        Assert.True(blankSaved.IncludeNotSent);
+        Assert.Null(blankSaved.Selected);
     }
 
     [Fact]
@@ -102,6 +107,10 @@ public class CatalogueTests
         Assert.True(got.IncludeNotSent);
         Assert.Contains("future-level", got.Levels);
         Assert.Equal("future-level", got.Selected);
+
+        var standard = ThinkingOptions.For(catalogue, "custom/model", "high");
+        Assert.Equal(CatalogueModel.AllEfforts, standard.Levels);
+        Assert.Equal("high", standard.Selected);
     }
 
     [Fact]
@@ -111,6 +120,7 @@ public class CatalogueTests
         {
             ["a/reason"] = new() { Id = "a/reason", Name = "R", Reasoning = new() { SupportedEfforts = new() { "high", "low" } } },
             ["b/plain"] = new() { Id = "b/plain", Name = "P", Reasoning = null },
+            ["c/empty"] = new() { Id = "c/empty", Name = "E", Reasoning = new() { SupportedEfforts = new() } },
         };
 
         var kept = ThinkingOptions.For(catalogue, "a/reason", "high");
@@ -122,10 +132,17 @@ public class CatalogueTests
         var fallback = ThinkingOptions.For(catalogue, "a/reason", "max");
         Assert.Equal("low", fallback.Selected);
 
+        var defaultWhenNull = ThinkingOptions.For(catalogue, "a/reason", null);
+        Assert.Equal("low", defaultWhenNull.Selected);
+
         var plain = ThinkingOptions.For(catalogue, "b/plain", "high");
         Assert.False(plain.Enabled);
         Assert.False(plain.IncludeNotSent);
         Assert.Empty(plain.Levels);
         Assert.Null(plain.Selected);
+
+        var emptyEfforts = ThinkingOptions.For(catalogue, "c/empty", "high");
+        Assert.False(emptyEfforts.Enabled);
+        Assert.Null(emptyEfforts.Selected);
     }
 }

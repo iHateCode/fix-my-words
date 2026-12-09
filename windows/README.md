@@ -96,7 +96,7 @@ FixResult r = await runner.RunAsync(
 
 - `BuiltInCommands.All`, `BuiltInCommands.DefaultFor(builtInId)`.
 - `Command(Id, Name, Instruction, ApplyInstantly, BuiltInId)` is a record (`with` to edit). JSON is the same shape as the Mac file.
-- `CommandStore(directory)`: `Commands`, `Save`, `ResetToDefault`, `ImportFile(path)` (replaces the list), `ExportFile(path)`. Import throws `CommandImportException` (`Kind`: `UnsupportedVersion`, `Empty`, `InvalidCommand`, `NotACommandFile`). Import refuses a file that leaves out a required field (`version`, `commands`, or a command's `id`, `name`, `instruction`, `applyInstantly`) or has a null one, as the shared cases require; a bad file gives a `CommandImportException`, never a crash. A missing `commands.json` starts from the built-ins; a broken one is moved to `commands.json.bad` and the built-ins are used. Saves are atomic (`StoredFile`).
+- `CommandStore(directory)`: `Commands`, `Save`, `ResetToDefault`, `ImportFile(path)` (replaces the list), `ExportFile(path)`, `TrimInstruction(text)` (caps to `MaxInstructionLength` text elements). Import throws `CommandImportException` (`Kind`: `UnsupportedVersion`, `Empty`, `InvalidCommand`, `NotACommandFile`). Import refuses a file that leaves out a required field (`version`, `commands`, or a command's `id`, `name`, `instruction`, `applyInstantly`) or has a null one, as the shared cases require; a bad file gives a `CommandImportException`, never a crash. A missing `commands.json` starts from the built-ins; a broken one is moved to `commands.json.bad` and the built-ins are used. Saves are atomic (`StoredFile`).
 
 ## History
 
@@ -119,7 +119,7 @@ The app passes `DpapiProtector`, so `history.json` is encrypted with DPAPI (Wind
 
 `OpenRouterCatalogue(HttpClient, OpenRouterSettings?)`:
 
-- `ModelsAsync()` returns `IReadOnlyList<CatalogueModel>` sorted by name (ordinal). `CatalogueModel`: `Id`, `Name`, `Efforts` (the thinking levels to offer), `DefaultEffort`, `CatalogueModel.AllEfforts`.
+- `ModelsAsync()` returns `IReadOnlyList<CatalogueModel>` sorted by name (ordinal). `CatalogueModel`: `Id`, `Name`, `Efforts` (the thinking levels to offer), `DefaultEffort`, `CatalogueModel.AllEfforts`. `ThinkingOptions.For(catalogue, modelId, saved)` decides what the Settings thinking box offers and selects (keeping any saved level and offering "Not sent" plus all levels when the catalogue is empty or the model is unknown).
 - `TestKeyAsync(apiKey)` returns normally for a working key. Otherwise it throws `AiException` (401, 402, 429; any other status is `Server`). A network failure surfaces as `HttpRequestException`, as on the Mac, where `FixFailure.From` gives "Something went wrong.".
 
 ## Differences from the Mac app (the Mac is the reference, ADR 0003)

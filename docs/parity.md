@@ -168,7 +168,7 @@ How to read the table:
 | 9.4 | Search covers the original and the result, ignoring capitals, not the command name. | Same. | S |
 | 9.5 | The History window lists command, date, original and result, each with a Copy button, and can stay open beside other windows. | **Differs.** A blocking dialog with a list and a detail box, and no Copy buttons. Not stated. | MUI (test10) (Mac only) |
 | 9.6 | Clear history, with a confirmation, is in Settings → General. | **Differs.** In the History window, with a confirmation. Not stated. | S (clear) |
-| 9.7 | With history off, saved entries are still listed. "No fixes yet" shows only when there are none. | Same: `HistoryForm.cs` lists saved entries when history is off and shows no "History is off" notice. | **none** |
+| 9.7 | With history off, saved entries are still listed. "No fixes yet" shows only when there are none. | Saved entries are still listed and there is no "History is off" notice (`HistoryForm.cs`). **Differs (small):** when there are no entries, Windows shows a blank list with no "No fixes yet" text. Not stated. | **none** |
 | 9.8 | The history file is plain text readable only by the user. | **Differs.** Encrypted for the user, in a folder closed to others. On purpose (ADR 0005). | W; manual 5 |
 | 9.9 | An unreadable history file counts as empty and is overwritten by the next save. | **Differs.** It is set aside as `history.json.bad`, never overwritten. On purpose (ADR 0005). | S (broken-file); W |
 
@@ -272,6 +272,7 @@ How to read the table:
 | 9.3 | Not stated |
 | 9.5 | Not stated |
 | 9.6 | Not stated |
+| 9.7 | Not stated |
 | 9.8 | Yes |
 | 9.9 | Yes |
 | 10.2 | Not stated |

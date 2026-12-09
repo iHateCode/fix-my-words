@@ -19,13 +19,23 @@ public sealed class CommandStore
     public const int MaxInstructionLength = 4_000;
 
     /// Truncates an instruction to at most <see cref="MaxInstructionLength"/> text elements (the same unit import counts).
-    public static string TrimInstruction(string text) => TrimToTextElements(text, MaxInstructionLength);
+    public static string TrimInstruction(string text) => TrimToTextElements(text, MaxInstructionLength, out _);
 
-    internal static string TrimToTextElements(string text, int maxElements)
+    /// Single bounded pass: returns the instruction capped at <see cref="MaxInstructionLength"/> text elements and its final count.
+    public static string TrimInstruction(string text, out int count) => TrimToTextElements(text, MaxInstructionLength, out count);
+
+    internal static string TrimToTextElements(string text, int maxElements, out int count)
     {
+        count = 0;
         if (string.IsNullOrEmpty(text) || maxElements <= 0) return "";
-        var info = new System.Globalization.StringInfo(text);
-        return info.LengthInTextElements <= maxElements ? text : info.SubstringByTextElements(0, maxElements);
+        var index = 0;
+        while (index < text.Length)
+        {
+            if (count == maxElements) return text[..index];
+            index += System.Globalization.StringInfo.GetNextTextElementLength(text, index);
+            count++;
+        }
+        return text;
     }
 
     private readonly string _path;

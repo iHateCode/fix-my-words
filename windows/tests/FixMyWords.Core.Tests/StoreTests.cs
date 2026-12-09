@@ -111,14 +111,26 @@ public class CommandStoreTests
 
         // One more emoji trims cleanly on the text-element boundary without splitting a surrogate pair or ZWJ cluster.
         var over = fourThousandEmoji + "👨‍👩‍👧‍👦";
-        var trimmed = CommandStore.TrimInstruction(over);
+        var trimmed = CommandStore.TrimInstruction(over, out var trimmedCount);
         Assert.Equal(fourThousandEmoji, trimmed);
+        Assert.Equal(CommandStore.MaxInstructionLength, trimmedCount);
         Assert.Equal(CommandStore.MaxInstructionLength, WordDiff.CharacterCount(trimmed));
 
         // Combining marks, ZWJ family emoji and CRLF each count as one text element.
         var mixed = "e\u0301👨‍👩‍👧‍👦\r\nx";
-        Assert.Equal("e\u0301👨‍👩‍👧‍👦\r\n", CommandStore.TrimToTextElements(mixed, 3));
-        Assert.Equal(3, WordDiff.CharacterCount(CommandStore.TrimToTextElements(mixed, 3)));
+        Assert.Equal("e\u0301👨‍👩‍👧‍👦\r\n", CommandStore.TrimToTextElements(mixed, 3, out var mixedCount));
+        Assert.Equal(3, mixedCount);
+        Assert.Equal(3, WordDiff.CharacterCount(CommandStore.TrimToTextElements(mixed, 3, out _)));
+
+        // Boundary cases: empty input, zero cap, and under-limit passthrough.
+        Assert.Equal("", CommandStore.TrimToTextElements("", 3, out var emptyCount));
+        Assert.Equal(0, emptyCount);
+        Assert.Equal("", CommandStore.TrimToTextElements("abc", 0, out var zeroCount));
+        Assert.Equal(0, zeroCount);
+        const string under = "abc";
+        var same = CommandStore.TrimToTextElements(under, 5, out var underCount);
+        Assert.Same(under, same);
+        Assert.Equal(3, underCount);
     }
 
     [Fact]

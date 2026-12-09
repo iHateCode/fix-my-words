@@ -37,6 +37,16 @@ public readonly record struct TargetInfo(IntPtr Window, IntPtr Focus, Point? Car
         return Focus == IntPtr.Zero || Query(Window)?.hwndFocus == Focus;
     }
 
+    /// <summary>
+    /// True when the target window's thread is in bare menu-bar mode (for example after releasing Alt in an Alt-based
+    /// shortcut) and not in a real dropdown or context menu.
+    /// </summary>
+    public static bool IsInMenuBarMode(IntPtr window)
+    {
+        if (Query(window) is not { } info) return false;
+        return (info.flags & GUI_INMENUMODE) != 0 && (info.flags & GUI_POPUPMENUMODE) == 0;
+    }
+
     private static GUITHREADINFO? Query(IntPtr window)
     {
         if (window == IntPtr.Zero) return null;

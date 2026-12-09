@@ -30,6 +30,17 @@ public sealed class ClipboardService
     private static readonly ushort[] StrayKeys = { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN };
 
     /// <summary>
+    /// When Alt is held as a global shortcut fires, Windows swallows the letter key so the target app only sees
+    /// Alt down and Alt up — which activates the app's File/Edit menu bar and steals the next Ctrl+C. Tapping a
+    /// harmless unassigned key while Alt is still down cancels that lone-Alt menu trigger.
+    /// </summary>
+    public static void MaskAltMenu()
+    {
+        if ((GetAsyncKeyState(VK_MENU) & 0x8000) == 0) return;
+        SendTap(VK_MENU_MASK);
+    }
+
+    /// <summary>
     /// Returns the selected text, or null when nothing was selected. Tries UI Automation first, which
     /// leaves the clipboard alone, then falls back to a guarded Ctrl+C. Any clipboard change after the
     /// Ctrl+C is taken as the copy, even one from another app (see NoteClipboardOwner).
@@ -43,6 +54,7 @@ public sealed class ClipboardService
         }
         Log.Info("read", "UIAutomation gave no text; trying Ctrl+C");
         if (!await WaitForKeysUpAsync()) { Log.Note("read", "Ctrl+C skipped: a modifier key stayed down"); return null; }
+        await ExitMenuBarModeAsync(targetWindow);
 
         var saved = Save();
         try
@@ -50,8 +62,8 @@ public sealed class ClipboardService
             var before = GetClipboardSequenceNumber();
             SendChord(VK_CONTROL, VK_C);
 
-            // Wait for the other app to write the clipboard. No change means no selection.
-            for (var i = 0; i < 25 && GetClipboardSequenceNumber() == before; i++)
+            // Wait up to 1 s for the other app to write the clipboard (matches the Mac). No change means no selection.
+            for (var i = 0; i < 50 && GetClipboardSequenceNumber() == before; i++)
                 await Task.Delay(20);
             if (GetClipboardSequenceNumber() == before) { Log.Note("read", "Ctrl+C changed nothing on the clipboard"); return null; }
             NoteClipboardOwner(targetWindow);
@@ -142,6 +154,32 @@ public sealed class ClipboardService
         data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
         data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]));
         data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
+    }
+
+    // Fallback if Alt was released faster than MaskAltMenu ran and the target app is already sitting in menu-bar mode:
+    // exit menu-bar mode before Ctrl+C so the copy reaches the editor rather than the File/Edit menu.
+    private static async Task ExitMenuBarModeAsync(IntPtr targetWindow)
+    {
+        if (!TargetInfo.IsInMenuBarMode(targetWindow)) return;
+        PostMessage(targetWindow, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+        await Task.Delay(20);
+        if (TargetInfo.IsInMenuBarMode(targetWindow))
+        {
+            // Consumed strictly by the active menu-bar loop; never sent unless GUI_INMENUMODE is confirmed.
+            SendTap(VK_ESCAPE);
+            await Task.Delay(20);
+        }
+        Log.Note("read", "exited menu bar mode before Ctrl+C");
+    }
+
+    private static void SendTap(ushort vk)
+    {
+        var inputs = new[]
+        {
+            new INPUT { type = INPUT_KEYBOARD, u = new InputUnion { ki = new KEYBDINPUT { wVk = vk } } },
+            new INPUT { type = INPUT_KEYBOARD, u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } } },
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
     // Stray-key guard: SendInput does not reset keys already held, and the hotkey's own modifiers may still be down.

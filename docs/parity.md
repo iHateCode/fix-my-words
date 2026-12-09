@@ -47,7 +47,7 @@ How to read the table:
 | 2.2 | The selection is read through Accessibility. Chrome, Edge, Teams and other Chromium or Electron apps use a guarded ⌘C instead. | **Differs.** UI Automation is tried in every app; there is no app list. The guarded Ctrl+C runs when UI Automation gives nothing or takes over 800 ms (`UiaSelection.cs`). On purpose. | MUI (test19); manual 3 |
 | 2.3 | An Accessibility read has no length limit. | **Differs.** Over 50,000 characters the app uses Ctrl+C, because UI Automation can cut text short silently (`SelectionLimit.cs`). On purpose. | W (`SelectionLimitTests`); manual 3 |
 | 2.4 | The copy read first waits up to 1 s for held keys to be released, then copies anyway. | **Differs.** If a key is still held after 1 s, Windows stops instead and shows "Select some text first." (`ClipboardService.cs`). Not stated. | manual 4 (Windows only) |
-| 2.5 | The copy read waits up to 1 s for the clipboard to change. If nothing changes, the app says "Select some text first." | **Differs.** Waits 500 ms. Not stated. | **none** |
+| 2.5 | The copy read waits up to 1 s for the clipboard to change. If nothing changes, the app says "Select some text first." | Same (`ClipboardService.cs`). | **none** |
 | 2.6 | The clipboard is saved before the copy read and put back after it. Items over 50 MB are not saved. | Same, without the 50 MB rule. **Differs:** Windows also deletes the copied text from Win+V history (best effort). On purpose. | MUI (test19); manual 4 |
 | 2.7 | No selection: "Select some text first." in a panel that closes after 2 s. | Same message and timing (`TrayApp.cs`, `PreviewForm.cs`). | MU, W (message text from `errors.json`) |
 | 2.8 | A selection of only spaces or line breaks counts as no selection: "Select some text first.", and nothing is sent. | Same, in `TextCleanup.IsBlank`, used by `FixRunner.cs` and `TrayApp.cs`. | W (`ClientAndRunnerTests`: `WhitespaceOnlySelectionIsRefusedWithoutARequest`, `IsBlankMatchesTheMacWhitespaceSet`) (Windows only) |
@@ -231,7 +231,6 @@ How to read the table:
 | 2.2 | Yes |
 | 2.3 | Yes |
 | 2.4 | Not stated |
-| 2.5 | Not stated |
 | 2.6 | Yes |
 | 2.9 | Yes |
 | 3.8 | Not stated (look only) |

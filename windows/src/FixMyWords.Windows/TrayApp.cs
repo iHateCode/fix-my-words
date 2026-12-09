@@ -192,6 +192,9 @@ public sealed class TrayApp : ApplicationContext
                 case WindowAccess.Unreadable: Log.Note("fix", "stopped: target window cannot be read"); Notify(Strings.ProtectedWindow); return;
             }
 
+            // Prevent an Alt-based shortcut from locking the target app onto its File/Edit menu bar on Alt release.
+            ClipboardService.MaskAltMenu();
+
             // Panels open at the text caret when the app reports one, else at the mouse.
             NativeMethods.GetCursorPos(out var p);
             var cursor = target.Caret ?? new Point(p.X, p.Y);
@@ -210,6 +213,7 @@ public sealed class TrayApp : ApplicationContext
             {
                 Log.Note("fix", "stopped: nothing selected");
                 await ShowFailureAsync(Core.FixFailure.From(new Core.CaptureException(Core.CaptureErrorKind.NothingSelected)), cursor);
+                RestoreFocus(target);
                 return;
             }
 
@@ -220,6 +224,7 @@ public sealed class TrayApp : ApplicationContext
                 if (picker.ShowDialog() != DialogResult.OK || picker.Chosen is not { } chosen)
                 {
                     Log.Note("fix", "command picker closed without a choice");
+                    RestoreFocus(target);
                     return;
                 }
                 command = chosen;
@@ -244,6 +249,7 @@ public sealed class TrayApp : ApplicationContext
     {
         using var cts = new CancellationTokenSource();
         PreviewForm? panel = null;
+        var restoreFocus = false;
         try
         {
             // Apply instantly: no panel while it runs; the result is pasted without a review.
@@ -263,7 +269,7 @@ public sealed class TrayApp : ApplicationContext
                 result = await _engine.FixAsync(selected, command, key, quietRetry,
                     panel is null ? null : new Progress<string>(panel.ShowPartial), cts.Token);
             }
-            catch (OperationCanceledException) { Log.Note("fix", $"cancelled by the user ms={clock.ElapsedMilliseconds}"); return null; } // user cancelled while it streamed
+            catch (OperationCanceledException) { Log.Note("fix", $"cancelled by the user ms={clock.ElapsedMilliseconds}"); restoreFocus = true; return null; } // user cancelled while it streamed
             catch (Exception e)
             {
                 Log.Error("fix", e);
@@ -303,11 +309,25 @@ public sealed class TrayApp : ApplicationContext
                 Log.Info("review", "Copy pressed; result put on the clipboard");
                 _clipboard.CopyText(result.Result);
                 _history.Add(selected, result.Result, command.Name);
+                restoreFocus = true;
             }
-            else Log.Info("review", "Discard pressed");
+            else
+            {
+                Log.Info("review", "Discard pressed");
+                restoreFocus = true;
+            }
             return null;
         }
-        finally { panel?.Dispose(); }
+        finally
+        {
+            panel?.Dispose();
+            if (restoreFocus) RestoreFocus(target);
+        }
+    }
+
+    private static void RestoreFocus(TargetInfo target)
+    {
+        if (target.Window != IntPtr.Zero) NativeMethods.SetForegroundWindow(target.Window);
     }
 
     /// <summary>

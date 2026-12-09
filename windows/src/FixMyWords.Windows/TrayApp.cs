@@ -38,7 +38,7 @@ public sealed class TrayApp : ApplicationContext
         // window holding the selection cannot be found reliably. The hotkey is the way to fix text.
         _hint = new ToolStripMenuItem { Enabled = false };
         menu.Items.Add(_hint);
-        menu.Items.Add(Strings.MenuHistory, null, (_, _) => { using var f = new HistoryForm(_history, _settings); f.ShowDialog(); });
+        menu.Items.Add(Strings.MenuHistory, null, (_, _) => { using var f = new HistoryForm(_history); f.ShowDialog(); });
         menu.Items.Add(Strings.MenuSettings, null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Strings.MenuAbout, null, (_, _) => { using var f = new AboutForm(); f.ShowDialog(); });

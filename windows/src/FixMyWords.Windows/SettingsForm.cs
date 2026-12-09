@@ -43,9 +43,9 @@ public sealed class SettingsForm : Form
 
     private static ComboBox Thinking(int top) => new() { Left = 222, Top = top, Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
 
-    private sealed record Level(string Id)
+    private sealed record Level(string? Id)
     {
-        public override string ToString() => Strings.Thinking(Id);
+        public override string ToString() => Id is null ? Strings.ThinkingNotSent : Strings.Thinking(Id);
     }
 
     public SettingsForm(AppSettings settings, Core.CommandStore store, Core.HistoryStore history, HttpClient http, Core.OpenRouterSettings openRouter, bool needKey = false)
@@ -162,24 +162,25 @@ public sealed class SettingsForm : Form
     }
 
     // Fills the thinking box with the levels this model offers, as the Mac settings do.
-    // Not offered (or the list not loaded): the box is disabled and no level is sent for a model the user chose.
+    // When the model list has not loaded (or the model is unknown), every level plus "Not sent" is offered and
+    // the saved level is kept. Only a known model with no reasoning support disables the box ("Not offered").
     private void ShowLevels(ComboBox model, ComboBox thinking, string defaultId, string? saved)
     {
         var id = model.Text.Trim().Length > 0 ? model.Text.Trim() : defaultId;
+        var options = Core.ThinkingOptions.For(_catalogue, id, saved);
         thinking.Items.Clear();
-        if (_catalogue.TryGetValue(id, out var m) && m.Efforts.Count > 0)
-        {
-            foreach (var level in m.Efforts) thinking.Items.Add(new Level(level));
-            var wanted = saved != null && m.Efforts.Contains(saved) ? saved : m.DefaultEffort;
-            thinking.SelectedItem = thinking.Items.Cast<Level>().FirstOrDefault(l => l.Id == wanted);
-            thinking.Enabled = true;
-        }
-        else
+        if (!options.Enabled)
         {
             thinking.Items.Add(Strings.ThinkingNotOffered);
             thinking.SelectedIndex = 0;
             thinking.Enabled = false;
+            return;
         }
+        if (options.IncludeNotSent) thinking.Items.Add(new Level(null));
+        foreach (var level in options.Levels) thinking.Items.Add(new Level(level));
+        thinking.SelectedItem = thinking.Items.Cast<Level>().FirstOrDefault(l => l.Id == options.Selected);
+        if (thinking.SelectedIndex < 0 && thinking.Items.Count > 0) thinking.SelectedIndex = 0;
+        thinking.Enabled = true;
     }
 
     private string? ChosenLevel(ComboBox thinking) => thinking.Enabled && thinking.SelectedItem is Level l ? l.Id : null;
@@ -244,12 +245,12 @@ public sealed class SettingsForm : Form
             var ids = models.Select(m => (object)m.Id).ToArray();
             _primary.Items.AddRange(ids);
             _backup.Items.AddRange(ids);
-            ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, _settings.PrimaryEffort);
-            ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, _settings.BackupEffort);
+            ShowLevels(_primary, _primaryThinking, Core.ModelChoice.DefaultPrimary.Id, ChosenLevel(_primaryThinking));
+            ShowLevels(_backup, _backupThinking, Core.ModelChoice.DefaultBackup.Id, ChosenLevel(_backupThinking));
         }
         catch (Exception e)
         {
-            Log.Error("model list", e); // offline: the boxes stay free text and the thinking boxes stay off
+            Log.Error("model list", e); // offline: the boxes stay free text and keep any saved thinking level
             if (!IsDisposed)
             {
                 _guide.Text = Strings.GuideModelListFailed;

@@ -9,12 +9,20 @@ public sealed class CommandEditForm : Form
     private readonly TextBox _instruction = new()
     {
         Left = 12, Top = 76, Width = 396, Height = 110, Multiline = true, ScrollBars = ScrollBars.Vertical,
-        MaxLength = Core.CommandStore.MaxInstructionLength,
+        // Cap is enforced in text elements (matching CommandStore.Read), not UTF-16 units; 0 removes WinForms' 32,767 cap.
+        MaxLength = 0,
     };
-    private readonly CheckBox _instant = new() { Left = 12, Top = 194, Width = 396, Text = Strings.ApplyInstantly };
+    private readonly Label _counter = new()
+    {
+        Left = 12, Top = 190, Width = 396, Height = 18,
+        ForeColor = SystemColors.GrayText,
+        AccessibleRole = AccessibleRole.StaticText,
+    };
+    private readonly CheckBox _instant = new() { Left = 12, Top = 214, Width = 396, Text = Strings.ApplyInstantly };
     private readonly ShortcutBox _hotkey;
     private readonly IReadOnlySet<string> _taken;
     private readonly Core.Command? _existing;
+    private bool _trimming;
 
     public Core.Command Result { get; private set; } = new();
 
@@ -32,21 +40,24 @@ public sealed class CommandEditForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(420, 352);
+        ClientSize = new Size(420, 372);
 
-        _hotkey = new ShortcutBox(Strings.LabelCommandShortcut, hotkeyLabel) { Left = 12, Top = 244, AllowEmpty = true, Taken = taken };
+        _hotkey = new ShortcutBox(Strings.LabelCommandShortcut, hotkeyLabel) { Left = 12, Top = 264, AllowEmpty = true, Taken = taken };
         _name.Text = existing?.Name ?? "";
         _instruction.Text = existing?.Instruction ?? "";
         _instant.Checked = existing?.ApplyInstantly ?? false;
+        UpdateCounter(Core.WordDiff.CharacterCount(_instruction.Text));
+        _instruction.TextChanged += (_, _) => OnInstructionChanged();
 
-        var ok = new Button { Text = Strings.Save, Left = 252, Top = 312, Width = 75 };
-        var cancel = new Button { Text = Strings.Cancel, Left = 333, Top = 312, Width = 75, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = Strings.Save, Left = 252, Top = 332, Width = 75 };
+        var cancel = new Button { Text = Strings.Cancel, Left = 333, Top = 332, Width = 75, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) => Accept();
         AcceptButton = ok;
         CancelButton = cancel;
 
         _name.Named(Strings.LabelName);
         _instruction.Named(Strings.LabelInstruction);
+        _counter.Named(Strings.AccessInstructionCount);
         _instant.Named(Strings.ApplyInstantly);
         ok.Named(Strings.Save);
         cancel.Named(Strings.Cancel);
@@ -56,11 +67,35 @@ public sealed class CommandEditForm : Form
         {
             new Label { Left = 12, Top = 10, AutoSize = true, Text = Strings.LabelName }, _name,
             new Label { Left = 12, Top = 58, AutoSize = true, Text = Strings.LabelInstruction }, _instruction,
+            _counter,
             _instant,
-            new Label { Left = 12, Top = 226, AutoSize = true, Text = Strings.LabelCommandShortcut }, _hotkey,
+            new Label { Left = 12, Top = 246, AutoSize = true, Text = Strings.LabelCommandShortcut }, _hotkey,
             ok, cancel,
         });
     }
+
+    private void OnInstructionChanged()
+    {
+        if (_trimming) return;
+        var text = _instruction.Text;
+        var count = Core.WordDiff.CharacterCount(text);
+        if (count > Core.CommandStore.MaxInstructionLength)
+        {
+            var caret = _instruction.SelectionStart;
+            var trimmed = Core.CommandStore.TrimInstruction(text);
+            _trimming = true;
+            try
+            {
+                _instruction.Text = trimmed;
+                _instruction.SelectionStart = Math.Min(caret, trimmed.Length);
+            }
+            finally { _trimming = false; }
+            count = Core.CommandStore.MaxInstructionLength;
+        }
+        UpdateCounter(count);
+    }
+
+    private void UpdateCounter(int count) => _counter.Text = Strings.InstructionCount(count, Core.CommandStore.MaxInstructionLength);
 
     private void Accept()
     {
@@ -74,7 +109,7 @@ public sealed class CommandEditForm : Form
         Result = (_existing ?? new Core.Command()) with
         {
             Name = _name.Text.Trim(),
-            Instruction = _instruction.Text,
+            Instruction = Core.CommandStore.TrimInstruction(_instruction.Text),
             ApplyInstantly = _instant.Checked,
         };
         HotkeyLabel = label;

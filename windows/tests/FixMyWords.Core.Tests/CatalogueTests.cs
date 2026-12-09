@@ -73,4 +73,59 @@ public class CatalogueTests
         Assert.Equal(kind, ex.Kind);
         Assert.Equal(message, FixFailure.From(ex).Message);
     }
+
+    [Fact]
+    public void ThinkingOptionsKeepsSavedLevelWhenCatalogueIsEmpty()
+    {
+        var empty = new Dictionary<string, CatalogueModel>();
+        var got = ThinkingOptions.For(empty, "openai/gpt-6-luna", "high");
+        Assert.True(got.Enabled);
+        Assert.True(got.IncludeNotSent);
+        Assert.Equal(CatalogueModel.AllEfforts, got.Levels);
+        Assert.Equal("high", got.Selected);
+
+        var noneSaved = ThinkingOptions.For(empty, "openai/gpt-6-luna", null);
+        Assert.True(noneSaved.Enabled);
+        Assert.True(noneSaved.IncludeNotSent);
+        Assert.Null(noneSaved.Selected);
+    }
+
+    [Fact]
+    public void ThinkingOptionsForUnknownModelOffersNotSentAndKeepsCustomSavedLevel()
+    {
+        var catalogue = new Dictionary<string, CatalogueModel>
+        {
+            ["a/one"] = new() { Id = "a/one", Name = "One", Reasoning = new() { SupportedEfforts = new() { "high", "low" } } },
+        };
+        var got = ThinkingOptions.For(catalogue, "custom/model", "future-level");
+        Assert.True(got.Enabled);
+        Assert.True(got.IncludeNotSent);
+        Assert.Contains("future-level", got.Levels);
+        Assert.Equal("future-level", got.Selected);
+    }
+
+    [Fact]
+    public void ThinkingOptionsForKnownModelRespectsSupportedEffortsAndNoReasoning()
+    {
+        var catalogue = new Dictionary<string, CatalogueModel>
+        {
+            ["a/reason"] = new() { Id = "a/reason", Name = "R", Reasoning = new() { SupportedEfforts = new() { "high", "low" } } },
+            ["b/plain"] = new() { Id = "b/plain", Name = "P", Reasoning = null },
+        };
+
+        var kept = ThinkingOptions.For(catalogue, "a/reason", "high");
+        Assert.True(kept.Enabled);
+        Assert.False(kept.IncludeNotSent);
+        Assert.Equal(new[] { "high", "low" }, kept.Levels);
+        Assert.Equal("high", kept.Selected);
+
+        var fallback = ThinkingOptions.For(catalogue, "a/reason", "max");
+        Assert.Equal("low", fallback.Selected);
+
+        var plain = ThinkingOptions.For(catalogue, "b/plain", "high");
+        Assert.False(plain.Enabled);
+        Assert.False(plain.IncludeNotSent);
+        Assert.Empty(plain.Levels);
+        Assert.Null(plain.Selected);
+    }
 }

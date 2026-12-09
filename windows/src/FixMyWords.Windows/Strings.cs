@@ -110,6 +110,7 @@ public static class Strings
     public const string AccessCommandsList = "Command list";
     public const string AccessHistoryList = "Past fixes";
     public const string AccessHistoryDetail = "Selected fix";
+    public const string AccessInstructionCount = "Instruction length";
 
     // Credentials
     public static string KeyNotSaved(int error) => "Could not save the key (error " + error + ").";
@@ -125,6 +126,7 @@ public static class Strings
     public const string LabelBackupModel = "Backup model";
     public const string LabelThinking = "Thinking";
     public const string ThinkingNotOffered = "Not offered";
+    public const string ThinkingNotSent = "Not sent";
     public const string LabelShortcut = "Shortcut that opens the command list";
     public const string StartAtLogin = "Start Fix My Words at login";
     public const string KeepHistory = "Keep a history of fixes";
@@ -185,6 +187,7 @@ public static class Strings
     public const string LabelCommandShortcut = "Shortcut (runs this command at once)";
     public const string NoShortcut = "None";
     public const string WriteInstruction = "Write an instruction first.";
+    public static string InstructionCount(int count, int limit) => $"{count:N0} / {limit:N0}";
 
     // History
     public const string HistoryTitle = "Fix My Words history";
@@ -195,6 +198,5 @@ public static class Strings
     public const string ColumnResult = "Result";
     public const string ClearHistory = "Clear history";
     public const string ConfirmClearHistory = "Delete all saved fixes?";
-    public const string HistoryOff = "History is off (see Settings).";
     public static string HistoryDetail(string original, string result) => "Original:\r\n" + original + "\r\n\r\nResult:\r\n" + result;
 }

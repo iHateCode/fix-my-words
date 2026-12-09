@@ -36,6 +36,29 @@ public sealed class CatalogueModel
     public string? DefaultEffort => Efforts.Contains("none") ? "none" : Efforts.LastOrDefault();
 }
 
+/// What the Settings thinking box should offer and select for a given model and saved level.
+/// Kept in the core so the offline and unknown-model rules are unit-tested without WinForms.
+public sealed record ThinkingOptions(bool Enabled, bool IncludeNotSent, IReadOnlyList<string> Levels, string? Selected)
+{
+    public static ThinkingOptions For(IReadOnlyDictionary<string, CatalogueModel> catalogue, string modelId, string? saved)
+    {
+        if (catalogue.TryGetValue(modelId, out var model))
+        {
+            if (model.Efforts.Count == 0) return new(false, false, Array.Empty<string>(), null);
+            var selected = saved is not null && model.Efforts.Contains(saved) ? saved : model.DefaultEffort;
+            return new(true, false, model.Efforts, selected);
+        }
+
+        // Model list not loaded (offline / fetch failed) or a custom model id not in the list:
+        // keep any saved level and offer "Not sent" plus every level, as on the Mac.
+        var kept = string.IsNullOrEmpty(saved) ? null : saved;
+        IReadOnlyList<string> levels = kept is not null && !CatalogueModel.AllEfforts.Contains(kept)
+            ? CatalogueModel.AllEfforts.Append(kept).ToList()
+            : CatalogueModel.AllEfforts;
+        return new(true, true, levels, kept);
+    }
+}
+
 /// The two OpenRouter calls the Settings screen makes besides fixing text: the model list and the key test.
 /// Neither is sent any user text. Network failures (HttpRequestException) are left to the caller, as on the Mac,
 /// where `FixFailure.From` turns them into "Something went wrong.".

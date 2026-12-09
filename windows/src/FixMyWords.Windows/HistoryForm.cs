@@ -9,7 +9,7 @@ public sealed class HistoryForm : Form
     private readonly TextBox _detail = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     private readonly TextBox _search = new() { Dock = DockStyle.Top, PlaceholderText = Strings.HistorySearch };
 
-    public HistoryForm(Core.HistoryStore store, AppSettings settings)
+    public HistoryForm(Core.HistoryStore store)
     {
         _store = store;
         AutoScaleDimensions = new SizeF(96F, 96F); // scale with the DPI of the screen it opens on
@@ -48,7 +48,6 @@ public sealed class HistoryForm : Form
         _detail.Named(Strings.AccessHistoryDetail);
         clear.Named(Strings.ClearHistory);
         A11y.Order(_search, _list, _detail, clear);
-        if (!settings.HistoryEnabled) _detail.Text = Strings.HistoryOff;
         Refill();
     }
 

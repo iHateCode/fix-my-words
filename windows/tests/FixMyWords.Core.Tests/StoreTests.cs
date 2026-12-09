@@ -100,6 +100,28 @@ public class CommandStoreTests
     }
 
     [Fact]
+    public void TrimInstructionCountsEmojiAndGraphemesLikeImport()
+    {
+        // 4,000 surrogate-pair emoji = 8,000 UTF-16 units, 4,000 text elements: kept whole and accepted by Read.
+        var fourThousandEmoji = string.Concat(Enumerable.Repeat("😀", CommandStore.MaxInstructionLength));
+        Assert.Equal(8_000, fourThousandEmoji.Length);
+        Assert.Equal(fourThousandEmoji, CommandStore.TrimInstruction(fourThousandEmoji));
+        var json = CommandStore.Serialize(new[] { new Command { Name = "Emoji", Instruction = fourThousandEmoji } });
+        Assert.Equal(fourThousandEmoji, CommandStore.Read(json).Commands[0].Instruction);
+
+        // One more emoji trims cleanly on the text-element boundary without splitting a surrogate pair or ZWJ cluster.
+        var over = fourThousandEmoji + "👨‍👩‍👧‍👦";
+        var trimmed = CommandStore.TrimInstruction(over);
+        Assert.Equal(fourThousandEmoji, trimmed);
+        Assert.Equal(CommandStore.MaxInstructionLength, WordDiff.CharacterCount(trimmed));
+
+        // Combining marks, ZWJ family emoji and CRLF each count as one text element.
+        var mixed = "e\u0301👨‍👩‍👧‍👦\r\nx";
+        Assert.Equal("e\u0301👨‍👩‍👧‍👦\r\n", CommandStore.TrimToTextElements(mixed, 3));
+        Assert.Equal(3, WordDiff.CharacterCount(CommandStore.TrimToTextElements(mixed, 3)));
+    }
+
+    [Fact]
     public void ResetKeepsTheIdAndRestoresTheText()
     {
         using var dir = new TempDir();

@@ -135,10 +135,10 @@ How to read the table:
 | 7.7 | The model list is fetched only after a key is saved. | Same. | manual 2 (Windows only) |
 | 7.8 | Models are picked from a menu of model names. | **Differs.** An editable box of model ids; empty means the default. Not stated. | MUI (test20); W (`CatalogueTests`) |
 | 7.9 | Thinking levels offered are the ones the model supports; "Off" is hidden when thinking cannot be turned off. | Same (`OpenRouterCatalogue.cs`). **Differs:** labels, for example "Xhigh" against "Extra high". Not stated. | MUI (test20); W |
-| 7.10 | If the model list cannot load, every thinking level is offered and the saved level is kept. | **Differs.** Thinking shows "Not offered" and Save then clears both saved levels. Not stated; looks like a bug. | **none** |
+| 7.10 | If the model list cannot load, every thinking level is offered and the saved level is kept. | Same, in `ThinkingOptions.For` (`OpenRouterCatalogue.cs`) and `SettingsForm.cs`. | W (`CatalogueTests`: `ThinkingOptionsKeepsSavedLevelWhenCatalogueIsEmpty`) (Windows only) |
 | 7.11 | Settings are kept in the system's preferences store, unencrypted. | **Differs.** `settings.json`, encrypted for the user; a damaged file keeps history off until saved again. On purpose (ADR 0005). | W (`StoreTests`) |
 | 7.12 | Settings has no "get a key" link or first-run note. | **Differs.** Windows only: "Get a key at openrouter.ai/keys" and "Nothing is sent until you save a key." (`SettingsForm.cs`). | **none** |
-| 7.13 | For a saved model the list does not know, the thinking choice includes "Not sent". | **Differs.** Thinking shows "Not offered" and is greyed out (`SettingsForm.cs`). Not stated. | **none** |
+| 7.13 | For a saved model the list does not know, the thinking choice includes "Not sent". | Same, in `ThinkingOptions.For` (`OpenRouterCatalogue.cs`) and `SettingsForm.cs`. | W (`CatalogueTests`: `ThinkingOptionsForUnknownModelOffersNotSentAndKeepsCustomSavedLevel`) (Windows only) |
 
 ## 8. Commands, import and export
 
@@ -147,7 +147,7 @@ How to read the table:
 | 8.1 | Five built-in commands with fixed ids, names and instructions. | Same, from `shared/commands.json`. | MU, W (`SharedFilesTests`) |
 | 8.2 | + adds a command, edited in place; edits save at once. | **Differs.** Add opens an editor dialog with Save and Cancel. Not stated. | MUI (test11) (Mac only) |
 | 8.3 | An empty instruction is allowed. | **Differs.** Refused: "Write an instruction first." Not stated. | **none** |
-| 8.4 | Instructions are capped at 4,000 characters, with a counter. | **Differs.** No counter, and the typing limit counts an emoji as two characters, while import counts it as one (`CommandEditForm.cs`). Not stated. | S (import cases); W |
+| 8.4 | Instructions are capped at 4,000 characters, with a counter. | Same: `CommandEditForm.cs` enforces 4,000 text elements via `CommandStore.TrimInstruction` and shows an "n / 4,000" counter. | S (import cases); W (`StoreTests`: `TrimInstructionCountsEmojiAndGraphemesLikeImport`) |
 | 8.5 | − deletes with no confirmation; every command can be deleted. | **Differs.** Asks first, and keeps at least one command. Not stated. | **none** |
 | 8.6 | Commands can be dragged into a new order. | **Differs.** No reordering. Not stated. | **none** |
 | 8.7 | A built-in command can be reset to its default. | Same ("Reset this one"). | S; W |
@@ -168,7 +168,7 @@ How to read the table:
 | 9.4 | Search covers the original and the result, ignoring capitals, not the command name. | Same. | S |
 | 9.5 | The History window lists command, date, original and result, each with a Copy button, and can stay open beside other windows. | **Differs.** A blocking dialog with a list and a detail box, and no Copy buttons. Not stated. | MUI (test10) (Mac only) |
 | 9.6 | Clear history, with a confirmation, is in Settings → General. | **Differs.** In the History window, with a confirmation. Not stated. | S (clear) |
-| 9.7 | With history off, saved entries are still listed. "No fixes yet" shows only when there are none. | **Differs.** The window is meant to say "History is off (see Settings).", but the message is cleared as the window opens, so it never shows (`HistoryForm.cs`). Looks like a bug. | **none** |
+| 9.7 | With history off, saved entries are still listed. "No fixes yet" shows only when there are none. | Same: `HistoryForm.cs` lists saved entries when history is off and shows no "History is off" notice. | **none** |
 | 9.8 | The history file is plain text readable only by the user. | **Differs.** Encrypted for the user, in a folder closed to others. On purpose (ADR 0005). | W; manual 5 |
 | 9.9 | An unreadable history file counts as empty and is overwritten by the next save. | **Differs.** It is set aside as `history.json.bad`, never overwritten. On purpose (ADR 0005). | S (broken-file); W |
 
@@ -257,13 +257,10 @@ How to read the table:
 | 7.6 | Yes |
 | 7.8 | Not stated |
 | 7.9 | Not stated |
-| 7.10 | Not stated; looks like a bug |
 | 7.11 | Yes |
 | 7.12 | Windows only |
-| 7.13 | Not stated |
 | 8.2 | Not stated |
 | 8.3 | Not stated |
-| 8.4 | Not stated |
 | 8.5 | Not stated |
 | 8.6 | Not stated |
 | 8.8 | Not stated |
@@ -275,7 +272,6 @@ How to read the table:
 | 9.3 | Not stated |
 | 9.5 | Not stated |
 | 9.6 | Not stated |
-| 9.7 | Not stated |
 | 9.8 | Yes |
 | 9.9 | Yes |
 | 10.2 | Not stated |
@@ -298,4 +294,4 @@ How to read the table:
 
 ## Not checked by anything
 
-1.6, 1.7, 1.10, 1.11, 1.12, 1.14, 2.1, 2.5, 3.3, 3.13, 3.20, 3.21, 4.6, 4.8, 4.12, 4.14, 4.16, 4.17, 5.6, 6.3, 7.1, 7.2, 7.6, 7.10, 7.12, 7.13, 8.3, 8.5, 8.6, 8.8, 9.7, 10.1, 10.3, 10.6, 10.7, 10.9, 11.1, 11.2, 12.1, 12.2, 12.3, 12.4, 12.5, 13.4
+1.6, 1.7, 1.10, 1.11, 1.12, 1.14, 2.1, 2.5, 3.3, 3.13, 3.20, 3.21, 4.6, 4.8, 4.12, 4.14, 4.16, 4.17, 5.6, 6.3, 7.1, 7.2, 7.6, 7.12, 8.3, 8.5, 8.6, 8.8, 9.7, 10.1, 10.3, 10.6, 10.7, 10.9, 11.1, 11.2, 12.1, 12.2, 12.3, 12.4, 12.5, 13.4

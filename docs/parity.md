@@ -83,7 +83,7 @@ How to read the table:
 
 | # | Behaviour (Mac) | Windows | Check |
 | --- | --- | --- | --- |
-| 4.1 | While the answer streams: the text, a spinner and Cancel. | **Differs.** Adds "Working…" next to the spinner. On purpose. | MUI (test22, test24) (Mac only) |
+| 4.1 | While the answer streams: the text, a spinner with "Working…" and Cancel. | Same (`PreviewForm.cs`). | MUI (test22, test24) (Mac only) |
 | 4.2 | Review shows "Changes" and "New version" side by side, 840 wide. | Same (`PreviewForm.cs`). | MUI (test23) (Mac only) |
 | 4.3 | Removed words are struck through on red, added words are on green. | Same. | S (word-diff); MUI (test01); W |
 | 4.4 | When two equally short diffs exist, Swift picks one. | **Differs.** The C# diff can pick the other in about one case in ten; both are correct. Known and accepted (ADR 0003). | W (`TextAndDiffTests`) |
@@ -151,7 +151,7 @@ How to read the table:
 | 8.5 | − deletes with no confirmation; every command can be deleted. | **Differs.** Asks first, and keeps at least one command. Not stated. | **none** |
 | 8.6 | Commands can be dragged into a new order. | **Differs.** No reordering. Not stated. | **none** |
 | 8.7 | A built-in command can be reset to its default. | Same ("Reset this one"). | S; W |
-| 8.8 | There is no "reset all". | **Differs.** Reset all. Not stated. | **none** |
+| 8.8 | Reset all replaces all commands with the built-ins after confirmation. | Same (`SettingsForm.cs`). | **none** |
 | 8.9 | Apply instantly can be set per command. | Same, worded "paste without the review step". | MUI (test04) (Mac only) |
 | 8.10 | Import warns first that it replaces all commands, offering Choose File…, Export First… or Cancel. | **Differs.** The file is chosen first, then a Yes/No confirmation; no Export First. Not stated. | MUI (test12) (Mac only) |
 | 8.11 | Import refuses another version, an empty list, an over-long instruction or a file that is not a commands file, and leaves the commands as they were. | Same checks; also needs every field. **Differs:** the error wording. Not stated. | S (command-files); MUI (test12); W |
@@ -164,7 +164,7 @@ How to read the table:
 | --- | --- | --- | --- |
 | 9.1 | History is on by default and keeps 30 days. | Same (`HistoryStore.cs`). | S (history); W |
 | 9.2 | Entries over 30 days are hidden at launch and removed from disk on the next save. | **Differs.** Hidden on every read, not only at launch, so they also disappear while the app runs. Removed from disk at the next save, as on the Mac. Not stated. | S; W |
-| 9.3 | Turning history off keeps the saved entries. | Same. **Differs:** Windows asks "History is now off. Delete the fixes already stored?" Not stated. | S; W |
+| 9.3 | Turning history off asks "History is now off. Delete the fixes already stored?" when entries exist. | Same (`SettingsForm.cs`). | S; W |
 | 9.4 | Search covers the original and the result, ignoring capitals, not the command name. | Same. | S |
 | 9.5 | The History window lists command, date, original and result, each with a Copy button, and can stay open beside other windows. | **Differs.** A blocking dialog with a list and a detail box, and no Copy buttons. Not stated. | MUI (test10) (Mac only) |
 | 9.6 | Clear history, with a confirmation, is in Settings → General. | **Differs.** In the History window, with a confirmation. Not stated. | S (clear) |
@@ -241,7 +241,6 @@ How to read the table:
 | 3.19 | Yes |
 | 3.20 | Not stated |
 | 3.21 | Windows only |
-| 4.1 | Yes |
 | 4.4 | Yes (accepted) |
 | 4.6 | Yes |
 | 4.16 | Yes |
@@ -262,13 +261,11 @@ How to read the table:
 | 8.3 | Not stated |
 | 8.5 | Not stated |
 | 8.6 | Not stated |
-| 8.8 | Not stated |
 | 8.10 | Not stated |
 | 8.11 | Not stated |
 | 8.12 | Not stated |
 | 8.13 | Not stated |
 | 9.2 | Not stated |
-| 9.3 | Not stated |
 | 9.5 | Not stated |
 | 9.6 | Not stated |
 | 9.7 | Not stated |

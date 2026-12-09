@@ -8,9 +8,9 @@ struct GeneralSettingsView: View {
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @State private var confirmClear = false
+    @State private var confirmDeleteOnDisable = false
 
     var body: some View {
-        @Bindable var history = coordinator.history
         Form {
             KeyboardShortcuts.Recorder("Open command list:", name: .openCommandList)
                 .shortcutValidation(hotkeyClashCheck(for: .openCommandList,
@@ -27,7 +27,18 @@ struct GeneralSettingsView: View {
                 Text(loginError).font(.caption).foregroundStyle(.red)
             }
 
-            Toggle("Keep a history of fixes (30 days)", isOn: $history.isEnabled)
+            Toggle("Keep a history of fixes (30 days)", isOn: Binding(
+                get: { coordinator.history.isEnabled },
+                set: { on in
+                    let turnedOff = coordinator.history.isEnabled && !on
+                    coordinator.history.isEnabled = on
+                    if turnedOff && !coordinator.history.entries.isEmpty { confirmDeleteOnDisable = true }
+                }))
+                .confirmationDialog("History is now off. Delete the fixes already stored?",
+                                    isPresented: $confirmDeleteOnDisable) {
+                    Button("Delete stored fixes", role: .destructive) { coordinator.history.clear() }
+                    Button("Keep them", role: .cancel) {}
+                }
             Text("Clipboard managers may record text copied from apps that Fix My Words can't read directly. Clipboard items over 50 MB aren't restored after that copy.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

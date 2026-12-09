@@ -60,6 +60,7 @@ struct PreviewView: View {
             TextBox(Text(partial))
             HStack {
                 ProgressView().controlSize(.small)
+                Text("Working…").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", action: actions.dismiss).accessibilityIdentifier("preview.cancel")
             }

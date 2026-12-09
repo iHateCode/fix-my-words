@@ -8,6 +8,7 @@ struct CommandsSettingsView: View {
     let coordinator: AppCoordinator
     @State private var selection: Command.ID?
     @State private var errorMessage: String?
+    @State private var confirmResetAll = false
 
     private var commands: [Command] { coordinator.commands.commands }
 
@@ -25,16 +26,25 @@ struct CommandsSettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("commands.list")
-                HStack {
-                    Button { add() } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add command")
-                        .accessibilityIdentifier("commands.add")
-                    Button { deleteSelected() } label: { Image(systemName: "minus") }
-                        .accessibilityLabel("Delete command")
-                        .disabled(selection == nil)
-                    Spacer()
-                    Button("Import…") { importCommands() }
-                    Button("Export…") { exportCommands() }
+                VStack(spacing: 4) {
+                    HStack {
+                        Button { add() } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Add command")
+                            .accessibilityIdentifier("commands.add")
+                        Button { deleteSelected() } label: { Image(systemName: "minus") }
+                            .accessibilityLabel("Delete command")
+                            .disabled(selection == nil)
+                        Spacer()
+                        Button("Import…") { importCommands() }
+                        Button("Export…") { exportCommands() }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Reset all…") { confirmResetAll = true }
+                            .confirmationDialog("Replace all commands with the built-in ones?", isPresented: $confirmResetAll) {
+                                Button("Reset all", role: .destructive) { resetAll() }
+                            }
+                    }
                 }
                 .buttonStyle(.borderless)
                 .padding(8)
@@ -86,6 +96,11 @@ struct CommandsSettingsView: View {
         guard let selection else { return }
         save(commands.filter { $0.id != selection })
         self.selection = nil
+    }
+
+    private func resetAll() {
+        save(BuiltInCommands.all)
+        selection = nil
     }
 
     private func importCommands() {

@@ -57,8 +57,10 @@ struct AISettingsView: View {
             keyDraft = ""
             hasKey = true
             keyStatus = "Key saved"
+            AppLog.info("settings", "key saved")
             Task { await loadCatalogue() }
         } catch {
+            AppLog.error("settings save key", error)
             keyStatus = "Couldn't save the key to the Keychain."
         }
     }
@@ -68,8 +70,10 @@ struct AISettingsView: View {
         keyStatus = "Testing…"
         do {
             try await OpenRouterCatalogue.testKey(key, baseURL: AppSettings.shared.openRouterSettings.baseURL)
+            AppLog.info("settings", "Test key result=ok")
             keyStatus = "Key works"
         } catch {
+            AppLog.error("settings Test key result=error", error)
             keyStatus = FixFailure(error).message
         }
     }
@@ -79,7 +83,9 @@ struct AISettingsView: View {
         do {
             catalogue = try await OpenRouterCatalogue.models(baseURL: AppSettings.shared.openRouterSettings.baseURL)
             catalogueError = nil
+            AppLog.info("settings", "model list loaded count=\(catalogue.count)")
         } catch {
+            AppLog.error("model list", error)
             catalogueError = "Couldn't load OpenRouter's model list, so model ids are typed by hand."
         }
     }

@@ -9,7 +9,12 @@ final class AppCoordinator {
     let keychain = KeychainStore(service: AppSettings.shared.keychainService)
     let text: any TextAccess = SystemTextAccess()
     /// Pause unregisters every hotkey, so ⌘⇧W goes back to the frontmost app.
-    var isPaused = false { didSet { KeyboardShortcuts.isEnabled = !isPaused } }
+    var isPaused = false {
+        didSet {
+            KeyboardShortcuts.isEnabled = !isPaused
+            if oldValue != isPaused { AppLog.info("hotkey", isPaused ? "paused" : "resumed") }
+        }
+    }
     private var session: FixSession?
     private var isCapturing = false
     private var ai: OpenRouterClient?                       // one client (and one URLSession) until Settings change
@@ -45,33 +50,55 @@ final class AppCoordinator {
     func trigger(command: Command?) async {
         // One capture or paste at a time: two would save and restore the clipboard over each other.
         guard !isPaused, !isCapturing, !text.isUsingClipboard else { return }
-        isCapturing = true
-        session?.cancel()
-        session = nil
-        if panels.closeForCapture() { try? await Task.sleep(for: .milliseconds(50)) }   // let the target app's box take keys again
-        let capture: Capture
-        do { capture = try await text.capture(); isCapturing = false }
-        catch { isCapturing = false; panels.showCaptureError(error, near: nil); return }
+        await AppLog.$runID.withValue(AppLog.newRunID()) {
+            let frontApp = AppLog.safe(NSWorkspace.shared.frontmostApplication?.localizedName)
+            if let command {
+                AppLog.info("fix", "command shortcut pressed command=\(command.id.uuidString) target=\(frontApp)")
+            } else {
+                AppLog.info("fix", "main shortcut pressed target=\(frontApp)")
+            }
+            isCapturing = true
+            session?.cancel()
+            session = nil
+            if panels.closeForCapture() { try? await Task.sleep(for: .milliseconds(50)) }   // let the target app's box take keys again
+            let capture: Capture
+            do {
+                capture = try await text.capture()
+                isCapturing = false
+                let via = capture.method == .accessibility ? "Accessibility" : "Cmd+C"
+                AppLog.info("read", "via=\(via) chars=\(capture.text.count)")
+            } catch {
+                isCapturing = false
+                AppLog.note("fix", "capture failed: \(AppLog.describe(error))")
+                panels.showCaptureError(error, near: nil)
+                return
+            }
 
-        let chosen: Command
-        if let command { chosen = command }
-        else {
-            guard let picked = await panels.pickCommand(from: commands.commands, near: capture.selectionBounds) else { return }
-            chosen = picked
-        }
+            let chosen: Command
+            if let command { chosen = command }
+            else {
+                guard let picked = await panels.pickCommand(from: commands.commands, near: capture.selectionBounds) else {
+                    AppLog.note("fix", "command picker closed without a choice")
+                    return
+                }
+                chosen = picked
+                AppLog.info("fix", "command picked command=\(chosen.id.uuidString)")
+            }
 
-        let settings = AppSettings.shared.openRouterSettings
-        if ai?.settings != settings {
-            ai?.invalidate()
-            ai = OpenRouterClient(settings: settings, keyProvider: { [keychain] in keychain.read() })
+            let settings = AppSettings.shared.openRouterSettings
+            if ai?.settings != settings {
+                ai?.invalidate()
+                ai = OpenRouterClient(settings: settings, keyProvider: { [keychain] in keychain.read() })
+            }
+            guard let ai else { return }
+            let session = FixSession(capture: capture, command: chosen, ai: LoggingAIClient(inner: ai),
+                                     primary: settings.primary, backup: settings.backup, text: text, history: history)
+            self.session?.cancel()                              // one that started while the command list was open
+            self.session = session
+            panels.showPreview(for: session, near: capture.selectionBounds)
+            AppLog.info("fix", "run started instant=\(chosen.applyInstantly)")
+            session.start()
         }
-        guard let ai else { return }
-        let session = FixSession(capture: capture, command: chosen, ai: ai,
-                                 primary: settings.primary, backup: settings.backup, text: text, history: history)
-        self.session?.cancel()                              // one that started while the command list was open
-        self.session = session
-        panels.showPreview(for: session, near: capture.selectionBounds)
-        session.start()
     }
 
     func showSettings() { windows.showSettings() }

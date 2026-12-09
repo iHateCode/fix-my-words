@@ -14,9 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let directory = Self.supportDirectory()
+        AppLog.configure(directory: directory)
         brokenCommandsFile = Self.setAsideBrokenCommandsFile(in: directory)
         coordinator = AppCoordinator(supportDirectory: directory)
         super.init()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        AppLog.info("startup",
+                    "app=\(AppLog.safe(version))(\(AppLog.safe(build))) key=\(coordinator.keychain.read() == nil ? "no" : "yes") history=\(coordinator.history.isEnabled)")
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

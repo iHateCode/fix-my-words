@@ -1,3 +1,4 @@
+import AppKit
 import ServiceManagement
 import SwiftUI
 import KeyboardShortcuts
@@ -9,6 +10,7 @@ struct GeneralSettingsView: View {
     @State private var loginError: String?
     @State private var confirmClear = false
     @State private var confirmDeleteOnDisable = false
+    @State private var diagnosticsCopied = false
 
     var body: some View {
         Form {
@@ -46,6 +48,23 @@ struct GeneralSettingsView: View {
                 .confirmationDialog("Delete every saved fix?", isPresented: $confirmClear) {
                     Button("Clear history", role: .destructive) { coordinator.history.clear() }
                 }
+
+            Section("Diagnostics") {
+                HStack {
+                    Button("Copy diagnostics") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Diagnostics.build(keychain: coordinator.keychain), forType: .string)
+                        diagnosticsCopied = true
+                    }
+                    Button("Open log folder") {
+                        if let folder = AppLog.folderURL { NSWorkspace.shared.open(folder) }
+                    }
+                }
+                if diagnosticsCopied {
+                    Text("Diagnostics copied. They hold no key, text or history.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
         .formStyle(.grouped)
     }

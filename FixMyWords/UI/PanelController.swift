@@ -94,15 +94,38 @@ final class PanelController {
 
     func showPreview(for session: FixSession, near bounds: CGRect?) {
         finishPick(nil)
+        let runID = AppLog.runID
         let pid = session.capture.focus.pid
         session.willPaste = { [weak self] in await self?.handBack(to: pid) }
-        session.pasteWasRefused = { [weak self] in self?.panel.makeKeyAndOrderFront(nil) }
+        session.pasteWasRefused = { [weak self] in
+            AppLog.$runID.withValue(runID) { AppLog.note("paste", "refused") }
+            self?.panel.makeKeyAndOrderFront(nil)
+        }
         let actions = PreviewActions(
-            accept: { Task { await session.accept() } },
-            copy: { result in session.copyResult(result); session.cancel() },
-            dismiss: { session.cancel() },
-            retry: { session.retry() },
-            perform: { [weak self] action in session.cancel(); self?.perform(action) },
+            accept: {
+                AppLog.$runID.withValue(runID) { AppLog.info("review", "Replace pressed") }
+                Task { await AppLog.$runID.withValue(runID) { await session.accept() } }
+            },
+            copy: { result in
+                AppLog.$runID.withValue(runID) { AppLog.info("review", "Copy pressed; result put on the clipboard") }
+                session.copyResult(result)
+                session.cancel()
+            },
+            dismiss: {
+                AppLog.$runID.withValue(runID) { AppLog.info("review", "Dismissed") }
+                session.cancel()
+            },
+            retry: {
+                AppLog.$runID.withValue(runID) {
+                    AppLog.info("fix", "Retry pressed")
+                    session.retry()
+                }
+            },
+            perform: { [weak self] action in
+                AppLog.$runID.withValue(runID) { AppLog.info("fix", "failure button pressed action=\(action)") }
+                session.cancel()
+                self?.perform(action)
+            },
             close: { [weak self] in self?.close() })
 
         panel.keyHandler = { event in

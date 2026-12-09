@@ -179,7 +179,7 @@ How to read the table:
 | 10.1 | Runs from a menu bar icon, with no Dock icon. | Same, from a tray icon. | **none** |
 | 10.2 | Menu: Settings…, History…, Pause, Quit. | **Differs.** A hint ("Select text, then press X"), History, Settings, About, Quit. Not stated. | MUI (uses the menu) (Mac only) |
 | 10.3 | No About window. | **Differs.** About shows the version, licence and notices. Not stated. | **none** |
-| 10.4 | Start at login is turned on at first launch of a Release build. | **Differs.** Off by default, in the app and in the installer. Not stated. | manual 5 (Windows only) |
+| 10.4 | Start at login is turned on at first launch of a Release build. | Same: on by default in the installer and on first Release launch (`FixMyWords.iss`, `TrayApp.cs`). | manual 5 (Windows only) |
 | 10.5 | Start at login can be turned off in Settings → General. | Same, a per-user registry entry (`StartupRegistration.cs`). | manual 5 (Windows only) |
 | 10.6 | First launch shows a window asking for Accessibility permission, which closes itself once granted. | **Differs.** No permission window; with no key, Settings opens on the key box. On purpose (no such permission on Windows). | **none** |
 | 10.7 | No check for a second copy in the app's code. | **Differs.** A second launch says "Fix My Words is already running" and exits. Not stated. | **none** |
@@ -276,7 +276,6 @@ How to read the table:
 | 9.9 | Yes |
 | 10.2 | Not stated |
 | 10.3 | Not stated |
-| 10.4 | Not stated |
 | 10.6 | Yes |
 | 10.7 | Not stated |
 | 10.9 | Not stated |

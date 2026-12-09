@@ -34,6 +34,9 @@ public sealed class AppSettings
     /// <summary>Off means nothing is written to the history. Also off when the settings file could not be read.</summary>
     public bool HistoryEnabled { get; set; } = true;
 
+    /// <summary>True once first-run startup registration has run (or Settings has been saved), so turning it off stays off.</summary>
+    public bool DidRegisterStartup { get; set; }
+
     /// <summary>Off by default. On: once a day, ask GitHub whether a newer Windows release exists.</summary>
     public bool CheckForUpdates { get; set; }
 

@@ -73,6 +73,7 @@ public sealed class TrayApp : ApplicationContext
             catch (Exception e) { Log.Error("hotkey", e); }
         };
         RegisterHotkeys();
+        RegisterStartupOnFirstLaunch();
 
         // First run: no key yet, so open Settings on the key box as soon as the app is running.
         void OnIdle(object? sender, EventArgs e)
@@ -87,6 +88,21 @@ public sealed class TrayApp : ApplicationContext
         _updateTimer.Tick += async (_, _) => await CheckForUpdateAsync();
         _updateTimer.Start();
         _ = CheckForUpdateAsync();
+    }
+
+    private void RegisterStartupOnFirstLaunch()
+    {
+#if !DEBUG
+        if (_settings.DidRegisterStartup) return;
+        try
+        {
+            StartupRegistration.SetEnabled(true);
+            _settings.DidRegisterStartup = true;
+            _settings.Save();
+            Log.Info("startup", "registered start at login on first launch");
+        }
+        catch (Exception e) { Log.Error("startup registration", e); }
+#endif
     }
 
     private async Task CheckForUpdateAsync()

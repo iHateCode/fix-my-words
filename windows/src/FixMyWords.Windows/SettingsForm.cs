@@ -294,6 +294,7 @@ public sealed class SettingsForm : Form
             var newKey = _key.Text.Trim().Length > 0;
             if (newKey) CredentialStore.Save(_key.Text.Trim());
             StartupRegistration.SetEnabled(_startup.Checked);
+            _settings.DidRegisterStartup = true;
             var shortcutChanged = label != _settings.Hotkey;
             _settings.Hotkey = label;
             _settings.PrimaryModel = _primary.Text.Trim();

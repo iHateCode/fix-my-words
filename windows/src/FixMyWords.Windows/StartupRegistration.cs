@@ -2,7 +2,7 @@ using Microsoft.Win32;
 
 namespace FixMyWords.Windows;
 
-/// <summary>Start at login through the per-user Run key. Off by default.</summary>
+/// <summary>Start at login through the per-user Run key. On by default on first Release launch and in the installer.</summary>
 public static class StartupRegistration
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";

@@ -53,8 +53,8 @@ WizardStyle=modern
 ; No SignTool: the installer is unsigned, so Windows shows "Windows protected your PC".
 
 [Tasks]
-; Off by default, like the app's own Settings checkbox.
-Name: "startup"; Description: "Start {#AppName} when I sign in to Windows"; Flags: unchecked
+; On by default, matching the Mac app's first-launch login item.
+Name: "startup"; Description: "Start {#AppName} when I sign in to Windows"
 
 [Files]
 Source: "{#SourceArm64}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: IsArm64

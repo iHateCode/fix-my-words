@@ -104,7 +104,12 @@ final class PanelController {
         let actions = PreviewActions(
             accept: {
                 AppLog.$runID.withValue(runID) { AppLog.info("review", "Replace pressed") }
-                Task { await AppLog.$runID.withValue(runID) { await session.accept() } }
+                Task {
+                    await AppLog.$runID.withValue(runID) {
+                        await session.accept()
+                        if session.state == .done { AppLog.info("paste", "sent") }
+                    }
+                }
             },
             copy: { result in
                 AppLog.$runID.withValue(runID) { AppLog.info("review", "Copy pressed; result put on the clipboard") }
@@ -142,7 +147,7 @@ final class PanelController {
             }
         }
         // Reuse the list's position when the list was showing, so the panel doesn't jump.
-        present(PreviewView(session: session, actions: actions), near: bounds, reusePosition: true, reserving: .preview)
+        present(PreviewView(session: session, actions: actions, runID: runID), near: bounds, reusePosition: true, reserving: .preview)
     }
 
     /// Before any paste, reviewed or instant: hide the panel so it stops taking key presses, and give the

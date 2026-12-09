@@ -66,6 +66,8 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 [Registry]
 ; Same key, value name and quoted-path data as StartupRegistration.SetEnabled.
 Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#RunValue}"; ValueData: """{app}\{#AppExe}"""; Tasks: startup
+; Marks that the installer already offered the startup choice, so first launch does not override an unticked box.
+Root: HKCU; Subkey: "Software\FixMyWords"; ValueType: dword; ValueName: "StartupChosenByInstaller"; ValueData: "1"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName} now"; Flags: nowait postinstall skipifsilent

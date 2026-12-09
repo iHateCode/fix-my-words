@@ -14,6 +14,7 @@ struct PreviewActions {
 struct PreviewView: View {
     let session: FixSession
     let actions: PreviewActions
+    let runID: String
     static let highlightLimit = WordDiff.maxHighlightLength   // longer selections skip the highlighted view
 
     private static let padding: CGFloat = 14
@@ -36,6 +37,19 @@ struct PreviewView: View {
         .padding(Self.padding)
         .frame(width: width, alignment: .leading)
         .onChange(of: session.state, initial: true) { _, state in
+            AppLog.$runID.withValue(runID) {
+                switch state {
+                case .review(_, let result, _, let usedBackup):
+                    AppLog.info("fix", "finished status=Review charsOut=\(result.count) answered=\(usedBackup ? "backup" : "main")")
+                case .noChanges:
+                    AppLog.info("fix", "finished status=NoChanges")
+                case .failed(let failure):
+                    AppLog.note("fix", "failed button=\(failure.action.map { "\($0)" } ?? "none")")
+                case .done:
+                    AppLog.info("fix", "done")
+                default: break
+                }
+            }
             switch state {
             case .done: actions.close()
             case .noChanges:

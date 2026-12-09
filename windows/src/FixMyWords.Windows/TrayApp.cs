@@ -93,7 +93,8 @@ public sealed class TrayApp : ApplicationContext
     private void RegisterStartupOnFirstLaunch()
     {
 #if !DEBUG
-        if (_settings.DidRegisterStartup) return;
+        // Never override an upgrading user's existing setup, or an installer choice (ticked or unticked).
+        if (_settings.DidRegisterStartup || _settings.LoadedFromExistingFile || StartupRegistration.WasChosenByInstaller()) return;
         try
         {
             StartupRegistration.SetEnabled(true);

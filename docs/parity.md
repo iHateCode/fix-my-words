@@ -190,7 +190,7 @@ How to read the table:
 
 | # | Behaviour (Mac) | Windows | Check |
 | --- | --- | --- | --- |
-| 11.1 | `log.txt` in Application Support records each step without user text, rolling over at 1 MB (`AppLog.swift`). | Same (`Log.cs`). | **none** |
+| 11.1 | `log.txt` in Application Support records core steps (startup, exit, hotkeys, capture, request, outcome, review, paste, Settings key/models) without user text, rolling over at 1 MB (`AppLog.swift`). | Same core steps (`Log.cs`). **Differs (small):** Windows also logs clipboard restore and Settings Save details. Not stated. | **none** |
 | 11.2 | Copy diagnostics and Open log folder in Settings → General (`Diagnostics.swift`). | Same (`SettingsForm.cs`). | **none** |
 | 11.3 | A model id is written to the log only when it looks like `provider/name` and does not contain `sk-` (`AppLog.safeModelID`). | Same (`ModelIdCheck.cs`). | W (`ModelIdCheckTests`) (Windows only) |
 | 11.4 | Not applicable. | **Differs.** Windows only: when the clipboard owner differs from the target app after a copy read, both process names are logged. | manual 5 |
@@ -276,6 +276,7 @@ How to read the table:
 | 10.6 | Yes |
 | 10.7 | Not stated |
 | 10.9 | Not stated |
+| 11.1 | Not stated (Windows logs extra steps) |
 | 11.4 | Windows only |
 | 12.1 | Yes |
 | 12.2 | Not stated |

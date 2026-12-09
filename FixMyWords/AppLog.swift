@@ -105,6 +105,9 @@ enum AppLog {
             case .copyTimedOut: return "CaptureError kind=copyTimedOut"
             }
         }
+        if let keychain = err as? KeychainError {
+            return "KeychainError status=\(keychain.status)"
+        }
         let ns = err as NSError
         return "\(type(of: err)) domain=\(safe(ns.domain)) code=\(ns.code)"
     }
@@ -173,7 +176,7 @@ enum AppLog {
     private static func timestamp() -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: Date())
         let ms = (c.nanosecond ?? 0) / 1_000_000
-        return String(format: "%04d-%02d-%02d %02d:%02d:%02d.%03d",
+        return String(format: "%04ld-%02ld-%02ld %02ld:%02ld:%02ld.%03ld",
                       c.year ?? 0, c.month ?? 0, c.day ?? 0,
                       c.hour ?? 0, c.minute ?? 0, c.second ?? 0, ms)
     }

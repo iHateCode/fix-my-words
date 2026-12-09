@@ -36,6 +36,7 @@ final class AppCoordinator {
                 Task { await self?.trigger(command: command) }
             }
         }
+        AppLog.info("hotkey", "registered commands=\(commands.commands.count)")
     }
 
     /// Every change to the command list goes through here, so hotkeys always match the saved list.
@@ -51,7 +52,8 @@ final class AppCoordinator {
         // One capture or paste at a time: two would save and restore the clipboard over each other.
         guard !isPaused, !isCapturing, !text.isUsingClipboard else { return }
         await AppLog.$runID.withValue(AppLog.newRunID()) {
-            let frontApp = AppLog.safe(NSWorkspace.shared.frontmostApplication?.localizedName)
+            let frontApp = AppLog.safe(NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                ?? NSWorkspace.shared.frontmostApplication?.localizedName)
             if let command {
                 AppLog.info("fix", "command shortcut pressed command=\(command.id.uuidString) target=\(frontApp)")
             } else {

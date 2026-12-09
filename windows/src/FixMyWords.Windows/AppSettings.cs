@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FixMyWords.Windows;
 
@@ -37,6 +38,9 @@ public sealed class AppSettings
     /// <summary>True once first-run startup registration has run (or Settings has been saved), so turning it off stays off.</summary>
     public bool DidRegisterStartup { get; set; }
 
+    /// <summary>True when a settings file (or set-aside `.bad` file) already existed before this launch (upgrades).</summary>
+    [JsonIgnore] public bool LoadedFromExistingFile { get; private set; }
+
     /// <summary>Off by default. On: once a day, ask GitHub whether a newer Windows release exists.</summary>
     public bool CheckForUpdates { get; set; }
 
@@ -58,12 +62,17 @@ public sealed class AppSettings
     /// off on this and every later launch until the settings are saved again, so a user who turned it off never
     /// has their text stored again without being told (Core.StoredFile.LoadSettings).
     /// </summary>
-    public static AppSettings Load() =>
-        FixMyWords.Core.StoredFile.LoadSettings(FilePath, DpapiProtector.Instance, () => new AppSettings(), () =>
+    public static AppSettings Load()
+    {
+        var existed = File.Exists(FilePath) || File.Exists(FilePath + ".bad");
+        var loaded = FixMyWords.Core.StoredFile.LoadSettings(FilePath, DpapiProtector.Instance, () => new AppSettings(), () =>
         {
             Log.Note("settings", "unreadable now or set aside earlier; history kept off");
             return new AppSettings { HistoryEnabled = false };
         });
+        loaded.LoadedFromExistingFile = existed;
+        return loaded;
+    }
 
     /// <summary>Written to a temporary file first, then moved over the old one.</summary>
     public void Save() => FixMyWords.Core.StoredFile.Write(FilePath, JsonSerializer.Serialize(this), DpapiProtector.Instance);

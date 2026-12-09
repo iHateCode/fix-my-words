@@ -38,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerLoginItemOnFirstLaunch()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        AppLog.info("exit", "done")
+    }
+
     /// `~/Library/Application Support/FixMyWords/`, owner only.
     private static func supportDirectory() -> URL {
         #if DEBUG

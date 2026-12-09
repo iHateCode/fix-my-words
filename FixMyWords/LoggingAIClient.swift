@@ -21,17 +21,22 @@ struct LoggingAIClient: AIClient {
                         for try await piece in innerClient.fix(text: text, instruction: instruction, model: model) {
                             pieces += 1
                             if pieces == 1 {
-                                AppLog.info("request", "first text ms=\(elapsedMS(since: start))")
+                                AppLog.info("request", "first text ms=\(Self.elapsedMS(since: start))")
                             }
                             continuation.yield(piece)
                         }
-                        AppLog.info("request", "stream ended ms=\(elapsedMS(since: start)) pieces=\(pieces)")
+                        if Task.isCancelled {
+                            AppLog.note("request", "cancelled ms=\(Self.elapsedMS(since: start))")
+                            continuation.finish(throwing: CancellationError())
+                            return
+                        }
+                        AppLog.info("request", "stream ended ms=\(Self.elapsedMS(since: start)) pieces=\(pieces)")
                         continuation.finish()
                     } catch is CancellationError {
-                        AppLog.note("request", "cancelled ms=\(elapsedMS(since: start))")
+                        AppLog.note("request", "cancelled ms=\(Self.elapsedMS(since: start))")
                         continuation.finish(throwing: CancellationError())
                     } catch {
-                        AppLog.error("request failed ms=\(elapsedMS(since: start))", error)
+                        AppLog.error("request failed ms=\(Self.elapsedMS(since: start))", error)
                         continuation.finish(throwing: error)
                     }
                 }

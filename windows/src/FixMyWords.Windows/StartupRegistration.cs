@@ -6,7 +6,16 @@ namespace FixMyWords.Windows;
 public static class StartupRegistration
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string AppKey = @"Software\FixMyWords";
+    private const string InstallerMarker = "StartupChosenByInstaller";
     private const string ValueName = "FixMyWords";
+
+    /// <summary>True when the Inno Setup installer already presented the startup choice (ticked or unticked).</summary>
+    public static bool WasChosenByInstaller()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(AppKey);
+        return key?.GetValue(InstallerMarker) is not null;
+    }
 
     public static bool IsEnabled()
     {

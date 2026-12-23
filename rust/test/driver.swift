@@ -1,6 +1,6 @@
-// Drives panel-poc against a TextEdit document this script creates, and prints one PASS or FAIL per check.
+// Drives panel_test against a TextEdit document this script creates, and prints one PASS or FAIL per check.
 //   swiftc -O test/driver.swift -o <temp folder>/driver
-//   <driver> <panel-poc binary> <kind> <software|femtovg> <keys|reopen|cycles|fullscreen|memory>
+//   <driver> <panel_test binary> <kind> <software|femtovg> <keys|reopen|cycles|fullscreen|memory>
 // Needs Accessibility permission for the terminal that runs it. It takes over the keyboard for a few
 // seconds, only on an unlocked Mac after 20 seconds without input. If a person touches the keyboard or
 // mouse, or the screen locks, it prints ABORT: treat that run as not run, neither a pass nor a fail.

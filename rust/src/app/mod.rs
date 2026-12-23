@@ -5,6 +5,7 @@ pub mod keyboard;
 mod notice;
 mod panel;
 mod shortcuts;
+mod start;
 mod tray;
 
 use std::cell::{Cell, RefCell};
@@ -43,6 +44,7 @@ struct App {
     settings: Rc<SettingsScreen<SystemKeyStore>>,
     commands_tab: Rc<CommandsScreen>,
     about: AboutWindow,
+    start: start::Start,
     commands: UnboundedSender<Command>,
     in_use: Arc<AtomicBool>,
     /// Where the panel is, while it shows.
@@ -145,6 +147,7 @@ impl App {
     }
 
     fn open_settings(&self) {
+        self.start.refresh();
         self.settings.open();
         bring_up(self.settings.window());
     }
@@ -253,6 +256,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
     let store = Arc::new(store);
+    if let Some(folder) = store.folder() {
+        log::write_to(folder);
+    }
     let preferences = Arc::new(Kept::open(store.clone()));
     let commands_file = Arc::new(Kept::<CommandList>::open(store.clone()));
     let problems = [
@@ -287,6 +293,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let panel = platform::as_panel(PanelWindow::new)?;
+    let start = start::Start::new(
+        settings.window(),
+        store.folder().map(Path::to_path_buf),
+        models.clone(),
+        test_server,
+        in_use.clone(),
+    );
+    let about = AboutWindow::new()?;
+    about.set_version(env!("CARGO_PKG_VERSION").into());
     let list = ListScreen::new(&panel, |id| {
         if let Some(app) = app() {
             app.send(Command::Pick(id));
@@ -297,7 +312,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         list,
         settings,
         commands_tab,
-        about: AboutWindow::new()?,
+        about,
+        start,
         commands,
         in_use: in_use.clone(),
         at: RefCell::new(None),
@@ -316,6 +332,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _tray = tray::show()?;
     connect(&app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+
+    let key_missing = !test_server && !start::key_stored();
+    log::event(log::step::START, &[("key_missing", i64::from(key_missing))]);
 
     // Kept until the end: dropping it gives the shortcut back.
     let shortcut = shortcuts::register_shortcut();
@@ -348,6 +367,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             runtime.block_on(controller::run(setup, receiver));
         })?;
 
+    app.ask_for_permission(key_missing);
+
     // Last, so that it is in front.
     if !problem.is_empty() && notice::show(&problem, || {}).is_err() {
         log::event("notice_not_shown", &[]);
@@ -358,6 +379,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Again, for what was typed while the worker finished.
     app.commands_tab.save_now();
     drop(worker);
+    log::event(log::step::EXIT, &[]);
+    app.start.drop_open();
     notice::drop_open();
     APP.with(|slot| slot.borrow_mut().take());
     Ok(())

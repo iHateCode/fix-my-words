@@ -1,0 +1,28 @@
+// The "Diagnostics" part of the General tab, by the Mac's `GeneralSettingsView`.
+import { FormButton, Label, Look, Section } from "../form.slint";
+import { Support } from "support.slint";
+
+export component GeneralDiagnostics inherits Section {
+    title: "Diagnostics";
+    VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            FormButton {
+                text: "Copy diagnostics";
+                clicked => { Support.copy-diagnostics(); }
+            }
+            if Support.log-folder-shown: FormButton {
+                text: "Open log folder";
+                clicked => { Support.open-log-folder(); }
+            }
+        }
+        if Support.diagnostics-copied: Label {
+            text: "Diagnostics copied. They hold no key, text or history.";
+            color: Look.faint;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+}

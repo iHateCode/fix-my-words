@@ -2,10 +2,12 @@
 //! A line can hold only names written in this program, numbers, a run number and `Safe` values, so the
 //! user's text, the key, a command's name or instruction, window titles and crash messages cannot get in.
 
+use std::cell::Cell;
 use std::fmt;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The log file, in the app's folder.
@@ -48,19 +50,23 @@ pub struct Run(u32);
 impl Run {
     /// A new random number.
     pub fn random() -> Run {
-        todo!()
+        Run(uuid::Uuid::new_v4().as_u128() as u32 & 0xff_ffff)
     }
 }
 
 impl fmt::Display for Run {
-    fn fmt(&self, _f: &mut fmt::Formatter) -> fmt::Result {
-        todo!()
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{:06x}", self.0)
     }
 }
 
 /// Every line that this thread writes from now on carries `run`. None: the lines carry `------`.
 pub fn set_run(run: Option<Run>) {
-    todo!()
+    RUN.set(run);
+}
+
+thread_local! {
+    static RUN: Cell<Option<Run>> = const { Cell::new(None) };
 }
 
 /// The only kind of free text that can be in a line. It has these two constructors and no other.
@@ -73,13 +79,40 @@ impl Safe {
     /// `provider` is ASCII letters, digits, `.`, `_` and `-`; `name` may also hold `:`. Both start with a
     /// letter or digit.
     pub fn model(id: &str) -> Safe {
-        todo!()
+        let id = id.trim();
+        if id.is_empty() {
+            return Safe("(default)".into());
+        }
+        let part = |part: &str, more: &str| {
+            part.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || more.contains(c))
+        };
+        let looks_right = id.chars().count() <= 64
+            && !id.to_ascii_lowercase().contains("sk-")
+            && id
+                .split_once('/')
+                .is_some_and(|(provider, name)| part(provider, "._-") && part(name, "._:-"));
+        Safe(if looks_right { id } else { "(custom)" }.into())
     }
 
     /// Only for the front app's bundle id, by `AppLog.safe`: its ASCII letters, digits and `-_./:+@`, at most
     /// 64 of them; `(none)` if `id` is None or empty; `(other)` if nothing is left.
     pub fn app(id: Option<&str>) -> Safe {
-        todo!()
+        let Some(id) = id.filter(|id| !id.is_empty()) else {
+            return Safe("(none)".into());
+        };
+        let clean: String = id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "-_./:+@".contains(*c))
+            .take(64)
+            .collect();
+        Safe(if clean.is_empty() {
+            "(other)".into()
+        } else {
+            clean
+        })
     }
 
     /// The text that goes into the line.
@@ -97,7 +130,22 @@ pub fn line(
     words: &[(&'static str, Safe)],
     numbers: &[(&'static str, i64)],
 ) -> String {
-    todo!()
+    let run = run.map_or("------".into(), |run| run.to_string());
+    let mut line = format!("{time} {run} {name}");
+    for (label, word) in words {
+        line.push_str(&format!(" {label}={}", word.as_str()));
+    }
+    for (label, number) in numbers {
+        line.push_str(&format!(" {label}={number}"));
+    }
+    line.push('\n');
+    line
+}
+
+fn now() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis())
 }
 
 /// `event` with `Safe` values.
@@ -106,7 +154,12 @@ pub fn event_with(
     words: &[(&'static str, Safe)],
     numbers: &[(&'static str, i64)],
 ) {
-    todo!()
+    let line = line(now(), RUN.get(), name, words, numbers);
+    // One write, so lines from two threads do not mix. A closed log must not stop the app.
+    let _ = std::io::stderr().write_all(line.as_bytes());
+    if let Some(file) = file() {
+        file.append(&line);
+    }
 }
 
 /// The files of the log in one folder. Lines from several threads do not mix.
@@ -118,50 +171,91 @@ pub struct LogFile {
 impl LogFile {
     /// Touches nothing yet.
     pub fn new(folder: &Path) -> LogFile {
-        todo!()
+        LogFile {
+            folder: folder.to_path_buf(),
+            writing: Mutex::new(()),
+        }
     }
 
     /// Adds the line to `FILE`, readable by the owner only. First, a file over `MAX_BYTES` becomes
     /// `OLD_FILE`. Returns in every case: a log that cannot be written never stops the app.
     pub fn append(&self, line: &str) {
-        todo!()
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.add(line);
+    }
+
+    /// For the panic hook, which may run while this thread is writing.
+    fn append_without_waiting(&self, line: &str) {
+        let _writing = match self.writing.try_lock() {
+            Ok(writing) => writing,
+            Err(TryLockError::Poisoned(writing)) => writing.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
+        };
+        self.add(line);
+    }
+
+    fn add(&self, line: &str) {
+        let path = self.folder.join(FILE);
+        let size = fs::metadata(&path).map_or(0, |file| file.len());
+        if size > MAX_BYTES
+            && fs::rename(&path, self.folder.join(OLD_FILE)).is_err()
+            && size + line.len() as u64 > HARD_MAX_BYTES
+        {
+            return;
+        }
+        let mut open = OpenOptions::new();
+        open.append(true).create(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+        if let Ok(mut file) = open.open(&path) {
+            let _ = file.write_all(line.as_bytes());
+        }
     }
 
     /// The last `count` lines of `FILE`, oldest first, without line breaks. Empty if it cannot be read.
     pub fn last_lines(&self, count: usize) -> Vec<String> {
-        todo!()
+        let bytes = fs::read(self.folder.join(FILE)).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        let lines: Vec<&str> = text.lines().collect();
+        let from = lines.len().saturating_sub(count);
+        lines[from..].iter().map(|line| line.to_string()).collect()
     }
+}
+
+static TO_FILE: Mutex<Option<Arc<LogFile>>> = Mutex::new(None);
+
+fn file() -> Option<Arc<LogFile>> {
+    TO_FILE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
 /// From now on, every event of this program is also added to the `LogFile` of `folder`. Call it only
 /// once this copy of the app has the folder.
 pub fn write_to(folder: &Path) {
-    todo!()
+    *TO_FILE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(LogFile::new(folder)));
 }
 
 /// `LogFile::last_lines` of the folder given to `write_to`. Empty before that.
 pub fn last_lines(count: usize) -> Vec<String> {
-    todo!()
+    file().map_or(Vec::new(), |file| file.last_lines(count))
 }
 
 /// What the line about a crash says of its place: the file from its last `src` folder on, and the line.
 /// Never the crash's message, and never the folders of the machine that built the app.
 pub fn crash_place(file: &str, line: u32) -> String {
-    todo!()
+    let parts: Vec<&str> = file.split(['/', '\\']).collect();
+    let from = parts
+        .iter()
+        .rposition(|part| *part == "src")
+        .unwrap_or(parts.len() - 1);
+    format!("{}:{line}", parts[from..].join("/"))
 }
 
 /// Writes one line: milliseconds since 1970, the event's name, then each number with its name.
 pub fn event(name: &'static str, numbers: &[(&'static str, i64)]) {
-    let time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_millis());
-    let mut line = format!("{time} {name}");
-    for (label, number) in numbers {
-        line.push_str(&format!(" {label}={number}"));
-    }
-    line.push('\n');
-    // One write, so lines from two threads do not mix. A closed log must not stop the app.
-    let _ = std::io::stderr().write_all(line.as_bytes());
+    event_with(name, &[], numbers);
 }
 
 /// Clipboard formats that may be logged by name.
@@ -223,5 +317,11 @@ pub fn hide_panic_messages() {
             format!(" at {}:{}", at.file(), at.line())
         });
         let _ = std::io::stderr().write_all(format!("panic{place}\n").as_bytes());
+        let file = TO_FILE.try_lock().ok().and_then(|file| file.clone());
+        if let (Some(file), Some(at)) = (file, panic.location()) {
+            let place = crash_place(at.file(), at.line());
+            let time = now();
+            file.append_without_waiting(&format!("{time} ------ panic at {place}\n"));
+        }
     }));
 }

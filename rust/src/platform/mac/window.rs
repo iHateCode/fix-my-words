@@ -109,10 +109,7 @@ pub fn show_panel(
     window.show()?;
     window.with_winit_window(|window| {
         if let Some(ns_window) = ns_window(window) {
-            ns_window.setCollectionBehavior(
-                NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::FullScreenAuxiliary,
-            );
+            join_all_spaces(&ns_window);
         }
         if take_keyboard {
             // Showing an open window again does nothing, so ask on every call. Our winit patch keeps this
@@ -127,6 +124,23 @@ pub fn show_panel(
 /// window refuse the keys until the person clicks it.
 pub fn show_without_keyboard(window: &slint::Window) -> Result<(), slint::PlatformError> {
     window.show()
+}
+
+/// Lets a panel that is shown be seen over another app's full screen. The window must exist, so for one
+/// shown before the event loop runs, call this from the loop.
+pub fn show_over_full_screen(window: &slint::Window) {
+    window.with_winit_window(|window| {
+        if let Some(window) = ns_window(window) {
+            join_all_spaces(&window);
+        }
+    });
+}
+
+fn join_all_spaces(window: &NSWindow) {
+    window.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary,
+    );
 }
 
 /// Brings an ordinary window of ours to the front, with the keyboard.

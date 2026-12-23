@@ -1,7 +1,9 @@
 //! Text for a bug report, by `Diagnostics.swift`. It holds no key, no selected text, no result, no command and
 //! no history.
 
-use crate::types::Models;
+use crate::core::catalogue::ALL_EFFORTS;
+use crate::log::Safe;
+use crate::types::{Model, Models};
 
 /// How many of the log's last lines go in.
 pub const LOG_LINES: usize = 100;
@@ -31,5 +33,47 @@ pub struct Facts<'a> {
 /// then `lines`. An empty model id is "(built-in default)". After an id comes " (thinking <level>)" if it has
 /// one; a level that is not in `catalogue::ALL_EFFORTS` is "(custom)".
 pub fn text(facts: &Facts) -> String {
-    todo!()
+    let system = if cfg!(target_os = "windows") {
+        "Windows"
+    } else {
+        "macOS"
+    };
+    let processor = match facts.processor {
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let server = if facts.test_server {
+        "test server (debug build)"
+    } else {
+        "OpenRouter"
+    };
+    let mut lines = vec![
+        format!("Fix My Words {}", facts.version),
+        format!("{system}: {}", facts.os),
+        format!("Architecture: {processor}"),
+        format!("Main model: {}", model(&facts.models.primary)),
+        format!("Backup model: {}", model(&facts.models.backup)),
+        format!("Server: {server}"),
+        format!(
+            "Key stored: {}",
+            if facts.key_stored { "yes" } else { "no" }
+        ),
+        String::new(),
+        "Last log lines (steps, notes and errors; no text, key or results):".into(),
+    ];
+    lines.extend_from_slice(facts.lines);
+    lines.join("\n") + "\n"
+}
+
+fn model(model: &Model) -> String {
+    let id = if model.id.trim().is_empty() {
+        "(built-in default)".into()
+    } else {
+        Safe::model(&model.id).as_str().to_string()
+    };
+    match model.effort.as_deref().filter(|level| !level.is_empty()) {
+        None => id,
+        Some(level) if ALL_EFFORTS.contains(&level) => format!("{id} (thinking {level})"),
+        Some(_) => format!("{id} (thinking (custom))"),
+    }
 }

@@ -205,3 +205,6 @@ fn window_hwnd(window: &slint::Window) -> Option<HWND> {
         })
         .flatten()
 }
+
+/// Windows has no full-screen spaces, so there is nothing to do.
+pub fn show_over_full_screen(_window: &slint::Window) {}

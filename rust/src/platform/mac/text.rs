@@ -111,6 +111,13 @@ impl Boxes {
         Some(found.clone())
     }
 
+    /// The bundle id of the box's app, for the log.
+    pub(super) fn app_id(&self, target: Target) -> Option<String> {
+        let pid = self.get(target)?.pid;
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        Some(app.bundleIdentifier()?.to_string())
+    }
+
     /// Asked every time, so a permission taken away is noticed.
     pub(super) fn access(&self, target: Target) -> Access {
         // SAFETY: a plain question about this process.

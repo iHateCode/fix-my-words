@@ -34,6 +34,15 @@ pub(super) fn show(text: &str, then: fn()) -> Result<(), PlatformError> {
     });
     platform::show_without_keyboard(window.window())?;
     OPEN.with(|open| *open.borrow_mut() = Some(window));
+    // From the loop: at start, the system's window does not exist before the loop runs. Without a loop
+    // there is nothing to do.
+    let _ = slint::invoke_from_event_loop(|| {
+        OPEN.with(|open| {
+            if let Some(window) = open.borrow().as_ref() {
+                platform::show_over_full_screen(window.window());
+            }
+        });
+    });
     Ok(())
 }
 

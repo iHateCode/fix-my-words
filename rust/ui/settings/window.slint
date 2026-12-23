@@ -1,6 +1,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { Label, Look, StatusLine } from "../form.slint";
 import { GeneralPage } from "general.slint";
+import { GeneralDiagnostics } from "general_diagnostics.slint";
+import { Support } from "support.slint";
 import { AiPage, ModelRows, RemoveQuestion } from "ai.slint";
 import { CommandsCard, CommandsPage, CommandsQuestion } from "commands.slint";
 
@@ -213,11 +215,13 @@ export component SettingsWindow inherits Window {
             page := VerticalLayout {
                 width: scroll.visible-width;
                 padding: 20px;
+                spacing: 20px;
                 alignment: start;
                 if root.tab == SettingsTab.general: general-page := GeneralPage {
                     shortcut: root.shortcut;
                     shortcut-problem: root.shortcut-problem;
                 }
+                if root.tab == SettingsTab.general && Support.diagnostics-shown: GeneralDiagnostics { }
                 if root.tab == SettingsTab.ai: ai-page := AiPage {
                     saved-key: root.saved-key;
                     saved-key-label: root.saved-key-label;

@@ -54,30 +54,65 @@ pub enum Step {
 
 /// When the permission window shows and closes. It shows at most once in a run.
 #[derive(Default)]
-pub struct PermissionGate {}
+pub struct PermissionGate {
+    state: Gate,
+}
+
+#[derive(Default, Clone, Copy)]
+enum Gate {
+    #[default]
+    NotShown,
+    Open {
+        key_missing: bool,
+        closing: bool,
+    },
+    Closed,
+}
 
 impl PermissionGate {
     /// At the app's start. `ShowPermission` only without the permission, and only the first time. A missing key
     /// alone opens nothing at start: the first shortcut press does that, as before.
     pub fn start(&mut self, granted: bool, key_missing: bool) -> Step {
-        todo!()
+        if granted || !matches!(self.state, Gate::NotShown) {
+            return Step::Nothing;
+        }
+        self.state = Gate::Open {
+            key_missing,
+            closing: false,
+        };
+        Step::ShowPermission
     }
 
     /// `ClosePermission` once, when the window is open and the permission is there; otherwise `Nothing`.
     pub fn tick(&mut self, granted: bool) -> Step {
-        todo!()
+        match &mut self.state {
+            Gate::Open { closing, .. } if granted && !*closing => {
+                *closing = true;
+                Step::ClosePermission
+            }
+            _ => Step::Nothing,
+        }
     }
 
     /// The window has closed, by the app or by the person. `OpenSettings` once, if the key was missing at
     /// start; otherwise `Nothing`. After this, `tick` gives `Nothing`.
     pub fn closed(&mut self) -> Step {
-        todo!()
+        let Gate::Open { key_missing, .. } = self.state else {
+            return Step::Nothing;
+        };
+        self.state = Gate::Closed;
+        if key_missing {
+            Step::OpenSettings
+        } else {
+            Step::Nothing
+        }
     }
 }
 
 /// The window's button "Open System Settings": asks for the permission, then opens the page.
 pub fn open_system_settings(system: &dyn System) {
-    todo!()
+    system.ask_for_permission();
+    system.open_permission_page();
 }
 
 /// The "Start at login" row as the screen shows it.
@@ -96,17 +131,34 @@ pub struct LoginRow {
 /// The "Start at login" switch. It always shows what the system says, and is off until the person turns it on:
 /// the app never registers by itself.
 #[derive(Default)]
-pub struct LoginSwitch {}
+pub struct LoginSwitch {
+    error: String,
+}
 
 impl LoginSwitch {
     /// When Settings opens: reads the system, with no error left from before.
     pub fn open(&mut self, system: &dyn System) -> LoginRow {
-        todo!()
+        self.error.clear();
+        self.row(system)
     }
 
     /// The person turned the switch: asks the system, then shows what the system says afterwards, which may
     /// differ from `on`. A refusal gives `error`; success clears it.
     pub fn set(&mut self, system: &dyn System, on: bool) -> LoginRow {
-        todo!()
+        self.error = match system.set_login_item(on) {
+            Ok(()) => String::new(),
+            Err(error) => format!("Couldn't change the login item: {error}"),
+        };
+        self.row(system)
+    }
+
+    fn row(&self, system: &dyn System) -> LoginRow {
+        let item = system.login_item();
+        LoginRow {
+            shown: item != LoginItem::NotAvailable,
+            on: matches!(item, LoginItem::On | LoginItem::NeedsApproval),
+            needs_approval: item == LoginItem::NeedsApproval,
+            error: self.error.clone(),
+        }
     }
 }

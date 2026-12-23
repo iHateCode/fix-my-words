@@ -1,0 +1,39 @@
+// The "Start at login" part of the General tab, by the Mac's `GeneralSettingsView`.
+import { Label, Look, Row, Separator } from "../form.slint";
+import { Switch } from "commands.slint";
+import { Support } from "support.slint";
+
+export component GeneralLogin inherits VerticalLayout {
+    Separator { }
+    Row {
+        label: "Start at login";
+        HorizontalLayout {
+            alignment: end;
+            Switch {
+                label: "Start at login";
+                on: Support.login-on;
+                toggled(on) => { Support.login-toggled(on); }
+            }
+        }
+    }
+    if Support.login-needs-approval: VerticalLayout {
+        padding: 10px;
+        padding-top: 0px;
+        Label {
+            text: "Allow Fix My Words in System Settings → General → Login Items.";
+            color: Look.faint;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+    if Support.login-error != "": VerticalLayout {
+        padding: 10px;
+        padding-top: 0px;
+        Label {
+            text: Support.login-error;
+            color: Look.danger;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+}

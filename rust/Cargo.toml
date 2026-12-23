@@ -60,6 +60,10 @@ windows = { version = "=0.62.2", features = [
 ] }
 windows-native-keyring-store = "=1.1.0"
 
+[[example]]
+name = "text_access"
+path = "test/mac/text_access.rs"
+
 [profile.measure]
 inherits = "release"
 debug-assertions = true   # allows the stub address; never handed to a user

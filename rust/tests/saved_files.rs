@@ -80,6 +80,14 @@ fn a_strange_version_is_damage_and_a_higher_one_is_newer() {
     }
 }
 
+/// This app writes the two together, so the switch's name was damaged, and it may have said "off".
+#[test]
+fn a_file_with_a_version_but_no_history_switch_is_damaged() {
+    for text in [r#"{"version":1}"#, r#"{"version":1,"jeepHistory":false}"#] {
+        assert!(!damaged(text).keep_history, "{text}");
+    }
+}
+
 #[test]
 fn an_unknown_number_is_written_back_as_it_was() {
     let text = r#""later":[90.42225290942383,1.7976931348623157e+308,18446744073709551615]"#;

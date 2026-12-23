@@ -7,7 +7,9 @@ use std::rc::Rc;
 use fix_my_words_poc::commands_window::CommandsScreen;
 use fix_my_words_poc::ui::{CommandsQuestion, SettingsWindow};
 use i_slint_backend_testing::mock_elapsed_time;
-use slint::{ComponentHandle, Model};
+use slint::Model;
+
+type Way = fn(&Rig);
 
 #[allow(dead_code)]
 mod saved_support;
@@ -163,7 +165,7 @@ fn typing_an_instruction_is_cut_on_screen_and_in_the_file() {
 /// Test 12: each of these writes at once, with no wait.
 #[test]
 fn a_field_left_the_tab_left_the_window_closed_and_quit_write_at_once() {
-    let ways: [(&str, fn(&Rig)); 4] = [
+    let ways: [(&str, Way); 4] = [
         ("field", |rig| rig.window.invoke_command_field_left()),
         ("tab", |rig| rig.window.invoke_commands_left()),
         ("close", |rig| rig.screen.close()),

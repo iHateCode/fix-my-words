@@ -65,6 +65,8 @@ fn import(tab: &mut CommandsTab, contents: &[u8]) {
 
 // ---- Numbers, words and the limit ----
 
+type Action = fn(&mut CommandsTab);
+
 #[test]
 fn the_fixed_values() {
     assert_eq!(SAVE_DELAY, Duration::from_millis(500));
@@ -409,7 +411,7 @@ fn closing_forgets_the_alert() {
 /// Typing that is followed at once by another action is not lost.
 #[test]
 fn typing_followed_at_once_by_another_action_is_saved() {
-    let actions: [(&str, fn(&mut CommandsTab)); 4] = [
+    let actions: [(&str, Action); 4] = [
         ("add", |tab| tab.add()),
         ("drag", |tab| tab.move_row(2, 1)),
         ("step", |tab| tab.move_selected(true)),
@@ -503,7 +505,7 @@ fn a_failed_save_of_typing_keeps_the_text_and_the_old_file_and_is_tried_again() 
 
 #[test]
 fn every_change_that_cannot_be_saved_says_so() {
-    let actions: [(&str, fn(&mut CommandsTab)); 4] = [
+    let actions: [(&str, Action); 4] = [
         ("add", |tab| tab.add()),
         ("drag", |tab| tab.move_row(0, 3)),
         ("step", |tab| tab.move_selected(true)),

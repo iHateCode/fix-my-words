@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+use crate::core::commands::shown_name;
 use crate::history::{self, History, HistoryList, HistorySwitch, Question, Side};
 use crate::platform;
 use crate::ui::{HistoryRow, HistoryWindow, SettingsWindow};
@@ -61,7 +62,7 @@ impl HistoryScreen {
         };
         let list = self.list.borrow();
         let rows = list.rows().into_iter().map(|entry| HistoryRow {
-            name: entry.command_name.as_str().into(),
+            name: shown_name(&entry.command_name).into(),
             time: platform::short_date(entry.date).into(),
             original: entry.original.as_str().into(),
             result: entry.result.as_str().into(),

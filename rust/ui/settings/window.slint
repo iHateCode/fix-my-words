@@ -297,7 +297,8 @@ export component SettingsWindow inherits Window {
         other-chosen => { root.commands-export-first(); }
         cancelled => { root.commands-cancel(); }
     }
-    if root.history-question-title != "": CommandsCard {
+    // One card at a time: only a card that is newly made takes the keys.
+    if root.history-question-title != "" && root.history-alert == "" && root.commands-alert == "": CommandsCard {
         width: 100%;
         height: 100%;
         init => { self.take-keys(); }
@@ -308,7 +309,7 @@ export component SettingsWindow inherits Window {
         accepted => { root.history-confirmed(); }
         cancelled => { root.history-cancelled(); }
     }
-    if root.history-alert != "": CommandsCard {
+    if root.history-alert != "" && root.commands-alert == "": CommandsCard {
         width: 100%;
         height: 100%;
         init => { self.take-keys(); }

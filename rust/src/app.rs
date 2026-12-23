@@ -24,7 +24,7 @@ use crate::{log, platform, view};
 /// The variable that names a stub server. Release builds ignore it.
 const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
 /// The widest and tallest the panel gets, in logical pixels.
-const LARGEST: (f32, f32) = (840., 480.);
+const LARGEST: (f32, f32) = (840., 500.);
 
 struct App {
     panel: PanelWindow,
@@ -96,6 +96,10 @@ impl App {
     /// Queues a command that uses the clipboard. A press while it is in use is dropped.
     fn send_exclusive(&self, command: Command) {
         if !self.in_use.swap(true, Ordering::SeqCst) {
+            // An old message's timer must not close what this press opens.
+            if matches!(command, Command::Shortcut { .. }) {
+                self.close_timer.stop();
+            }
             self.send(command);
         }
     }
@@ -300,12 +304,11 @@ impl App {
     }
 
     fn show_key_state(&self) {
-        match SystemKeyStore.read() {
-            Ok(key) => self.settings.set_has_key(key.is_some()),
-            Err(error) => {
-                self.settings.set_has_key(false);
-                self.settings.set_problem(describe(error).into());
-            }
+        let key = SystemKeyStore.read();
+        self.settings.set_has_key(matches!(key, Ok(Some(_))));
+        self.settings.set_key_unreadable(key.is_err());
+        if let Err(error) = key {
+            self.settings.set_problem(describe(error).into());
         }
     }
 

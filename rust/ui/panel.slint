@@ -81,7 +81,7 @@ export component PanelWindow inherits Window {
                 root.replace();
                 return accept;
             }
-            if (event.text == "c" && event.modifiers.control && (root.kind == PanelKind.review || root.has-copy)) {
+            if ((event.text == "c" || event.text == "C") && event.modifiers.control && (root.kind == PanelKind.review || root.has-copy)) {
                 root.copy();
                 return accept;
             }

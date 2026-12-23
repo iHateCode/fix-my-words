@@ -2,6 +2,8 @@ import { Button, LineEdit } from "std-widgets.slint";
 
 export component SettingsWindow inherits Window {
     in property <bool> has-key;
+    // The store did not answer, so a key may or may not be saved.
+    in property <bool> key-unreadable;
     // What went wrong with the last Save or Remove.
     in property <string> problem;
     in property <string> shortcut-problem;
@@ -29,13 +31,13 @@ export component SettingsWindow inherits Window {
         HorizontalLayout {
             spacing: 8px;
             Text {
-                text: root.has-key ? "Key saved" : "No key";
+                text: root.key-unreadable ? "Key can't be read" : root.has-key ? "Key saved" : "No key";
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
             Button {
                 text: "Remove";
-                enabled: root.has-key;
+                enabled: root.has-key || root.key-unreadable;
                 clicked => { root.remove(); }
             }
             Button {

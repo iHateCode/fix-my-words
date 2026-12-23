@@ -76,7 +76,7 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
                 let _free = Free(worker.setup.in_use.clone());
                 worker.accept();
             }
-            Command::Copy { .. } => worker.copy(),
+            Command::Copy { had_keyboard } => worker.copy(had_keyboard),
             Command::Retry => {
                 if let Some(job) = worker.retry_job() {
                     next = worker.fix(job, &mut commands).await;
@@ -175,16 +175,27 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
 
     /// Reads the selection and opens the panel. Returns the fix to run, if there is one.
     fn shortcut(&mut self, had_keyboard: bool) -> Option<FixJob> {
+        let previous = self.open.as_ref().map(|open| open.target);
         let put_back = self.settle(had_keyboard);
+        // A lost clipboard is said even when this press opens no panel of its own.
+        let lost = previous.filter(|_| !put_back);
         self.setup.screen.hide();
         // With no key, or a key store that cannot be read, Settings says so. Nothing is read.
         let Some(key) = self.key() else {
+            if let Some(previous) = lost {
+                self.show_lost(previous);
+            }
             self.setup.screen.open_settings();
             return None;
         };
+        self.setup.desktop.pause(Duration::from_millis(50));
+        let Some(target) = self.setup.desktop.front_target() else {
+            if let Some(previous) = lost {
+                self.show_lost(previous);
+            }
+            return None;
+        };
         let desktop = &*self.setup.desktop;
-        desktop.pause(Duration::from_millis(50));
-        let target = desktop.front_target()?;
         let outcome = text_flow::read_selection(desktop, target);
         let mut open = Open {
             target,
@@ -288,7 +299,12 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             Shown::Failed { selection } if !selection.is_empty() => selection.clone(),
             _ => return None,
         };
-        let key = self.key()?;
+        let Some(key) = self.key() else {
+            self.open = None;
+            self.setup.screen.hide();
+            self.setup.screen.open_settings();
+            return None;
+        };
         self.open.as_mut()?.shown = Shown::Working;
         Some(self.job(key, selection, false))
     }
@@ -329,7 +345,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         self.show(state, take_keyboard);
     }
 
-    fn copy(&mut self) {
+    fn copy(&mut self, had_keyboard: bool) {
         let Some(open) = &self.open else { return };
         let (Shown::Review { result, .. } | Shown::NotPasted { result }) = &open.shown else {
             return;
@@ -339,6 +355,14 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             let target = open.target;
             self.open = None;
             self.setup.screen.hide();
+            self.give_back(target, had_keyboard);
+        }
+    }
+
+    /// Only a panel that kept the keyboard has it to give back. Otherwise the person has moved on, and
+    /// bringing the old window forward would put their typing over the old selection.
+    fn give_back(&self, target: Target, had_keyboard: bool) {
+        if had_keyboard {
             self.setup.desktop.bring_to_front(target);
         }
     }
@@ -349,7 +373,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         };
         let put_back = self.settle(had_keyboard);
         self.setup.screen.hide();
-        self.setup.desktop.bring_to_front(target);
+        self.give_back(target, had_keyboard);
         if !put_back {
             self.show_lost(target);
         }
@@ -364,9 +388,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         let target = open.target;
         let put_back = self.settle(had_keyboard);
         self.setup.screen.hide();
-        if had_keyboard {
-            self.setup.desktop.bring_to_front(target);
-        }
+        self.give_back(target, had_keyboard);
         if !put_back {
             self.show_lost(target);
         }

@@ -1,1 +1,193 @@
-export component PanelWindow inherits Window { }
+import { Button, ScrollView, Palette } from "std-widgets.slint";
+
+// Every string that holds the user's text or OpenRouter's words goes into a plain Text. Only `changes`
+// is styled, and view.rs escapes it. No link handler is connected.
+
+component TextBox inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-styled;
+    in property <styled-text> styled;
+
+    height: min(320px, column.preferred-height);
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 4px;
+
+    ScrollView {
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.visible-width;
+            padding: 8px;
+            if !root.is-styled: Text {
+                text: root.text;
+                wrap: word-wrap;
+            }
+            if root.is-styled: StyledText {
+                text: root.styled;
+                default-color: Palette.foreground;
+            }
+        }
+    }
+}
+
+component Caption inherits Text {
+    font-size: 11px;
+    color: Palette.foreground.transparentize(35%);
+    wrap: word-wrap;
+}
+
+export enum PanelKind { working, review, message }
+
+export component PanelWindow inherits Window {
+    in property <PanelKind> kind;
+    in property <string> message;
+    // The text of the only box, or of "New version".
+    in property <string> body;
+    in property <bool> has-body;
+    in property <styled-text> changes;
+    in property <bool> has-changes;
+    in property <bool> used-backup;
+    in property <bool> too-long;
+    in property <bool> clipboard-lost;
+    // The one button of a failure; empty for none.
+    in property <string> action;
+    in property <bool> has-copy;
+    in property <length> wanted-width: 440px;
+    out property <length> wanted-height: page.preferred-height;
+
+    callback replace();
+    callback copy();
+    callback dismiss();
+    callback act();
+
+    public function take-keys() { keys.focus(); }
+
+    title: "Fix My Words";
+    no-frame: true;
+    always-on-top: true;
+    background: Palette.background;
+
+    keys := FocusScope {
+        // On a Mac, Slint reports the Command key as `control`.
+        capture-key-pressed(event) => {
+            if (event.text == Key.Control || event.text == Key.Meta || event.text == Key.Alt || event.text == Key.Shift) {
+                return reject;      // a modifier on its own
+            }
+            if (event.text == Key.Escape) {
+                root.dismiss();
+                return accept;
+            }
+            if (event.text == Key.Return && root.kind == PanelKind.review) {
+                root.replace();
+                return accept;
+            }
+            if (event.text == "c" && event.modifiers.control && (root.kind == PanelKind.review || root.has-copy)) {
+                root.copy();
+                return accept;
+            }
+            reject
+        }
+
+        page := VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            alignment: start;
+
+            HorizontalLayout {
+                Text {
+                    text: "Proofread";
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "✕";
+                    horizontal-stretch: 0;
+                    accessible-label: "Close";
+                    clicked => { root.dismiss(); }
+                }
+            }
+
+            if root.message != "": Text {
+                text: root.message;
+                wrap: word-wrap;
+            }
+
+            if root.has-changes: HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    horizontal-stretch: 1;
+                    preferred-width: 0;
+                    Caption { text: "Changes"; }
+                    TextBox {
+                        is-styled: true;
+                        styled: root.changes;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    horizontal-stretch: 1;
+                    preferred-width: 0;
+                    Caption { text: "New version"; }
+                    TextBox { text: root.body; }
+                }
+            }
+            if root.has-body && !root.has-changes: TextBox { text: root.body; }
+
+            if root.too-long: Caption { text: "Too long to highlight changes"; }
+            if root.used-backup: Caption { text: "Written by the backup model because the main model failed."; }
+            if root.clipboard-lost: Text {
+                text: "Your clipboard couldn't be put back.";
+                wrap: word-wrap;
+            }
+
+            if root.kind == PanelKind.working: HorizontalLayout {
+                spacing: 8px;
+                Caption {
+                    text: "Working…";
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => { root.dismiss(); }
+                }
+            }
+            if root.kind == PanelKind.review: HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button {
+                    text: "Discard";
+                    clicked => { root.dismiss(); }
+                }
+                Button {
+                    text: "Copy";
+                    clicked => { root.copy(); }
+                }
+                Button {
+                    text: "Replace";
+                    primary: true;
+                    clicked => { root.replace(); }
+                }
+            }
+            if root.has-copy: HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: "Copy";
+                    primary: true;
+                    clicked => { root.copy(); }
+                }
+            }
+            if root.action != "": HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: root.action;
+                    primary: true;
+                    clicked => { root.act(); }
+                }
+            }
+        }
+    }
+}

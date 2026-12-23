@@ -1,1 +1,52 @@
-export component SettingsWindow inherits Window { }
+import { Button, LineEdit } from "std-widgets.slint";
+
+export component SettingsWindow inherits Window {
+    in property <bool> has-key;
+    // What went wrong with the last Save or Remove.
+    in property <string> problem;
+    in property <string> shortcut-problem;
+    in-out property <string> typed;
+
+    callback save(string);
+    callback remove();
+
+    title: "Fix My Words Settings";
+    preferred-width: 440px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        alignment: start;
+
+        Text { text: "OpenRouter key"; font-weight: 700; }
+        LineEdit {
+            input-type: password;
+            text <=> root.typed;
+            placeholder-text: "Paste your key";
+            accessible-label: "OpenRouter key";
+            accepted(text) => { root.save(text); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.has-key ? "Key saved" : "No key";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Remove";
+                enabled: root.has-key;
+                clicked => { root.remove(); }
+            }
+            Button {
+                text: "Save";
+                primary: true;
+                enabled: root.typed != "";
+                clicked => { root.save(root.typed); }
+            }
+        }
+        if root.problem != "": Text { text: root.problem; wrap: word-wrap; }
+        Text { text: "Nothing is sent until you save a key."; wrap: word-wrap; }
+        if root.shortcut-problem != "": Text { text: root.shortcut-problem; wrap: word-wrap; }
+    }
+}

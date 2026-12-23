@@ -61,6 +61,8 @@ pub struct DesktopState {
     pub cannot_keep: Vec<String>,
     /// Reading the clipboard as text answers `Busy`.
     pub cannot_read_text: bool,
+    /// Written by someone else, in order, straight after the next `clipboard_text`, with no pause between.
+    pub after_text_read: Vec<Contents>,
     pub set_text: SetText,
     /// Putting the old contents back, or clearing, answers `Busy`.
     pub cannot_put_back: bool,
@@ -85,6 +87,8 @@ pub struct DesktopState {
     pub pasted: Vec<Option<String>>,
     pub brought_to_front: Vec<Target>,
     pub forgotten: Vec<String>,
+    /// How many times the text box was read directly.
+    pub direct_reads: usize,
     pub focus_checks: usize,
     /// Writes still to come, each at a time on the fake's clock.
     pub coming: Vec<(Duration, Contents)>,
@@ -120,6 +124,7 @@ impl FakeDesktop {
             saving_moves_count: false,
             cannot_keep: vec![],
             cannot_read_text: false,
+            after_text_read: vec![],
             set_text: SetText::Works,
             cannot_put_back: false,
             keys_held_until: Duration::ZERO,
@@ -134,6 +139,7 @@ impl FakeDesktop {
             pasted: vec![],
             brought_to_front: vec![],
             forgotten: vec![],
+            direct_reads: 0,
             focus_checks: 0,
             coming: vec![],
         })))
@@ -159,7 +165,9 @@ impl Desktop for FakeDesktop {
     }
 
     fn read_direct(&self, _target: Target) -> DirectRead {
-        self.state().direct.clone()
+        let mut state = self.state();
+        state.direct_reads += 1;
+        state.direct.clone()
     }
 
     fn bring_to_front(&self, target: Target) {
@@ -238,11 +246,16 @@ impl Desktop for FakeDesktop {
     }
 
     fn clipboard_text(&self) -> Result<Option<String>, Busy> {
-        let state = self.state();
-        if state.cannot_read_text {
-            return Err(Busy);
+        let mut state = self.state();
+        let answer = if state.cannot_read_text {
+            Err(Busy)
+        } else {
+            Ok(state.text())
+        };
+        for contents in std::mem::take(&mut state.after_text_read) {
+            state.write(contents);
         }
-        Ok(state.text())
+        answer
     }
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), Busy> {

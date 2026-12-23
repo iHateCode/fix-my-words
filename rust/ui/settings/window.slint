@@ -297,6 +297,27 @@ export component SettingsWindow inherits Window {
         other-chosen => { root.commands-export-first(); }
         cancelled => { root.commands-cancel(); }
     }
+    if root.history-question-title != "": CommandsCard {
+        width: 100%;
+        height: 100%;
+        init => { self.take-keys(); }
+        title: root.history-question-title;
+        yes: root.history-question-yes;
+        yes-danger: true;
+        no: root.history-question-no;
+        accepted => { root.history-confirmed(); }
+        cancelled => { root.history-cancelled(); }
+    }
+    if root.history-alert != "": CommandsCard {
+        width: 100%;
+        height: 100%;
+        init => { self.take-keys(); }
+        title: "History";
+        message: root.history-alert;
+        yes: "OK";
+        accepted => { root.history-alert-closed(); }
+        cancelled => { root.history-alert-closed(); }
+    }
     if root.commands-alert != "": CommandsCard {
         width: 100%;
         height: 100%;

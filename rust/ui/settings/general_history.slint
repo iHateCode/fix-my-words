@@ -1,8 +1,43 @@
 // The history part of the General tab: the switch "Keep a history of fixes (30 days)", the note on clipboard
 // managers and "Clear history…". Its question and its message are cards over the whole window.
 
-export component GeneralHistory {
+import { FormButton, Label, Look, Row, Separator } from "../form.slint";
+import { Switch } from "commands.slint";
+
+export component GeneralHistory inherits VerticalLayout {
     in property <bool> on;
     callback toggled(bool);
     callback clear();
+
+    Separator { }
+    Row {
+        label: "Keep a history of fixes (30 days)";
+        HorizontalLayout {
+            alignment: end;
+            Switch {
+                label: "Keep a history of fixes (30 days)";
+                on: root.on;
+                toggled(on) => { root.toggled(on); }
+            }
+        }
+    }
+    Separator { }
+    VerticalLayout {
+        padding: 10px;
+        Label {
+            text: "Clipboard managers may record text copied from apps that Fix My Words can't read directly.";
+            color: Look.faint;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+    Separator { }
+    HorizontalLayout {
+        padding: 10px;
+        alignment: start;
+        FormButton {
+            text: "Clear history…";
+            clicked => { root.clear(); }
+        }
+    }
 }

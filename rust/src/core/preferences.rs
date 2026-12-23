@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::core::catalogue::{self, Choices};
 use crate::core::commands::CommandId;
 use crate::core::document::{Document, Parsed, whole};
+use crate::history;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Preferences {
@@ -55,6 +56,11 @@ impl Document for Preferences {
             keep_history: false,
             ..Preferences::default()
         }
+    }
+
+    /// Where no history is kept, the switch is hidden, so nothing is said about it.
+    fn note(&self) -> Option<&'static str> {
+        (!self.keep_history && history::AVAILABLE).then_some(HISTORY_OFF_NOTE)
     }
 
     fn parse(text: &str) -> Parsed<Preferences> {

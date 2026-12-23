@@ -14,15 +14,20 @@ export component Tray inherits SystemTrayIcon {
 
     Menu {
         MenuItem {
-            title: "Settings";
+            title: "Settings…";
             activated => { root.open-settings(); }
+        }
+        if root.history-shown: MenuItem {
+            title: "History…";
+            activated => { root.open-history(); }
         }
         MenuItem {
             title: "About";
             activated => { root.open-about(); }
         }
+        MenuSeparator { }
         MenuItem {
-            title: "Quit";
+            title: "Quit Fix My Words";
             activated => { root.quit(); }
         }
     }

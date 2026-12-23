@@ -1,0 +1,15 @@
+//! The tray and its menu.
+
+use super::{App, bring_up, with};
+use crate::platform;
+use crate::ui::Tray;
+
+pub(super) fn show() -> Result<Tray, Box<dyn std::error::Error>> {
+    let tray = Tray::new()?;
+    tray.set_picture(platform::tray_picture()?);
+    platform::tray_shown();
+    tray.on_open_settings(with(App::open_settings));
+    tray.on_open_about(with(|app| bring_up(&app.about)));
+    tray.on_quit(with(App::quit));
+    Ok(tray)
+}

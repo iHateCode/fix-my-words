@@ -1,0 +1,188 @@
+import { ScrollView } from "std-widgets.slint";
+import { Label, Look, StatusLine } from "../form.slint";
+import { GeneralPage } from "general.slint";
+import { AiPage, ModelRows, RemoveQuestion } from "ai.slint";
+
+export enum SettingsTab { general, ai }
+
+struct TabInfo { tab: SettingsTab, label: string, icon: image }
+
+component TabButton {
+    in property <TabInfo> info;
+    in property <bool> selected;
+    callback clicked();
+
+    property <brush> ink: root.selected ? Look.accent : Look.faint;
+    width: max(55px, name.preferred-width + 15px);
+    height: 48px;
+    accessible-role: tab;
+    accessible-label: root.info.label;
+    accessible-item-selected: root.selected;
+    accessible-item-selectable: true;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: 8px;
+        background: keys.has-focus ? Look.control-pressed : root.selected || touch.has-hover ? Look.control : transparent;
+    }
+    Image {
+        source: root.info.icon;
+        colorize: root.ink;
+        y: 5px;
+        width: 22px;
+        height: 22px;
+        accessible-role: none;
+    }
+    name := Label {
+        text: root.info.label;
+        color: root.ink;
+        font-size: 11px;
+        letter-spacing: Look.small-spacing;
+        y: 29px;
+        height: 14px;
+        accessible-role: none;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in-out property <SettingsTab> tab: SettingsTab.general;
+
+    // General
+    in property <string> shortcut;
+    in property <string> shortcut-problem;
+
+    // AI. An empty `saved-key` means that none is saved.
+    in property <string> saved-key;
+    in property <string> saved-key-label;
+    in property <bool> key-unreadable;
+    in property <StatusLine> saved-status;
+    in-out property <string> typed;
+    in property <StatusLine> draft-status;
+    in property <bool> can-test-draft;
+    in property <bool> can-use-draft;
+    in property <string> use-label: "Add key";
+    in property <bool> checking;
+    in property <string> key-place;
+    in-out property <ModelRows> main-rows;
+    in-out property <ModelRows> backup-rows;
+    in property <string> models-problem;
+    in-out property <bool> asking;
+
+    callback test-saved();
+    callback remove();
+    callback key-edited(string);
+    callback test-draft();
+    callback use-draft();
+    callback open-link();
+    callback ai-shown();
+    // The first value: is it the backup model?
+    callback model-edited(bool, string);
+    callback model-picked(bool, int);
+    callback effort-picked(bool, int);
+
+    // To add a tab: a line here, a value in SettingsTab, and an `if` in the page below.
+    property <[TabInfo]> tabs: [
+        { tab: SettingsTab.general, label: "General", icon: @image-url("../icons/gear.svg") },
+        { tab: SettingsTab.ai, label: "AI", icon: @image-url("../icons/sparkles.svg") },
+    ];
+
+    title: "Fix My Words Settings";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../../assets/window-icon.png");
+    background: Look.window;
+    default-font-size: 13px;
+    min-width: 620px;
+    min-height: 576px;
+    preferred-width: 620px;
+    preferred-height: 576px;
+
+    init => { Look.window-height = self.height; }
+    changed height => { Look.window-height = self.height; }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 55px;
+            alignment: center;
+            spacing: 1px;
+            accessible-role: tab-list;
+            for info in root.tabs: VerticalLayout {
+                alignment: start;
+                TabButton {
+                    info: info;
+                    selected: root.tab == info.tab;
+                    clicked => {
+                        if root.tab != info.tab {
+                            root.tab = info.tab;
+                            if info.tab == SettingsTab.ai { root.ai-shown(); }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Look.bar-line;
+        }
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: page.preferred-height;
+            page := VerticalLayout {
+                width: scroll.visible-width;
+                padding: 20px;
+                alignment: start;
+                if root.tab == SettingsTab.general: general-page := GeneralPage {
+                    shortcut: root.shortcut;
+                    shortcut-problem: root.shortcut-problem;
+                }
+                if root.tab == SettingsTab.ai: ai-page := AiPage {
+                    saved-key: root.saved-key;
+                    saved-key-label: root.saved-key-label;
+                    key-unreadable: root.key-unreadable;
+                    saved-status: root.saved-status;
+                    typed <=> root.typed;
+                    draft-status: root.draft-status;
+                    can-test-draft: root.can-test-draft;
+                    can-use-draft: root.can-use-draft;
+                    use-label: root.use-label;
+                    checking: root.checking;
+                    key-place: root.key-place;
+                    main-rows <=> root.main-rows;
+                    backup-rows <=> root.backup-rows;
+                    models-problem: root.models-problem;
+                    asking <=> root.asking;
+
+                    test-saved => { root.test-saved(); }
+                    key-edited(text) => { root.key-edited(text); }
+                    test-draft => { root.test-draft(); }
+                    use-draft => { root.use-draft(); }
+                    open-link => { root.open-link(); }
+                    model-edited(backup, id) => { root.model-edited(backup, id); }
+                    model-picked(backup, index) => { root.model-picked(backup, index); }
+                    effort-picked(backup, index) => { root.effort-picked(backup, index); }
+                }
+            }
+        }
+    }
+    if root.asking: RemoveQuestion {
+        width: 100%;
+        height: 100%;
+        init => { self.take-keys(); }
+        yes => {
+            root.asking = false;
+            root.remove();
+        }
+        no => { root.asking = false; }
+    }
+}

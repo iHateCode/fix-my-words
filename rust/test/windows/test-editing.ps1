@@ -231,9 +231,37 @@ try {
             Send-GuardedKey $panel4 $VK_ESCAPE | Out-Null
             $closed = Wait-PanelHidden $panel4 3000
             Record-Result 'test13-click-and-esc-closes-panel' $closed
+            Start-Sleep -Milliseconds 150
+            $fgAfterClose = [WinTest]::GetForegroundWindow()
+            Record-Result 'test13-close-without-keyboard-keeps-second-window' `
+                ($fgAfterClose -eq $ed2.Hwnd) "fg=$fgAfterClose ed2=$($ed2.Hwnd) ed1=$($ed1.Hwnd)"
         } else {
             Record-Result 'test13-click-and-esc-closes-panel' $false 'panel_not_visible'
+            Record-Result 'test13-close-without-keyboard-keeps-second-window' $false 'panel_not_visible'
         }
+    }
+
+    # Additional check: timed message panel closes on its own while user has switched to ed2 ->
+    # Windows keeps ed2 in front (does not pull ed1 forward).
+    Stop-AppAndFlushLog $app
+    $app = $null
+    $app = Start-AppUnderTest -AppExe $AppExe -StderrLogPath (Join-Path $OutDir 'app-autoclose.stderr.log') `
+        -BaseUrl $echoUrl
+    $edAuto1 = Start-FreshNotepad (Join-Path $docsDir 't13-auto1.txt') 'the cat'
+    $edAuto2 = Start-FreshNotepad (Join-Path $docsDir 't13-auto2.txt') 'stay here'
+    Select-AllInEditor $edAuto1
+    Send-GuardedChord $edAuto1.Hwnd @($VK_CONTROL, $VK_SHIFT) $VK_F9 | Out-Null
+    $panelAuto = Wait-PanelVisible ([uint32]$app.Process.Id) 5000
+    if ($panelAuto -ne [IntPtr]::Zero) {
+        [WinTest]::SetForegroundWindow($edAuto2.Hwnd) | Out-Null
+        $autoClosed = Wait-PanelHidden $panelAuto 5000
+        Start-Sleep -Milliseconds 150
+        $fgAfterAuto = [WinTest]::GetForegroundWindow()
+        Record-Result 'test13-autoclose-without-keyboard-keeps-second-window' `
+            ($autoClosed -and $fgAfterAuto -eq $edAuto2.Hwnd) `
+            "closed=$autoClosed fg=$fgAfterAuto ed2=$($edAuto2.Hwnd) ed1=$($edAuto1.Hwnd)"
+    } else {
+        Record-Result 'test13-autoclose-without-keyboard-keeps-second-window' $false 'panel_not_visible'
     }
 } finally {
     Stop-AppAndFlushLog $app

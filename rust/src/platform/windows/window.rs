@@ -11,8 +11,9 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, ShowWindow,
+    GetForegroundWindow, GetSystemMetrics, HWND_TOPMOST, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    ShowWindow,
 };
 
 use crate::types::Rect;
@@ -70,8 +71,8 @@ pub fn visible_area(anchor: Rect) -> Rect {
         return Rect {
             x: info.rcWork.left,
             y: info.rcWork.top,
-            width: info.rcWork.right - info.rcWork.left,
-            height: info.rcWork.bottom - info.rcWork.top,
+            width: info.rcWork.right.saturating_sub(info.rcWork.left).max(1),
+            height: info.rcWork.bottom.saturating_sub(info.rcWork.top).max(1),
         };
     }
     // SAFETY: `GetSystemMetrics` is a pure read-only query of the primary screen dimensions.
@@ -100,7 +101,9 @@ pub fn show_panel(
     if at.width > 0 && at.height > 0 {
         window.set_size(slint::PhysicalSize::new(at.width as u32, at.height as u32));
     }
-    window.show()?;
+    if take_keyboard || !window.is_visible() {
+        window.show()?;
+    }
 
     let Some(hwnd) = window_hwnd(window) else {
         return Ok(());
@@ -138,12 +141,20 @@ pub fn hide_panel(window: &slint::Window) -> Result<(), slint::PlatformError> {
 }
 
 pub fn has_keyboard(window: &slint::Window) -> bool {
+    if !window.is_visible() {
+        return false;
+    }
     let Some(hwnd) = window_hwnd(window) else {
         return false;
     };
-    // SAFETY: `GetForegroundWindow` is a read-only query returning the foreground top-level HWND.
-    let fg = unsafe { GetForegroundWindow() };
-    !fg.0.is_null() && fg == hwnd
+    // SAFETY: `IsWindowVisible` and `GetForegroundWindow` are read-only queries on live HWNDs.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return false;
+        }
+        let fg = GetForegroundWindow();
+        !fg.0.is_null() && fg == hwnd
+    }
 }
 
 fn window_hwnd(window: &slint::Window) -> Option<HWND> {

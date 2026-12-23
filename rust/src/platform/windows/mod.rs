@@ -10,7 +10,9 @@ pub use window::*;
 use std::time::Duration;
 
 use super::Desktop;
-use crate::types::{Access, Busy, Chord, DirectRead, Rect, Saved, Sent, Snapshot, Target};
+use crate::types::{
+    Access, Busy, Chord, DirectRead, Rect, Saved, Sent, SetTextError, Snapshot, Target,
+};
 
 struct WindowsDesktop {
     targets: text::TargetStore,
@@ -70,7 +72,7 @@ impl Desktop for WindowsDesktop {
         self.clipboard.text()
     }
 
-    fn set_clipboard_text(&self, text: &str) -> Result<(), Busy> {
+    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
         self.clipboard.set_text(text)
     }
 

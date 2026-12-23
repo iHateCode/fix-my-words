@@ -20,8 +20,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardFormatNameW, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
-    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
@@ -34,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::types::{Busy, Saved, Snapshot};
+use crate::types::{Busy, Saved, SetTextError, Snapshot};
 
 const WM_CLIP_REQUEST: u32 = WM_APP + 1;
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(500);
@@ -78,12 +78,13 @@ enum ClipRequest {
     Count(mpsc::SyncSender<u64>),
     Save(mpsc::SyncSender<Saved>),
     ReadText(mpsc::SyncSender<Result<Option<String>, Busy>>),
-    SetText(String, mpsc::SyncSender<Result<(), Busy>>),
+    SetText(String, mpsc::SyncSender<Result<(), SetTextError>>),
     Restore(Snapshot, mpsc::SyncSender<Result<(), Busy>>),
     Clear(mpsc::SyncSender<Result<(), Busy>>),
 }
 
 type RequestQueue = Arc<Mutex<VecDeque<ClipRequest>>>;
+type PendingWrite = mpsc::Receiver<Result<(), SetTextError>>;
 
 thread_local! {
     static THREAD_QUEUE: RefCell<Option<RequestQueue>> = const { RefCell::new(None) };
@@ -92,7 +93,9 @@ thread_local! {
 pub struct ClipboardClient {
     hwnd: isize,
     queue: RequestQueue,
-    pending_write: Mutex<Option<mpsc::Receiver<Result<(), Busy>>>>,
+    pending_write: Mutex<Option<PendingWrite>>,
+    /// Sequence number at which a timed-out `set_text` later finished with `Overtaken`.
+    overtaken_seq: Mutex<Option<u64>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -109,6 +112,7 @@ impl ClipboardClient {
             hwnd,
             queue,
             pending_write: Mutex::new(None),
+            overtaken_seq: Mutex::new(None),
             thread: Some(thread),
         }
     }
@@ -125,6 +129,7 @@ impl ClipboardClient {
 
     pub fn save(&self) -> Saved {
         self.settle_pending_write();
+        self.clear_overtaken_seq();
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::Save(tx)) {
             return Saved::Unsafe;
@@ -141,11 +146,12 @@ impl ClipboardClient {
         rx.recv_timeout(REQUEST_TIMEOUT).unwrap_or(Err(Busy))
     }
 
-    pub fn set_text(&self, text: &str) -> Result<(), Busy> {
+    pub fn set_text(&self, text: &str) -> Result<(), SetTextError> {
         self.settle_pending_write();
+        self.clear_overtaken_seq();
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::SetText(text.to_string(), tx)) {
-            return Err(Busy);
+            return Err(SetTextError::Busy);
         }
         match rx.recv_timeout(REQUEST_TIMEOUT) {
             Ok(result) => result,
@@ -154,13 +160,17 @@ impl ClipboardClient {
                 // outcome before reading the count or deciding whether to restore the clipboard.
                 let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
                 *slot = Some(rx);
-                Err(Busy)
+                Err(SetTextError::Busy)
             }
         }
     }
 
     pub fn restore(&self, saved: &Snapshot) -> Result<(), Busy> {
         self.settle_pending_write();
+        if self.consume_overtaken_if_current() {
+            // A timed-out `set_text` was overtaken by another writer; leave their content alone.
+            return Ok(());
+        }
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::Restore(saved.clone(), tx)) {
             return Err(Busy);
@@ -170,6 +180,9 @@ impl ClipboardClient {
 
     pub fn clear(&self) -> Result<(), Busy> {
         self.settle_pending_write();
+        if self.consume_overtaken_if_current() {
+            return Ok(());
+        }
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::Clear(tx)) {
             return Err(Busy);
@@ -182,12 +195,32 @@ impl ClipboardClient {
             let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
             slot.take()
         };
-        if let Some(rx) = pending
-            && rx.recv_timeout(LATE_WRITE_SETTLE_TIMEOUT).is_err()
-        {
-            let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
-            *slot = Some(rx);
+        if let Some(rx) = pending {
+            match rx.recv_timeout(LATE_WRITE_SETTLE_TIMEOUT) {
+                Ok(Err(SetTextError::Overtaken)) => {
+                    let mut seq = self.overtaken_seq.lock().unwrap_or_else(|e| e.into_inner());
+                    *seq = Some(read_sequence_number());
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
+                    *slot = Some(rx);
+                }
+            }
         }
+    }
+
+    fn clear_overtaken_seq(&self) {
+        let mut seq = self.overtaken_seq.lock().unwrap_or_else(|e| e.into_inner());
+        *seq = None;
+    }
+
+    fn consume_overtaken_if_current(&self) -> bool {
+        let mut seq = self.overtaken_seq.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(recorded) = seq.take() else {
+            return false;
+        };
+        read_sequence_number() == recorded
     }
 
     fn enqueue(&self, request: ClipRequest) -> bool {
@@ -347,6 +380,11 @@ fn read_sequence_number() -> u64 {
     u64::from(unsafe { GetClipboardSequenceNumber() })
 }
 
+fn clipboard_belongs_to(owner: HWND) -> bool {
+    // SAFETY: `GetClipboardOwner` is a read-only Win32 query returning the current owner HWND.
+    unsafe { GetClipboardOwner() }.is_ok_and(|current| current == owner)
+}
+
 // ---- RAII Win32 clipboard / memory / GDI guards ----
 
 struct ClipboardGuard;
@@ -363,6 +401,35 @@ impl ClipboardGuard {
             }
         }
         Err(Busy)
+    }
+
+    /// Opens the clipboard, retrying only while the sequence number stays equal to `expected`.
+    /// If another program writes while we wait, stops immediately with `SetTextError::Overtaken`.
+    fn open_unless_changed(owner: HWND, expected: u64) -> Result<ClipboardGuard, SetTextError> {
+        for attempt in 0..OPEN_RETRIES {
+            if read_sequence_number() != expected {
+                return Err(SetTextError::Overtaken);
+            }
+            // SAFETY: `owner` is our thread's hidden window; matched by `CloseClipboard` in `Drop`.
+            if unsafe { OpenClipboard(Some(owner)) }.is_ok() {
+                let guard = ClipboardGuard;
+                if read_sequence_number() != expected {
+                    return Err(SetTextError::Overtaken);
+                }
+                return Ok(guard);
+            }
+            if read_sequence_number() != expected {
+                return Err(SetTextError::Overtaken);
+            }
+            if attempt + 1 < OPEN_RETRIES {
+                std::thread::sleep(OPEN_RETRY_DELAY);
+            }
+        }
+        if read_sequence_number() != expected {
+            Err(SetTextError::Overtaken)
+        } else {
+            Err(SetTextError::Busy)
+        }
     }
 }
 
@@ -570,6 +637,11 @@ fn save_clipboard_on_thread(owner: HWND) -> Saved {
         return Saved::Unsafe;
     }
 
+    // Formats were present on the clipboard, yet nothing could be saved to put back.
+    if saved_items.is_empty() {
+        return Saved::Unsafe;
+    }
+
     Saved::Kept {
         snapshot: Snapshot {
             items: vec![saved_items],
@@ -593,7 +665,7 @@ fn read_text_on_thread(owner: HWND) -> Result<Option<String>, Busy> {
     // SAFETY: queries the byte size of the clipboard `HGLOBAL` while the clipboard is open.
     let byte_len = unsafe { GlobalSize(hglobal) };
     if byte_len < 2 {
-        return Ok(Some(String::new()));
+        return Ok(None);
     }
     let Some(locked) = LockedHGlobal::lock(hglobal) else {
         return Ok(None);
@@ -601,7 +673,158 @@ fn read_text_on_thread(owner: HWND) -> Result<Option<String>, Busy> {
     let unit_count = byte_len / std::mem::size_of::<u16>();
     // SAFETY: `locked.ptr` is valid for `byte_len` bytes while `locked` and `_guard` are alive.
     let raw_bytes = unsafe { std::slice::from_raw_parts(locked.ptr.cast::<u8>(), unit_count * 2) };
-    let mut units = Vec::with_capacity(unit_count);
+    Ok(Some(decode_utf16le_nul(raw_bytes)))
+}
+
+fn set_text_on_thread(owner: HWND, text: &str) -> Result<(), SetTextError> {
+    // Prepare the memory block before touching the clipboard, so an allocation failure leaves it intact.
+    let utf16_bytes = encode_utf16le_nul(text);
+    let mut text_mem = OwnedHGlobal::alloc_copy(&utf16_bytes).ok_or(SetTextError::Busy)?;
+
+    let before = read_sequence_number();
+    let _guard = ClipboardGuard::open_unless_changed(owner, before)?;
+
+    // SAFETY: empties the open clipboard so our hidden window becomes clipboard owner.
+    if unsafe { EmptyClipboard() }.is_err() {
+        return if read_sequence_number() != before {
+            Err(SetTextError::Overtaken)
+        } else {
+            Err(SetTextError::Busy)
+        };
+    }
+
+    // SAFETY: `text_mem.handle()` is a moveable `HGLOBAL` allocated for `SetClipboardData`.
+    let set_res = unsafe { SetClipboardData(CF_UNICODETEXT, Some(HANDLE(text_mem.handle().0))) };
+    if set_res.is_ok() {
+        text_mem.disarm();
+    } else if !clipboard_belongs_to(owner) {
+        return Err(SetTextError::Overtaken);
+    } else {
+        return Err(SetTextError::Busy);
+    }
+
+    let zero_dword = [0u8; 4];
+    for &marker in PRIVACY_MARKERS {
+        if let Some(fmt) = register_format(marker)
+            && set_clipboard_bytes(fmt, &zero_dword).is_err()
+            && !clipboard_belongs_to(owner)
+        {
+            return Err(SetTextError::Overtaken);
+        }
+    }
+    Ok(())
+}
+
+fn restore_on_thread(owner: HWND, saved: &Snapshot) -> Result<(), Busy> {
+    let mut expected = read_sequence_number();
+    for attempt in 0..OPEN_RETRIES {
+        if attempt > 0 {
+            std::thread::sleep(OPEN_RETRY_DELAY);
+        }
+        if read_sequence_number() != expected {
+            // Someone else has written newer content; leave it alone.
+            return Ok(());
+        }
+        // SAFETY: `owner` is our thread's hidden window; matched by `CloseClipboard` in `Drop`.
+        if unsafe { OpenClipboard(Some(owner)) }.is_err() {
+            if read_sequence_number() != expected {
+                return Ok(());
+            }
+            continue;
+        }
+        let _guard = ClipboardGuard;
+        if read_sequence_number() != expected {
+            return Ok(());
+        }
+        // SAFETY: clears the open clipboard before writing the saved formats back.
+        if unsafe { EmptyClipboard() }.is_err() {
+            if read_sequence_number() != expected {
+                return Ok(());
+            }
+            continue;
+        }
+
+        let mut failed_main = false;
+        let mut overtaken = false;
+        for (name, bytes) in saved.items.iter().flatten() {
+            let Some(fmt) = format_name_to_id(name) else {
+                if is_main_format_name(name) {
+                    failed_main = true;
+                    break;
+                }
+                continue;
+            };
+            if set_clipboard_bytes(fmt, bytes).is_err() {
+                if !clipboard_belongs_to(owner) {
+                    overtaken = true;
+                    break;
+                }
+                if is_main_format(fmt, name) {
+                    failed_main = true;
+                    break;
+                }
+            }
+        }
+        if overtaken || !failed_main {
+            return Ok(());
+        }
+        // Our own write failed after `EmptyClipboard`; retry only while nobody else writes.
+        expected = read_sequence_number();
+    }
+    if read_sequence_number() != expected {
+        Ok(())
+    } else {
+        Err(Busy)
+    }
+}
+
+fn clear_on_thread(owner: HWND) -> Result<(), Busy> {
+    let expected = read_sequence_number();
+    for attempt in 0..OPEN_RETRIES {
+        if attempt > 0 {
+            std::thread::sleep(OPEN_RETRY_DELAY);
+        }
+        if read_sequence_number() != expected {
+            return Ok(());
+        }
+        // SAFETY: `owner` is our thread's hidden window; matched by `CloseClipboard` in `Drop`.
+        if unsafe { OpenClipboard(Some(owner)) }.is_err() {
+            if read_sequence_number() != expected {
+                return Ok(());
+            }
+            continue;
+        }
+        let _guard = ClipboardGuard;
+        if read_sequence_number() != expected {
+            return Ok(());
+        }
+        // SAFETY: clears the open clipboard to restore a previously empty clipboard.
+        if unsafe { EmptyClipboard() }.is_ok() {
+            return Ok(());
+        }
+        if read_sequence_number() != expected {
+            return Ok(());
+        }
+    }
+    if read_sequence_number() != expected {
+        Ok(())
+    } else {
+        Err(Busy)
+    }
+}
+
+/// Encodes UTF-8 text as NUL-terminated UTF-16LE bytes without altering `\n` or `\r\n`.
+fn encode_utf16le_nul(text: &str) -> Vec<u8> {
+    let mut utf16_bytes = Vec::with_capacity((text.len() + 1) * 2);
+    for unit in text.encode_utf16().chain(std::iter::once(0)) {
+        utf16_bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    utf16_bytes
+}
+
+/// Decodes NUL-terminated UTF-16LE bytes without altering `\n` or `\r\n`.
+fn decode_utf16le_nul(raw_bytes: &[u8]) -> String {
+    let mut units = Vec::with_capacity(raw_bytes.len() / 2);
     for &pair in raw_bytes.as_chunks::<2>().0 {
         let code_unit = u16::from_le_bytes(pair);
         if code_unit == 0 {
@@ -609,52 +832,7 @@ fn read_text_on_thread(owner: HWND) -> Result<Option<String>, Busy> {
         }
         units.push(code_unit);
     }
-    Ok(Some(String::from_utf16_lossy(&units)))
-}
-
-fn set_text_on_thread(owner: HWND, text: &str) -> Result<(), Busy> {
-    let _guard = ClipboardGuard::open(owner)?;
-    // SAFETY: empties the open clipboard so our hidden window becomes clipboard owner.
-    unsafe { EmptyClipboard() }.map_err(|_| Busy)?;
-
-    let mut utf16_bytes = Vec::with_capacity((text.len() + 1) * 2);
-    for unit in text.encode_utf16().chain(std::iter::once(0)) {
-        utf16_bytes.extend_from_slice(&unit.to_le_bytes());
-    }
-    set_clipboard_bytes(CF_UNICODETEXT, &utf16_bytes)?;
-
-    let zero_dword = [0u8; 4];
-    for &marker in PRIVACY_MARKERS {
-        if let Some(fmt) = register_format(marker) {
-            let _ = set_clipboard_bytes(fmt, &zero_dword);
-        }
-    }
-    Ok(())
-}
-
-fn restore_on_thread(owner: HWND, saved: &Snapshot) -> Result<(), Busy> {
-    let _guard = ClipboardGuard::open(owner)?;
-    // SAFETY: clears the open clipboard before writing the saved formats back.
-    unsafe { EmptyClipboard() }.map_err(|_| Busy)?;
-
-    for (name, bytes) in saved.items.iter().flatten() {
-        let Some(fmt) = format_name_to_id(name) else {
-            if is_main_format_name(name) {
-                return Err(Busy);
-            }
-            continue;
-        };
-        if set_clipboard_bytes(fmt, bytes).is_err() && is_main_format(fmt, name) {
-            return Err(Busy);
-        }
-    }
-    Ok(())
-}
-
-fn clear_on_thread(owner: HWND) -> Result<(), Busy> {
-    let _guard = ClipboardGuard::open(owner)?;
-    // SAFETY: clears the open clipboard to restore a previously empty clipboard.
-    unsafe { EmptyClipboard() }.map_err(|_| Busy)
+    String::from_utf16_lossy(&units)
 }
 
 fn set_clipboard_bytes(fmt: u32, bytes: &[u8]) -> Result<(), Busy> {
@@ -783,20 +961,36 @@ fn is_main_format(fmt: u32, name: &str) -> bool {
 }
 
 fn is_main_format_name(name: &str) -> bool {
-    matches!(
-        name,
-        "CF_TEXT"
-            | "CF_OEMTEXT"
-            | "CF_UNICODETEXT"
-            | "CF_BITMAP"
-            | "CF_DIB"
-            | "CF_DIBV5"
-            | "CF_TIFF"
-            | "CF_HDROP"
-            | "HTML Format"
-            | "Rich Text Format"
-            | "PNG"
-    )
+    const MAIN_NAMES: &[&str] = &[
+        "CF_TEXT",
+        "CF_OEMTEXT",
+        "CF_UNICODETEXT",
+        "CF_BITMAP",
+        "CF_DIB",
+        "CF_DIBV5",
+        "CF_TIFF",
+        "CF_HDROP",
+        "HTML Format",
+        "Rich Text Format",
+        "Rich Text Format Without Objects",
+        "PNG",
+        "GIF",
+        "JFIF",
+        "JPEG",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/bmp",
+        "image/tiff",
+        "image/svg+xml",
+        "FileGroupDescriptorW",
+        "FileGroupDescriptor",
+        "Shell IDList Array",
+    ];
+    MAIN_NAMES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
 }
 
 fn format_id_to_name(fmt: u32) -> String {
@@ -927,4 +1121,34 @@ fn remove_from_history(text: &str) -> windows::core::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_endings_round_trip_verbatim() {
+        for sample in ["", "plain", "line1\nline2\n", "line1\r\nline2\r\n", "a\nb\r\nc😀"] {
+            let encoded = encode_utf16le_nul(sample);
+            assert_eq!(decode_utf16le_nul(&encoded), sample);
+        }
+    }
+
+    #[test]
+    fn main_format_names_include_images_and_files_case_insensitively() {
+        for name in [
+            "CF_UNICODETEXT",
+            "PNG",
+            "png",
+            "GIF",
+            "JFIF",
+            "image/webp",
+            "FileGroupDescriptorW",
+            "Shell IDList Array",
+        ] {
+            assert!(is_main_format_name(name), "{name}");
+        }
+        assert!(!is_main_format_name("CustomExtraFormat"));
+    }
 }

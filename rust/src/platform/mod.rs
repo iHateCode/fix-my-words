@@ -7,7 +7,7 @@ pub trait Desktop: Send {
     fn front_target(&self) -> Option<Target>; // None
     fn access(&self, target: Target) -> Access; // Blocked
     fn anchor(&self, target: Target) -> Rect; // selection, caret, or else the pointer
-    fn read_direct(&self, target: Target) -> DirectRead; // Unavailable, after 800 ms in total
+    fn read_direct(&self, target: Target) -> DirectRead; // Password if the box gives no answer (800 ms limit), so nothing is copied
     fn bring_to_front(&self, target: Target);
     fn is_focused(&self, target: Target) -> bool; // false
     fn modifiers_down(&self) -> bool; // true

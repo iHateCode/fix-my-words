@@ -30,10 +30,39 @@ const UIA_TIMEOUT: Duration = Duration::from_millis(800);
 const UIA_MAX_UTF16_LEN: usize = 50_000;
 const UIA_READ_LIMIT: i32 = (UIA_MAX_UTF16_LEN as i32) + 1;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FocusBox {
+    /// `GetGUIThreadInfo` succeeded and named a focused child control HWND.
+    Known(isize),
+    /// `GetGUIThreadInfo` succeeded, and the app reports no focused child control (e.g. browser).
+    NoControl,
+    /// `GetWindowThreadProcessId` or `GetGUIThreadInfo` gave no answer.
+    NoAnswer,
+}
+
+impl FocusBox {
+    fn from_gui_thread(info: Option<GUITHREADINFO>) -> FocusBox {
+        match info {
+            Some(gti) if !gti.hwndFocus.0.is_null() => FocusBox::Known(gti.hwndFocus.0 as isize),
+            Some(_) => FocusBox::NoControl,
+            None => FocusBox::NoAnswer,
+        }
+    }
+
+    /// True only when both sides answered and name the same control (or both report no control).
+    fn matches(self, current: FocusBox) -> bool {
+        match (self, current) {
+            (FocusBox::Known(wanted), FocusBox::Known(now)) => wanted == now,
+            (FocusBox::NoControl, FocusBox::NoControl) => true,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct WinTarget {
     hwnd: isize,
-    focus: isize,
+    focus: FocusBox,
     caret: Option<Rect>,
 }
 
@@ -102,8 +131,16 @@ impl TargetStore {
         if hwnd.0.is_null() {
             return None;
         }
+        let mut pid = 0u32;
+        // SAFETY: `GetWindowThreadProcessId` writes the owner PID into our valid `pid` stack slot.
+        unsafe {
+            let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        if pid == std::process::id() {
+            return None;
+        }
         let info = query_gui_thread(hwnd);
-        let focus = info.map_or(0, |gti| gti.hwndFocus.0 as isize);
+        let focus = FocusBox::from_gui_thread(info);
         let caret = info.and_then(caret_rect);
         let record = WinTarget {
             hwnd: hwnd.0 as isize,
@@ -194,6 +231,13 @@ impl TargetStore {
     }
 
     pub fn read_direct(&self, target: Target) -> DirectRead {
+        let Some(record) = self.get(target) else {
+            return DirectRead::Unavailable;
+        };
+        if record.focus == FocusBox::NoAnswer {
+            // We never got an answer about which box holds the keyboard; do not copy.
+            return DirectRead::Password;
+        }
         if !self.is_focused(target) {
             return DirectRead::Unavailable;
         }
@@ -206,15 +250,16 @@ impl TargetStore {
                 let fresh = UiaWorker::spawn();
                 let (retry_tx, retry_rx) = mpsc::sync_channel(1);
                 if fresh.tx.send(retry_tx).is_err() {
-                    return DirectRead::Unavailable;
+                    return DirectRead::Password;
                 }
                 *slot = Some(fresh);
                 drop(slot);
                 return match retry_rx.recv_timeout(UIA_TIMEOUT) {
                     Ok(read) => read,
                     Err(_) => {
+                        log::event("win.uia.timeout", &[]);
                         self.abandon_uia_worker();
-                        DirectRead::Unavailable
+                        DirectRead::Password
                     }
                 };
             }
@@ -225,7 +270,8 @@ impl TargetStore {
             Err(_) => {
                 log::event("win.uia.timeout", &[]);
                 self.abandon_uia_worker();
-                DirectRead::Unavailable
+                // No answer in time whether the box is a password box: careful answer prevents Copy.
+                DirectRead::Password
             }
         }
     }
@@ -247,7 +293,7 @@ impl TargetStore {
         let Some(record) = self.get(target) else {
             return false;
         };
-        if record.hwnd == 0 {
+        if record.hwnd == 0 || record.focus == FocusBox::NoAnswer {
             return false;
         }
         // SAFETY: `GetForegroundWindow` is a read-only query returning the active top-level HWND.
@@ -255,11 +301,14 @@ impl TargetStore {
         if fg.0 as isize != record.hwnd {
             return false;
         }
-        if record.focus == 0 {
-            // If the app reports no focused control, compare the window only.
-            return true;
+        let current = FocusBox::from_gui_thread(query_gui_thread(fg));
+        if !record.focus.matches(current) {
+            return false;
         }
-        query_gui_thread(fg).is_some_and(|gti| gti.hwndFocus.0 as isize == record.focus)
+        // Check the front window again last, so a switch during `GetGUIThreadInfo` cannot pass.
+        // SAFETY: `GetForegroundWindow` is a read-only query returning the active top-level HWND.
+        let fg_after = unsafe { GetForegroundWindow() };
+        fg_after.0 as isize == record.hwnd
     }
 
     fn get(&self, target: Target) -> Option<WinTarget> {
@@ -317,11 +366,16 @@ fn caret_rect(info: GUITHREADINFO) -> Option<Rect> {
     if !ok {
         return None;
     }
-    Some(Rect {
+    let width = bottom_right.x.saturating_sub(top_left.x).max(1);
+    let height = bottom_right.y.saturating_sub(top_left.y).max(1);
+    let sensible = [top_left.x, top_left.y, width, height]
+        .iter()
+        .all(|n| n.saturating_abs() < 100_000);
+    sensible.then_some(Rect {
         x: top_left.x,
         y: top_left.y,
-        width: (bottom_right.x - top_left.x).max(1),
-        height: (bottom_right.y - top_left.y).max(1),
+        width,
+        height,
     })
 }
 
@@ -364,7 +418,8 @@ fn uia_thread_main(rx: mpsc::Receiver<mpsc::SyncSender<DirectRead>>) {
     while let Ok(reply) = rx.recv() {
         let result = match uia.as_ref() {
             Some(automation) => read_uia_selection(automation),
-            None => DirectRead::Unavailable,
+            // Could not initialize UI Automation to check whether the box is a password box.
+            None => DirectRead::Password,
         };
         let _ = reply.send(result);
     }
@@ -374,10 +429,13 @@ fn read_uia_selection(uia: &IUIAutomation) -> DirectRead {
     // SAFETY: `uia` is a valid COM interface created on this thread; all returned COM objects drop cleanly.
     unsafe {
         let Ok(elem) = uia.GetFocusedElement() else {
-            return DirectRead::Unavailable;
-        };
-        if elem.CurrentIsPassword().is_ok_and(|is_pw| is_pw.as_bool()) {
+            // No answer about the focused box: careful answer prevents sending Copy.
             return DirectRead::Password;
+        };
+        match elem.CurrentIsPassword() {
+            Ok(is_pw) if is_pw.as_bool() => return DirectRead::Password,
+            Err(_) => return DirectRead::Password,
+            Ok(_) => {}
         }
         let Ok(pattern) = elem.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
         else {
@@ -417,5 +475,23 @@ fn read_uia_selection(uia: &IUIAutomation) -> DirectRead {
         } else {
             DirectRead::Text(combined)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_box_keeps_no_answer_apart_from_no_control() {
+        assert!(FocusBox::Known(42).matches(FocusBox::Known(42)));
+        assert!(!FocusBox::Known(42).matches(FocusBox::Known(43)));
+        assert!(FocusBox::NoControl.matches(FocusBox::NoControl));
+        assert!(!FocusBox::Known(42).matches(FocusBox::NoControl));
+        assert!(!FocusBox::NoControl.matches(FocusBox::Known(42)));
+        assert!(!FocusBox::NoAnswer.matches(FocusBox::NoAnswer));
+        assert!(!FocusBox::NoAnswer.matches(FocusBox::NoControl));
+        assert!(!FocusBox::NoControl.matches(FocusBox::NoAnswer));
+        assert!(!FocusBox::Known(42).matches(FocusBox::NoAnswer));
     }
 }

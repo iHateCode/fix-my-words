@@ -411,10 +411,7 @@ fn tray_picture() -> Image {
 /// The same shortcut handling on both systems; only the keys differ.
 fn register_shortcut() -> Result<GlobalHotKeyManager, global_hotkey::Error> {
     let shortcut = if cfg!(target_os = "macos") {
-        HotKey::new(
-            Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META),
-            Code::KeyP,
-        )
+        HotKey::new(Some(Modifiers::META | Modifiers::SHIFT), Code::KeyW)
     } else {
         HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::F9)
     };

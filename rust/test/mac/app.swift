@@ -962,7 +962,7 @@ func checkNoBuildsRunning() {
 
 let eventSource = CGEventSource(stateID: .privateState)
 let keyCodes: [String: CGKeyCode] = [
-    "a": 0, "b": 11, "c": 8, "p": 35, "q": 12, "v": 9, "x": 7, "z": 6, "1": 18,
+    "a": 0, "b": 11, "c": 8, "q": 12, "v": 9, "w": 13, "x": 7, "z": 6, "1": 18,
     "return": 36, "esc": 53, "right": 124,
 ]
 
@@ -992,7 +992,7 @@ let keyCodes: [String: CGKeyCode] = [
 }
 
 @discardableResult func pressShortcut() -> UInt64 {
-    postChord([(59, .maskControl), (58, .maskAlternate), (55, .maskCommand)], keyCodes["p"]!)
+    postChord([(56, .maskShift), (55, .maskCommand)], keyCodes["w"]!)
 }
 
 func pressKey(_ name: String, command: Bool = false, guardTarget: GuardTarget = .anyAllowedWindow) {

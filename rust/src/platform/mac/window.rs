@@ -28,10 +28,33 @@ pub fn init_backend() -> Result<(), slint::PlatformError> {
         .with_activate_ignoring_other_apps(false)
         // Its hidden Cmd+Q would end the app at once, in the middle of a paste too.
         .with_default_menu(false);
-    slint::BackendSelector::new()
-        .with_winit_event_loop_builder(events)
-        .with_winit_window_attributes_hook(|attributes| attributes.with_panel(MAKING_PANEL.get()))
-        .select()
+    // Built here, not with `slint::BackendSelector`: on activation Slint adds its own menu bar, whose Cmd+Q
+    // and Cmd+H pass by our Quit, and only the internal backend crate can switch it off. When Slint is
+    // updated, compare this with `BackendSelector::select` and see that the switch still works.
+    let config = std::env::var("SLINT_BACKEND").unwrap_or_default();
+    let mut builder = i_slint_backend_winit::Backend::builder()
+        .with_default_menu_bar(false)
+        .with_event_loop_builder(events)
+        .with_window_attributes_hook(|attributes| attributes.with_panel(MAKING_PANEL.get()));
+    if let Some(renderer) = renderer_in(&config.to_lowercase())? {
+        builder = builder.with_renderer_name(renderer);
+    }
+    slint::platform::set_platform(Box::new(builder.build()?))
+        .map_err(slint::PlatformError::SetPlatformError)
+}
+
+/// The renderer that `SLINT_BACKEND` names, read as `BackendSelector` reads it. The tests on screen use it.
+fn renderer_in(config: &str) -> Result<Option<&str>, slint::PlatformError> {
+    let (backend, renderer) = config.split_once('-').unwrap_or(match config {
+        "gl" | "winit" => ("winit", ""),
+        "femtovg" | "skia" | "vello" => ("winit", config),
+        "sw" | "software" => ("winit", "software"),
+        other => (other, ""),
+    });
+    if !matches!(backend, "" | "winit") {
+        return Err(format!("{backend} backend requested but it is not available").into());
+    }
+    Ok(Some(renderer).filter(|renderer| !renderer.is_empty()))
 }
 
 /// Runs `create` so that the window it makes is the floating panel. Window thread.
@@ -139,5 +162,16 @@ mod tests {
         assert!(!MAKING_PANEL.get());
         let _ = std::panic::catch_unwind(|| as_panel(|| panic!()));
         assert!(!MAKING_PANEL.get());
+    }
+
+    #[test]
+    fn slint_backend_names_the_renderer() {
+        let named = |config| renderer_in(config).unwrap();
+        assert_eq!(named(""), None);
+        assert_eq!(named("winit"), None);
+        assert_eq!(named("winit-software"), Some("software"));
+        assert_eq!(named("sw"), Some("software"));
+        assert_eq!(named("femtovg"), Some("femtovg"));
+        assert!(renderer_in("qt").is_err());
     }
 }

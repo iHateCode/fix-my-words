@@ -1229,6 +1229,7 @@ version = "0.0.0"
 dependencies = [
  "apple-native-keyring-store",
  "global-hotkey",
+ "i-slint-backend-winit",
  "i-slint-core",
  "keyring-core",
  "libc",

@@ -15,7 +15,7 @@ pub trait Desktop: Send {
     fn clipboard_count(&self) -> u64;
     fn save_clipboard(&self) -> Saved; // Unsafe
     fn clipboard_text(&self) -> Result<Option<String>, Busy>;
-    fn set_clipboard_text(&self, text: &str) -> Result<(), Busy>; // plain text plus privacy markers
+    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError>; // plain text plus privacy markers
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy>;
     fn clear_clipboard(&self) -> Result<(), Busy>; // only to put back Saved::Empty
     fn forget_copy(&self, text: &str); // Windows: delete from Win+V history. Mac: nothing

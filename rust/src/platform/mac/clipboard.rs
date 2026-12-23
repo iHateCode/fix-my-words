@@ -1,9 +1,14 @@
-//! The clipboard. macOS has no lock on it, so nothing here waits or tries again: a write fails only when
-//! another program has written in the middle of ours, and a second try would destroy what that one wrote.
+//! The clipboard. macOS has no lock on it. A write fails when another program has written in the middle of
+//! ours, and a second try would then destroy what that one wrote. So we try again only while nobody has.
+
+use std::thread::sleep;
+use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting};
+use objc2_app_kit::{
+    NSImage, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting,
+};
 use objc2_foundation::{NSArray, NSData, NSString};
 
 use crate::types::*;
@@ -11,7 +16,11 @@ use crate::types::*;
 /// A form over this size counts as lost, so a huge copied image cannot stall the app.
 const LARGEST_FORM: usize = 50 * 1024 * 1024;
 
+const TRIES: usize = 10;
+const BETWEEN_TRIES: Duration = Duration::from_millis(30);
+
 /// Text, rich text, HTML, images and files. Losing one of these makes the clipboard unsafe to touch.
+/// Every other image type that macOS can read counts too.
 const MAIN_FORMS: &[&str] = &[
     "public.utf8-plain-text",
     "public.utf16-plain-text",
@@ -75,7 +84,7 @@ fn save_from(board: &NSPasteboard) -> Saved {
             snapshot.secret |= name == CONCEALED;
             match item.dataForType(&form) {
                 Some(data) if data.len() <= LARGEST_FORM => forms.push((name, data.to_vec())),
-                _ if MAIN_FORMS.contains(&name.as_str()) => return Saved::Unsafe,
+                _ if is_main_form(&form) => return Saved::Unsafe,
                 _ => lost_formats.push(name),
             }
         }
@@ -102,27 +111,51 @@ fn save_from(board: &NSPasteboard) -> Saved {
     }
 }
 
+fn is_main_form(form: &NSString) -> bool {
+    MAIN_FORMS.contains(&form.to_string().as_str()) || NSImage::imageTypes().containsObject(form)
+}
+
 pub(super) fn text() -> Result<Option<String>, Busy> {
     // SAFETY: a constant that AppKit sets before any of our code runs.
     let string = unsafe { NSPasteboardTypeString };
     Ok(board().stringForType(string).map(|text| text.to_string()))
 }
 
-pub(super) fn set_text(text: &str) -> Result<(), Busy> {
+pub(super) fn set_text(text: &str) -> Result<(), SetTextError> {
     let mut forms = vec![(
         "public.utf8-plain-text".to_string(),
         text.as_bytes().to_vec(),
     )];
     forms.extend(PRIVACY_MARKERS.map(|marker| (marker.to_string(), Vec::new())));
-    write_to(&board(), &[forms]).map_err(|_| Busy)
+    write_to(&board(), &[forms]).map_err(|failed| match failed {
+        WriteFailed::Overtaken => SetTextError::Overtaken,
+        WriteFailed::Refused { .. } => SetTextError::Busy,
+    })
 }
 
 pub(super) fn restore(saved: &Snapshot) -> Result<(), Busy> {
-    match write_to(&board(), &saved.items) {
-        // Someone else's newer copy is there now, and it stays.
-        Ok(()) | Err(WriteFailed::Overtaken) => Ok(()),
-        Err(WriteFailed::Refused) => Err(Busy),
+    let board = board();
+    keep_trying(&board, || write_to(&board, &saved.items))
+}
+
+/// Our own failed write can leave the clipboard empty, so one try is not enough. Someone else's newer copy
+/// is meant to stay, so once there is one, all is well.
+fn keep_trying(
+    board: &NSPasteboard,
+    mut write: impl FnMut() -> Result<(), WriteFailed>,
+) -> Result<(), Busy> {
+    for _ in 0..TRIES {
+        match write() {
+            Ok(()) | Err(WriteFailed::Overtaken) => return Ok(()),
+            Err(WriteFailed::Refused { count }) => {
+                sleep(BETWEEN_TRIES);
+                if board.changeCount() != count {
+                    return Ok(());
+                }
+            }
+        }
     }
+    Err(Busy)
 }
 
 pub(super) fn clear() -> Result<(), Busy> {
@@ -132,17 +165,21 @@ pub(super) fn clear() -> Result<(), Busy> {
 
 enum WriteFailed {
     Overtaken,
-    Refused,
+    /// Nobody else has written up to this count.
+    Refused {
+        count: isize,
+    },
 }
 
 fn write_to(board: &NSPasteboard, items: &[Vec<(String, Vec<u8>)>]) -> Result<(), WriteFailed> {
     // Everything is made ready first, so a failure here leaves the clipboard as it was.
+    let before = board.changeCount();
     let mut ready = Vec::new();
     for forms in items {
         let item = NSPasteboardItem::new();
         for (name, bytes) in forms {
             if !item.setData_forType(&NSData::with_bytes(bytes), &NSString::from_str(name)) {
-                return Err(WriteFailed::Refused);
+                return Err(WriteFailed::Refused { count: before });
             }
         }
         ready.push(ProtocolObject::<dyn NSPasteboardWriting>::from_retained(
@@ -155,7 +192,7 @@ fn write_to(board: &NSPasteboard, items: &[Vec<(String, Vec<u8>)>]) -> Result<()
     } else if board.changeCount() != ours {
         Err(WriteFailed::Overtaken)
     } else {
-        Err(WriteFailed::Refused)
+        Err(WriteFailed::Refused { count: ours })
     }
 }
 
@@ -216,6 +253,49 @@ mod tests {
         assert!(saved.items == [[(TEXT.to_string(), b"xxx".to_vec())]] && lost == ["test.extra"]);
         // An item with nothing left cannot be put back.
         assert!(save_from(&holding(&[&[(TEXT, 3)], &[("test.extra", over)]])) == Saved::Unsafe);
+    }
+
+    #[test]
+    fn an_image_type_that_is_not_on_the_list_is_a_main_form_too() {
+        for form in [
+            "public.jpeg-2000",
+            "public.avif",
+            "com.adobe.photoshop-image",
+        ] {
+            assert!(!MAIN_FORMS.contains(&form));
+            assert!(is_main_form(&NSString::from_str(form)), "{form}");
+        }
+        assert!(!is_main_form(&NSString::from_str("test.extra")));
+    }
+
+    #[test]
+    fn a_refused_write_is_tried_again_only_while_nobody_else_writes() {
+        let board = holding(&[&[(TEXT, 3)]]);
+        let refused = || WriteFailed::Refused {
+            count: board.changeCount(),
+        };
+        let mut tries = 0;
+        let end = keep_trying(&board, || {
+            tries += 1;
+            if tries < 3 { Err(refused()) } else { Ok(()) }
+        });
+        assert_eq!((end, tries), (Ok(()), 3));
+
+        tries = 0;
+        let end = keep_trying(&board, || {
+            tries += 1;
+            Err(refused())
+        });
+        assert_eq!((end, tries), (Err(Busy), TRIES));
+
+        tries = 0;
+        let end = keep_trying(&board, || {
+            tries += 1;
+            let failed = refused();
+            board.clearContents(); // someone else
+            Err(failed)
+        });
+        assert_eq!((end, tries), (Ok(()), 1));
     }
 
     #[test]

@@ -58,7 +58,10 @@ pub fn visible_area(anchor: Rect) -> Rect {
         return anchor;
     };
     let height = main.frame().size.height;
-    let centre = (anchor.x + anchor.width / 2, anchor.y + anchor.height / 2);
+    let centre = (
+        anchor.x.saturating_add(anchor.width / 2),
+        anchor.y.saturating_add(anchor.height / 2),
+    );
     let screen = screens
         .iter()
         .find(|screen| holds(from_top(screen.frame(), height), centre))
@@ -76,7 +79,8 @@ fn from_top(rect: NSRect, main_height: f64) -> Rect {
 }
 
 fn holds(rect: Rect, (x, y): (i32, i32)) -> bool {
-    (rect.x..rect.x + rect.width).contains(&x) && (rect.y..rect.y + rect.height).contains(&y)
+    (rect.x..rect.x.saturating_add(rect.width)).contains(&x)
+        && (rect.y..rect.y.saturating_add(rect.height)).contains(&y)
 }
 
 /// Without `take_keyboard` the other app keeps the keys until the person clicks the panel. A panel that

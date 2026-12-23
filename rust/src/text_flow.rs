@@ -3,7 +3,7 @@
 //! - no keys are sent unless the clipboard was saved, or was read and found empty;
 //! - the old clipboard goes back only if nobody else has written to the clipboard since we last did.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::log;
 use crate::platform::Desktop;
@@ -44,12 +44,15 @@ fn read_by_copy(desktop: &dyn Desktop, target: Target) -> ReadOutcome {
     if saved == Saved::Unsafe {
         return untouched(ReadResult::ClipboardUnsafe);
     }
+    // Saving can move the count, so it is taken only now.
+    let count = desktop.clipboard_count();
     if !desktop.is_focused(target) {
         return untouched(nothing_selected());
     }
-
-    // Saving can move the count, so it is taken only now.
-    let count = desktop.clipboard_count();
+    // The focus check can take a second. What someone wrote meanwhile was not saved, so do not replace it.
+    if desktop.clipboard_count() != count {
+        return untouched(ReadResult::ClipboardUnsafe);
+    }
     if desktop.send(Chord::Copy) == Sent::None {
         return untouched(nothing_selected());
     }
@@ -64,8 +67,11 @@ fn read_by_copy(desktop: &dyn Desktop, target: Target) -> ReadOutcome {
     let ours = desktop.clipboard_count();
     // Some apps deliver their copy only when it is read, which moves the count too. Then the text is the
     // same on a second look, and the count stays. Otherwise someone else has just written: leave theirs.
+    // Without a text there is nothing to compare.
     let still_ours = ours == before_read
-        || (desktop.clipboard_text() == copied && desktop.clipboard_count() == ours);
+        || (matches!(copied, Ok(Some(_)))
+            && desktop.clipboard_text() == copied
+            && desktop.clipboard_count() == ours);
     if let (true, Ok(Some(text))) = (still_ours, &copied) {
         desktop.forget_copy(text);
     }
@@ -96,15 +102,28 @@ pub fn paste(desktop: &dyn Desktop, target: Target, text: &str) -> PasteOutcome 
     }
 
     let before = desktop.clipboard_count();
-    if desktop.set_clipboard_text(text).is_err() {
+    if let Err(error) = desktop.set_clipboard_text(text) {
         // It can fail after the old contents are gone.
-        let back = desktop.clipboard_count() == before || put_back(desktop, &saved);
+        let back = error == SetTextError::Overtaken
+            || desktop.clipboard_count() == before
+            || put_back(desktop, &saved);
         return refused(NotPasted::ClipboardUnsafe, back);
     }
-    let ours = desktop.clipboard_count();
+    let mut ours = desktop.clipboard_count();
     if !desktop.is_focused(target) {
         let back = put_back_if_ours(desktop, &saved, ours);
         return refused(NotPasted::TargetChanged, back);
+    }
+    let now = desktop.clipboard_count();
+    if now != ours {
+        // A clipboard tool may have written our own text again. Anything else is newer, and stays.
+        let same = desktop
+            .clipboard_text()
+            .is_ok_and(|found| found.as_deref() == Some(text));
+        if !same || desktop.clipboard_count() != now {
+            return refused(NotPasted::ClipboardUnsafe, true);
+        }
+        ours = now;
     }
 
     let result = match desktop.send(Chord::Paste) {
@@ -201,11 +220,13 @@ fn wait_for_keys(desktop: &dyn Desktop) -> bool {
     wait_until(desktop, KEYS_LIMIT, || !desktop.modifiers_down())
 }
 
-/// Looks at once, then after every step until the limit. The pauses are added up: tests have no real clock.
+/// Looks at once, then after every step until the limit. The pauses are added up, because time in the tests
+/// is not real. Real time counts too, because one look can take long when the system is slow to answer.
 fn wait_until(desktop: &dyn Desktop, limit: Duration, done: impl Fn() -> bool) -> bool {
+    let start = Instant::now();
     let mut waited = Duration::ZERO;
     while !done() {
-        if waited >= limit {
+        if waited >= limit || start.elapsed() >= limit {
             return false;
         }
         desktop.pause(STEP);

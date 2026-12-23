@@ -1,3 +1,4 @@
+use crate::log;
 use crate::types::*;
 use std::time::Duration;
 
@@ -34,3 +35,46 @@ mod windows;
 mod windows_rules;
 #[cfg(target_os = "windows")]
 pub use windows::*;
+
+/// The renderer to ask Slint for: the one that `SLINT_BACKEND` names, read as `BackendSelector` reads it,
+/// or software drawing when it is unset or empty, because FemtoVG uses more memory. None leaves the
+/// choice to Slint. Logs what was asked for, as a fixed word. The tests on screen set the variable.
+fn renderer_in(config: &str) -> Result<Option<&str>, slint::PlatformError> {
+    let (backend, renderer) = config.split_once('-').unwrap_or(match config {
+        "" => ("", "software"),
+        "gl" | "winit" => ("winit", ""),
+        "femtovg" | "skia" | "vello" => ("winit", config),
+        "sw" | "software" => ("winit", "software"),
+        other => (other, ""),
+    });
+    if !matches!(backend, "" | "winit") {
+        return Err(format!("{backend} backend requested but it is not available").into());
+    }
+    log::event(
+        match renderer {
+            "software" => "renderer.software",
+            "femtovg" => "renderer.femtovg",
+            "" => "renderer.unnamed",
+            _ => "renderer.other",
+        },
+        &[],
+    );
+    Ok(Some(renderer).filter(|renderer| !renderer.is_empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn software_drawing_unless_slint_backend_names_another() {
+        let named = |config| renderer_in(config).unwrap();
+        assert_eq!(named(""), Some("software"));
+        assert_eq!(named("winit"), None);
+        assert_eq!(named("winit-software"), Some("software"));
+        assert_eq!(named("sw"), Some("software"));
+        assert_eq!(named("femtovg"), Some("femtovg"));
+        assert_eq!(named("winit-femtovg"), Some("femtovg"));
+        assert!(renderer_in("qt").is_err());
+    }
+}

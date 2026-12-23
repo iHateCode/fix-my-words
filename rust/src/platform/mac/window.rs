@@ -36,25 +36,11 @@ pub fn init_backend() -> Result<(), slint::PlatformError> {
         .with_default_menu_bar(false)
         .with_event_loop_builder(events)
         .with_window_attributes_hook(|attributes| attributes.with_panel(MAKING_PANEL.get()));
-    if let Some(renderer) = renderer_in(&config.to_lowercase())? {
+    if let Some(renderer) = crate::platform::renderer_in(&config.to_lowercase())? {
         builder = builder.with_renderer_name(renderer);
     }
     slint::platform::set_platform(Box::new(builder.build()?))
         .map_err(slint::PlatformError::SetPlatformError)
-}
-
-/// The renderer that `SLINT_BACKEND` names, read as `BackendSelector` reads it. The tests on screen use it.
-fn renderer_in(config: &str) -> Result<Option<&str>, slint::PlatformError> {
-    let (backend, renderer) = config.split_once('-').unwrap_or(match config {
-        "gl" | "winit" => ("winit", ""),
-        "femtovg" | "skia" | "vello" => ("winit", config),
-        "sw" | "software" => ("winit", "software"),
-        other => (other, ""),
-    });
-    if !matches!(backend, "" | "winit") {
-        return Err(format!("{backend} backend requested but it is not available").into());
-    }
-    Ok(Some(renderer).filter(|renderer| !renderer.is_empty()))
 }
 
 /// Runs `create` so that the window it makes is the floating panel. Window thread.
@@ -167,16 +153,5 @@ mod tests {
         assert!(!MAKING_PANEL.get());
         let _ = std::panic::catch_unwind(|| as_panel(|| panic!()));
         assert!(!MAKING_PANEL.get());
-    }
-
-    #[test]
-    fn slint_backend_names_the_renderer() {
-        let named = |config| renderer_in(config).unwrap();
-        assert_eq!(named(""), None);
-        assert_eq!(named("winit"), None);
-        assert_eq!(named("winit-software"), Some("software"));
-        assert_eq!(named("sw"), Some("software"));
-        assert_eq!(named("femtovg"), Some("femtovg"));
-        assert!(renderer_in("qt").is_err());
     }
 }

@@ -353,8 +353,7 @@ async fn the_shared_20000_character_limit_cases() {
             selection.len() as u64,
             input["core_length"].as_u64().unwrap()
         );
-        let answer =
-            selection.replacen(word, text(&input["answer_replaces_first_word_with"]), 1);
+        let answer = selection.replacen(word, text(&input["answer_replaces_first_word_with"]), 1);
         let ai = FakeAi::default();
         ai.reply(&[&answer], Some(Ok(())));
         let (state, _) = run(&ai, &job(&selection, "Fix", resources::models(), true)).await;

@@ -82,7 +82,7 @@ fn a_strange_version_is_damage_and_a_higher_one_is_newer() {
 
 #[test]
 fn an_unknown_number_is_written_back_as_it_was() {
-    let text = r#""later":[0.30000000000000004,1.7976931348623157e+308,18446744073709551615]"#;
+    let text = r#""later":[90.42225290942383,1.7976931348623157e+308,18446744073709551615]"#;
     let Parsed::Good(read) = Preferences::parse(&format!("{{{text}}}")) else {
         panic!("not good");
     };

@@ -36,6 +36,9 @@ slint::slint! {
         keys := FocusScope {
             // On a Mac, Slint reports the Command key as `control`.
             capture-key-pressed(event) => {
+                if (event.text == Key.Control || event.text == Key.Meta || event.text == Key.Alt || event.text == Key.Shift) {
+                    return reject;      // a modifier on its own
+                }
                 if (event.text == Key.Escape) {
                     root.key("Esc", false);
                     root.hide-panel();
@@ -107,7 +110,9 @@ fn show(panel: &Panel, kind: Kind) {
 
 fn report_state(panel: &Panel) {
     let found = panel.window().with_winit_window(ns_window).flatten();
-    let Some(ns) = found else { return report("state no-window") };
+    let Some(ns) = found else {
+        return report("state no-window");
+    };
     let app = NSApplication::sharedApplication(objc2::MainThreadMarker::from(&*ns));
     report(&format!(
         "state class={} mask={:#x} level={} key={} visible={} app-active={} size={}x{}",
@@ -157,7 +162,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let panel = Panel::new()?;
     let weak = panel.as_weak();
     panel.on_key(move |text, command| {
-        let name = if command { format!("Cmd+{text}") } else { text.to_string() };
+        let name = if command {
+            format!("Cmd+{text}")
+        } else {
+            text.to_string()
+        };
         report(&format!("key {name}"));
         if let Some(panel) = weak.upgrade() {
             panel.set_last_key(name.into());

@@ -187,7 +187,14 @@ func guardInput() {
 }
 let source = CGEventSource(stateID: .privateState)
 let codes: [Character: CGKeyCode] = ["a": 0, "b": 11, "z": 6, "x": 7, "y": 16, "1": 18, "5": 23, "9": 25, "c": 8, "p": 35]
-let (returnKey, escKey): (CGKeyCode, CGKeyCode) = (36, 53)
+let (returnKey, escKey, commandKey): (CGKeyCode, CGKeyCode, CGKeyCode) = (36, 53, 55)
+func hold(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
+    if down { guardInput() }
+    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
+    event.flags = flags
+    event.post(tap: .cgSessionEventTap)
+    pause(25)
+}
 @discardableResult func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> UInt64 {
     guardInput()
     let sent = nowUs()
@@ -239,6 +246,7 @@ func footprint(_ when: String) {
 
 print("RUN kind=\(kind) renderer=\(renderer) mode=\(mode)")
 guard AXIsProcessTrusted() else { print("ABORT no Accessibility permission"); exit(3) }
+_ = NSApplication.shared      // the window-at-a-point check answers 0 without it
 waitForQuiet()
 try app.run()
 guard until(5000, { lines().contains { $0.hasSuffix(" ready") } }) else { stop("the panel app did not start") }
@@ -262,11 +270,29 @@ if mode == "memory" {
     check("5 TextEdit is full screen", attribute(window, "AXFullScreen") as? Bool == true, "AXFullScreen")
     let opened = openPanel() != nil
     check("5 panel is on the full-screen space", opened, "bounds=\(panelOnScreen().map { "\($0)" } ?? "not on screen")")
-    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    let owners = all.compactMap { $0[kCGWindowOwnerPID as String] as? Int32 }
-    let above = owners.firstIndex(of: app.processIdentifier).flatMap { mine in
-        owners.firstIndex(of: textEdit.processIdentifier).map { mine < $0 } } ?? false
-    check("5 panel is above the full-screen window", above, "window server order")
+    // TextEdit's toolbar and title strip are separate windows, so compare with the one that fills the screen.
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    let listed = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).map { info in
+        (id: info[kCGWindowNumber as String] as? Int ?? 0,
+         pid: info[kCGWindowOwnerPID as String] as? Int32 ?? 0,
+         layer: info[kCGWindowLayer as String] as? Int ?? 0,
+         bounds: info[kCGWindowBounds as String].flatMap { CGRect(dictionaryRepresentation: $0 as! CFDictionary) } ?? .zero)
+    }
+    for item in listed where item.pid == app.processIdentifier || item.pid == textEdit.processIdentifier {
+        print("INFO window \(item.pid == app.processIdentifier ? "panel" : "TextEdit") layer=\(item.layer) \(item.bounds)")
+    }
+    let mine = listed.firstIndex { $0.pid == app.processIdentifier }
+    // At least 90% of the height: on a Mac with a notch the full-screen window starts below it.
+    let full = listed.firstIndex { $0.pid == textEdit.processIdentifier && $0.bounds.width == screen.width && $0.bounds.height > screen.height * 0.9 }
+    check("5 panel is above the full-screen window", mine != nil && full != nil && mine! < full!, "place in the window server's front-to-back list: panel \(mine ?? -1), full-screen window \(full ?? -1)")
+    if let mine {
+        let centre = CGPoint(x: listed[mine].bounds.midX, y: listed[mine].bounds.midY)
+        var hit: AXUIElement?, owner: pid_t = 0
+        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(centre.x), Float(centre.y), &hit)
+        if let hit { AXUIElementGetPid(hit, &owner) }
+        let top = NSWindow.windowNumber(at: NSPoint(x: centre.x, y: screen.height - centre.y), belowWindowWithWindowNumber: 0)
+        check("5 panel is the topmost window at its own centre", top == listed[mine].id && owner == app.processIdentifier, "window \(top), panel \(listed[mine].id); Accessibility finds \(owner == app.processIdentifier ? "the panel" : "pid \(owner)")")
+    }
     stillActive("5 TextEdit still active")
     if opened {
         let mark = lines().count
@@ -279,6 +305,7 @@ if mode == "memory" {
     pause(2000)
 } else if mode == "keys" {
     // 1 and 2
+    print("INFO before opening:\(ask())")
     guard openPanel() != nil else { stop("the panel did not open") }
     pause(150)
     print("INFO \(ask())")
@@ -290,7 +317,13 @@ if mode == "memory" {
     press(returnKey)
     var expected = ["a", "b", "z", "1", "5", "9", "Return"]
     // Cmd+C goes out only when the panel is the one expected to get it, so a control run cannot touch the clipboard.
-    if isPanel { press(codes["c"]!, .maskCommand); expected.append("Cmd+c") }
+    if isPanel {
+        // Slint learns that Command is down from the Command key's own event, so press it as a person does.
+        hold(commandKey, true, .maskCommand)
+        press(codes["c"]!, .maskCommand)
+        hold(commandKey, false, [])
+        expected.append("Cmd+c")
+    }
     pause(100)
     check("2 keys reach the panel", keysSeen(since: mark) == expected, "\(keysSeen(since: mark))")
     check("2 document unchanged", text() == original, "\"\(text().replacingOccurrences(of: "\n", with: "\\n"))\"")

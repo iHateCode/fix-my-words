@@ -87,8 +87,8 @@ pub struct DesktopState {
     pub sent: Vec<Chord>,
     /// The text on the clipboard each time Paste arrived.
     pub pasted: Vec<Option<String>>,
-    /// The `private` of every call that sets a text, whether or not it worked.
-    pub private: Vec<bool>,
+    /// Every text the app tried to put on the clipboard, with whether it asked for it to be private.
+    pub set_texts: Vec<(String, bool)>,
     pub brought_to_front: Vec<Target>,
     pub forgotten: Vec<String>,
     /// How many times the text box was read directly.
@@ -141,7 +141,7 @@ impl FakeDesktop {
             count: 1,
             sent: vec![],
             pasted: vec![],
-            private: vec![],
+            set_texts: vec![],
             brought_to_front: vec![],
             forgotten: vec![],
             direct_reads: 0,
@@ -265,7 +265,7 @@ impl Desktop for FakeDesktop {
 
     fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
         let mut state = self.state();
-        state.private.push(private);
+        state.set_texts.push((text.to_string(), private));
         match state.set_text {
             SetText::Works => {
                 state.write(Contents::text(text));

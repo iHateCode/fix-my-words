@@ -18,6 +18,7 @@ if [ -e "$app" ] && [ "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2
     echo "another app is at $app" >&2
     exit 1
 fi
+scripts/check-winit.sh
 cargo build --locked --profile "$profile" --bin fix-my-words-poc
 
 mkdir -p "$app/Contents/MacOS"

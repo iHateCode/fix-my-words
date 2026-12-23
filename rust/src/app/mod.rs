@@ -1,5 +1,6 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
+pub mod keyboard;
 mod panel;
 mod shortcuts;
 mod tray;
@@ -14,6 +15,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Timer};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+use self::keyboard::KeptKeyboard;
 use crate::controller::{self, Command, Screen, Setup};
 use crate::core::endpoint::{self, Server};
 use crate::core::openrouter::OpenRouter;
@@ -38,8 +40,7 @@ struct App {
     at: RefCell<Option<Rect>>,
     /// What the panel is placed against.
     anchor: Cell<Rect>,
-    /// False once the showing panel has been without the keyboard.
-    kept_keyboard: AtomicBool,
+    keyboard: KeptKeyboard,
     action: RefCell<Option<Button>>,
     close_timer: Timer,
     settle_timer: Timer,
@@ -239,7 +240,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             width: 0,
             height: 0,
         }),
-        kept_keyboard: AtomicBool::new(false),
+        keyboard: KeptKeyboard::default(),
         action: RefCell::new(None),
         close_timer: Timer::default(),
         settle_timer: Timer::default(),

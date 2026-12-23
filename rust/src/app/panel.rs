@@ -1,6 +1,5 @@
 //! The panel: what it shows, where it sits, and whether it has the keyboard.
 
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use slint::ComponentHandle;
@@ -17,9 +16,8 @@ const LARGEST: (f32, f32) = (840., 500.);
 
 impl App {
     pub(super) fn had_keyboard(&self) -> bool {
-        self.at.borrow().is_some()
-            && self.kept_keyboard.load(Ordering::SeqCst)
-            && platform::has_keyboard(self.panel.window())
+        self.keyboard
+            .kept(platform::has_keyboard(self.panel.window()))
     }
 
     pub(super) fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
@@ -66,11 +64,15 @@ impl App {
             // An open panel keeps what it has: an update must not take the keyboard back.
             Some(_) => platform::has_keyboard(window),
             None => {
-                self.kept_keyboard.store(take_keyboard, Ordering::SeqCst);
+                self.keyboard.opened(take_keyboard);
                 take_keyboard
             }
         };
         if platform::show_panel(window, rect, take).is_err() {
+            // A panel that did not open has not had the keyboard.
+            if before.is_none() {
+                self.keyboard.closed();
+            }
             return log::event("panel_show_failed", &[]);
         }
         *self.at.borrow_mut() = Some(rect);
@@ -84,7 +86,7 @@ impl App {
             if let winit::event::WindowEvent::Focused(false) = event
                 && let Some(app) = app()
             {
-                app.kept_keyboard.store(false, Ordering::SeqCst);
+                app.keyboard.lost();
             }
             EventResult::Propagate
         });
@@ -188,6 +190,7 @@ impl App {
 
     pub(super) fn hide(&self) {
         self.close_timer.stop();
+        self.keyboard.closed();
         if self.at.borrow_mut().take().is_some()
             && platform::hide_panel(self.panel.window()).is_err()
         {

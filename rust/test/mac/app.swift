@@ -380,10 +380,10 @@ func evaluateGuard(_ s: GuardSnapshot) -> GuardDecision {
         return .allow(consumedAppKeyWindow: consumedAppKey)
     case .settingsOnly:
         guard let appPid = s.appPid, s.frontPid == appPid else {
-            return .refuse("Settings app is not frontmost before Cmd+Q (front=\(s.frontPid))")
+            return .refuse("Settings app is not frontmost (front=\(s.frontPid))")
         }
         guard s.appFocusedWindowTitle == "Fix My Words Settings" else {
-            return .refuse("Settings window does not have keyboard before Cmd+Q (focused=\(s.appFocusedWindowTitle ?? "none"))")
+            return .refuse("Settings window does not have keyboard (focused=\(s.appFocusedWindowTitle ?? "none"))")
         }
         return .allow(consumedAppKeyWindow: consumedAppKey)
     case .anyAllowedWindow:
@@ -662,6 +662,7 @@ func saveInitialClipboard() {
         vault.noteExpectedAppText("the cat")
         vault.noteExpectedAppText("teh cat")
         vault.noteExpectedAppText(markerSentence)
+        vault.noteExpectedAppText(markerKey1)
         clipboardVault = vault
     case .concealed:
         stop("the clipboard holds a concealed password (org.nspasteboard.ConcealedType)")
@@ -2366,11 +2367,53 @@ default:
                     check("test8-\(step)-field", false, "key field not found")
                     app.terminateAndWait(); allowSettingsFocus = false; return
                 }
-                guardAction(.anyAllowedWindow)
-                AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-                AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, newKey as CFString)
-                burstStart = now()
-                pause(150)
+                if step == "save" {
+                    // Put the dummy key on the clipboard via guarded, checked write, focus the box,
+                    // and paste via Cmd+V with Settings in front.
+                    writeTestClipboard(string: newKey)
+                    raiseAX(sw)
+                    let settingsFront = until(2000) {
+                        frontPid() == app.pid
+                            && (attribute(AXUIElementCreateApplication(app.pid), kAXFocusedWindowAttribute)
+                                .flatMap { attribute($0 as! AXUIElement, kAXTitleAttribute) as? String } == "Fix My Words Settings")
+                    }
+                    guard settingsFront else { stop("Settings did not come to front before Cmd+V") }
+                    var posVal: CFTypeRef?
+                    var sizeVal: CFTypeRef?
+                    var pos = CGPoint.zero
+                    var size = CGSize.zero
+                    if AXUIElementCopyAttributeValue(field, kAXPositionAttribute as CFString, &posVal) == .success,
+                       AXUIElementCopyAttributeValue(field, kAXSizeAttribute as CFString, &sizeVal) == .success,
+                       AXValueGetValue(posVal as! AXValue, .cgPoint, &pos),
+                       AXValueGetValue(sizeVal as! AXValue, .cgSize, &size),
+                       size.width > 4, size.height > 4
+                    {
+                        clickPoint(CGPoint(x: pos.x + size.width / 2, y: pos.y + size.height / 2), expectedOwner: app.pid)
+                    } else {
+                        guardAction(.settingsOnly)
+                        AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                        burstStart = now()
+                    }
+                    pause(100)
+                    pressKey("v", command: true, guardTarget: .settingsOnly)
+                    var boxFilled = false
+                    var saveUsable = false
+                    _ = until(2000) {
+                        let val = attribute(field, kAXValueAttribute) as? String ?? ""
+                        boxFilled = !val.isEmpty
+                        saveUsable = findButton(titled: "Save", in: sw)
+                            .flatMap { attribute($0, kAXEnabledAttribute) as? Bool } ?? false
+                        return boxFilled && saveUsable
+                    }
+                    check("test8-save-paste-fills-box", boxFilled && saveUsable,
+                          "filled=\(boxFilled) save_enabled=\(saveUsable)")
+                } else {
+                    guardAction(.anyAllowedWindow)
+                    AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                    AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, newKey as CFString)
+                    burstStart = now()
+                    pause(150)
+                }
                 if let saveBtn = findButton(titled: "Save", in: sw) {
                     pressAX(saveBtn)
                 } else {
@@ -2541,7 +2584,14 @@ default:
         guard settingsFocused else { stop("Settings did not take focus before Cmd+Q") }
         pressKey("q", command: true, guardTarget: .settingsOnly)
         pause(500)
-        check("test11-cmd-q-does-not-quit", app2.isRunning, "running=\(app2.isRunning)")
+        var settingsTexts: [String] = []
+        if app2.isRunning, let liveSw = settingsWindow(app2.pid) {
+            collectStrings(in: liveSw, out: &settingsTexts)
+        }
+        let settingsAnswers = classifySettingsKeyState(settingsTexts) != nil
+            && settingsTexts.contains("OpenRouter key")
+        check("test11-cmd-q-does-not-quit", app2.isRunning && settingsAnswers,
+              "running=\(app2.isRunning) settings_answers=\(settingsAnswers)")
         _ = pressTrayQuit(app2.pid)
         let exited2 = until(3000) { !app2.isRunning }
         check("test11-tray-quit-stops-app", exited2, "exited=\(exited2)")

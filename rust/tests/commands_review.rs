@@ -1,7 +1,6 @@
 //! The rules behind the review's findings on the Commands tab.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use fix_my_words_poc::commands_tab::{CommandsTab, Request, SaveTimer};
 use fix_my_words_poc::list::ListScreen;
@@ -147,7 +146,7 @@ fn a_pipe_is_refused_without_being_opened() {
         tab.opened(Some(pipe));
         done.send(tab.alert().map(String::from)).unwrap();
     });
-    let alert = answer.recv_timeout(Duration::from_secs(10));
+    let alert = answer.recv_timeout(std::time::Duration::from_secs(10));
     assert_eq!(
         alert.expect("the pipe was opened").as_deref(),
         Some(NOT_OURS)

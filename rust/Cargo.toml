@@ -33,6 +33,8 @@ tokio = { version = "=1.55.0", features = ["net", "io-util", "test-util"] }   # 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
+# Already part of `slint`. Named only to switch off its default menu bar, in src/platform/mac/window.rs.
+i-slint-backend-winit = { version = "=1.19.1", default-features = false, features = ["muda"] }
 libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = "0.3"

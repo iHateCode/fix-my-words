@@ -314,12 +314,21 @@ enum GuardTarget: Equatable {
     case settingsOnly       // Cmd+Q ONLY: front app MUST be our app AND focused window MUST be Settings
 }
 
+/// Short uptime interval in which the app under test is expected to post its own Cmd+C or Cmd+V.
+struct AppKeyWindow: Equatable {
+    let start: Double
+    let end: Double
+}
+
 struct GuardSnapshot {
     let locked: Bool
     let securityPrompt: Bool
     let hidIdle: Double
-    let personIdle: Double
-    let burstElapsed: Double
+    let mouseIdle: Double
+    let keyIdle: Double
+    let nowTime: Double
+    let burstStart: Double
+    let appKeyWindow: AppKeyWindow?
     let frontPid: pid_t
     let appPid: pid_t?
     let ownerPid: pid_t
@@ -330,24 +339,45 @@ struct GuardSnapshot {
 }
 
 enum GuardDecision: Equatable {
-    case allow
+    case allow(consumedAppKeyWindow: Bool)
     case refuse(String)
+
+    var isAllowed: Bool {
+        if case .allow = self { return true }
+        return false
+    }
 }
 
 func evaluateGuard(_ s: GuardSnapshot) -> GuardDecision {
     if s.locked { return .refuse("the screen locked") }
     if s.securityPrompt { return .refuse("macOS asked for a password or permission") }
-    if s.personIdle < s.burstElapsed {
-        return .refuse("a person used the Mac \(String(format: "%.1f", s.personIdle)) s ago")
+
+    let burstElapsed = max(0.0, s.nowTime - s.burstStart)
+    let personIdle = min(s.mouseIdle, s.keyIdle)
+
+    // Mouse move, click or scroll is ALWAYS a person, even inside an app key window.
+    if s.mouseIdle < burstElapsed {
+        return .refuse("a person used the mouse \(String(format: "%.1f", s.mouseIdle)) s ago")
     }
+
+    var consumedAppKey = false
+    if s.keyIdle < burstElapsed {
+        let lastKeyTime = s.nowTime - s.keyIdle
+        if let w = s.appKeyWindow, lastKeyTime >= w.start && lastKeyTime <= w.end {
+            consumedAppKey = true
+        } else {
+            return .refuse("a person used the Mac \(String(format: "%.1f", s.keyIdle)) s ago")
+        }
+    }
+
     switch s.target {
     case .quietOnly:
-        if s.hidIdle < 20 || s.personIdle < 20 {
-            return .refuse("the Mac is not idle (\(String(format: "%.1f", min(s.hidIdle, s.personIdle))) s)")
+        if s.hidIdle < 20 || personIdle < 20 {
+            return .refuse("the Mac is not idle (\(String(format: "%.1f", min(s.hidIdle, personIdle))) s)")
         }
-        return .allow
+        return .allow(consumedAppKeyWindow: false)
     case .personQuiet:
-        return .allow
+        return .allow(consumedAppKeyWindow: consumedAppKey)
     case .settingsOnly:
         guard let appPid = s.appPid, s.frontPid == appPid else {
             return .refuse("Settings app is not frontmost before Cmd+Q (front=\(s.frontPid))")
@@ -355,10 +385,10 @@ func evaluateGuard(_ s: GuardSnapshot) -> GuardDecision {
         guard s.appFocusedWindowTitle == "Fix My Words Settings" else {
             return .refuse("Settings window does not have keyboard before Cmd+Q (focused=\(s.appFocusedWindowTitle ?? "none"))")
         }
-        return .allow
+        return .allow(consumedAppKeyWindow: consumedAppKey)
     case .anyAllowedWindow:
         if let appPid = s.appPid, s.allowSettingsFocus && s.frontPid == appPid {
-            return .allow
+            return .allow(consumedAppKeyWindow: consumedAppKey)
         }
         guard s.ownerPid != 0 && s.frontPid == s.ownerPid else {
             return .refuse("another app came to the front (front=\(s.frontPid), expected=\(s.ownerPid))")
@@ -366,8 +396,14 @@ func evaluateGuard(_ s: GuardSnapshot) -> GuardDecision {
         guard s.ownerFocusedWindowMatchesDoc else {
             return .refuse("front window is not this run's document")
         }
-        return .allow
+        return .allow(consumedAppKeyWindow: consumedAppKey)
     }
+}
+
+let settingsKeyStates = ["No key", "Key saved", "Key can't be read"]
+
+func classifySettingsKeyState(_ strings: [String]) -> String? {
+    settingsKeyStates.first { strings.contains($0) }
 }
 
 func evaluateBuildGuard(_ lines: [String]) -> String? {
@@ -790,8 +826,13 @@ func hidIdle() -> Double {
     return Double((value as? NSNumber)?.uint64Value ?? 0) / 1e9
 }
 
-func personIdle() -> Double {
-    [CGEventType.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .flagsChanged]
+func mouseIdle() -> Double {
+    [CGEventType.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel]
+        .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min()!
+}
+
+func keyIdle() -> Double {
+    [CGEventType.keyDown, .flagsChanged]
         .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min()!
 }
 
@@ -806,17 +847,27 @@ func frontPid() -> pid_t {
 }
 
 var burstStart = 0.0
+var pendingAppKeyWindow: AppKeyWindow?
 var awakeProc: IsolatedChild?
+
+/// Arms a single narrow window in which the app under test is expected to post Cmd+C or Cmd+V.
+func armAppKeyWindow(from triggerTime: Double, duration: Double = 0.60) {
+    pendingAppKeyWindow = AppKeyWindow(start: triggerTime - 0.02, end: triggerTime + duration)
+}
 
 func waitForQuiet() {
     let limit = now() + 600
     while true {
+        let t = now()
         let snap = GuardSnapshot(
             locked: locked(),
             securityPrompt: securityPromptVisible(),
             hidIdle: hidIdle(),
-            personIdle: personIdle(),
-            burstElapsed: 0,
+            mouseIdle: mouseIdle(),
+            keyIdle: keyIdle(),
+            nowTime: t,
+            burstStart: t,
+            appKeyWindow: nil,
             frontPid: 0,
             appPid: nil,
             ownerPid: 0,
@@ -825,7 +876,7 @@ func waitForQuiet() {
             appFocusedWindowTitle: nil,
             target: .quietOnly
         )
-        if evaluateGuard(snap) == .allow { break }
+        if evaluateGuard(snap).isAllowed { break }
         if now() > limit { stop("the Mac was locked or in use for 10 minutes") }
         pause(1000)
     }
@@ -835,6 +886,7 @@ func waitForQuiet() {
             arguments: ["-d", "-i", "-w", "\(ProcessInfo.processInfo.processIdentifier)"]
         )
     }
+    pendingAppKeyWindow = nil
     burstStart = now()
 }
 
@@ -854,12 +906,16 @@ func guardAction(_ target: GuardTarget = .anyAllowedWindow) {
         else { return nil }
         return attribute(focused as! AXUIElement, kAXTitleAttribute) as? String
     }()
+    let currentTime = now()
     let snap = GuardSnapshot(
         locked: locked(),
         securityPrompt: securityPromptVisible(),
         hidIdle: hidIdle(),
-        personIdle: personIdle(),
-        burstElapsed: now() - burstStart,
+        mouseIdle: mouseIdle(),
+        keyIdle: keyIdle(),
+        nowTime: currentTime,
+        burstStart: burstStart,
+        appKeyWindow: pendingAppKeyWindow,
         frontPid: f,
         appPid: appPid,
         ownerPid: activeOwnerPid,
@@ -868,8 +924,17 @@ func guardAction(_ target: GuardTarget = .anyAllowedWindow) {
         appFocusedWindowTitle: appFocusedTitle,
         target: target
     )
-    if case .refuse(let why) = evaluateGuard(snap) {
+    switch evaluateGuard(snap) {
+    case .refuse(let why):
         stop(why)
+    case .allow(let consumedAppKeyWindow):
+        if consumedAppKeyWindow {
+            // Excuse the app's own Copy/Paste keys at most once per step, then resume strict checking.
+            pendingAppKeyWindow = nil
+            burstStart = currentTime
+        } else if let w = pendingAppKeyWindow, currentTime > w.end {
+            pendingAppKeyWindow = nil
+        }
     }
 }
 
@@ -1051,7 +1116,12 @@ func settingsWindow(_ pid: pid_t) -> AXUIElement? {
 
 func pressPanelButton(_ pid: pid_t, title: String) -> Bool {
     let axApp = AXUIElementCreateApplication(pid)
-    guard let btn = findButton(titled: title, in: axApp) else { return false }
+    var btn: AXUIElement?
+    _ = until(1500) {
+        btn = findButton(titled: title, in: axApp)
+        return btn != nil
+    }
+    guard let btn else { return false }
     pressAX(btn)
     return true
 }
@@ -1059,12 +1129,21 @@ func pressPanelButton(_ pid: pid_t, title: String) -> Bool {
 func pressTrayQuit(_ pid: pid_t) -> Bool {
     guardAction(.anyAllowedWindow)
     let axApp = AXUIElementCreateApplication(pid)
-    guard let bar = attribute(axApp, "AXExtrasMenuBar") else { return false }
-    let items = attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] ?? []
-    guard let statusItem = items.first else { return false }
+    var statusItem: AXUIElement?
+    _ = until(1500) {
+        guard let bar = attribute(axApp, "AXExtrasMenuBar") else { return false }
+        let items = attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        statusItem = items.first
+        return statusItem != nil
+    }
+    guard let statusItem else { return false }
     pressAX(statusItem)
-    pause(150)
-    guard let quitItem = findButton(titled: "Quit", in: statusItem) else { return false }
+    var quitItem: AXUIElement?
+    _ = until(1500) {
+        quitItem = findButton(titled: "Quit", in: statusItem)
+        return quitItem != nil
+    }
+    guard let quitItem else { return false }
     pressAX(quitItem)
     return true
 }
@@ -1376,73 +1455,138 @@ switch mode {
 case "controls":
     // 1. Unified guard controls (uses the exact `evaluateGuard` function called by every real mode).
     let baseSnap = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 1,
+        locked: false, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 99, appKeyWindow: nil,
         frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
     )
-    check("control-guard-allows-valid-window", evaluateGuard(baseSnap) == .allow, "allowed")
+    check("control-guard-allows-valid-window", evaluateGuard(baseSnap) == .allow(consumedAppKeyWindow: false), "allowed")
 
     // Wrong front app
     let wrongApp = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 1,
+        locked: false, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 99, appKeyWindow: nil,
         frontPid: 999, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
     )
-    check("control-guard-refuses-wrong-front-app", evaluateGuard(wrongApp) != .allow, "\(evaluateGuard(wrongApp))")
+    check("control-guard-refuses-wrong-front-app", !evaluateGuard(wrongApp).isAllowed, "\(evaluateGuard(wrongApp))")
 
     // Wrong focused window inside TextEdit
     let wrongDoc = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 1,
+        locked: false, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 99, appKeyWindow: nil,
         frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
         ownerFocusedWindowMatchesDoc: false, appFocusedWindowTitle: nil, target: .anyAllowedWindow
     )
-    check("control-guard-refuses-wrong-doc-window", evaluateGuard(wrongDoc) != .allow, "\(evaluateGuard(wrongDoc))")
+    check("control-guard-refuses-wrong-doc-window", !evaluateGuard(wrongDoc).isAllowed, "\(evaluateGuard(wrongDoc))")
 
     // Cmd+Q without Settings in front (TextEdit in front)
     let cmdQTextEdit = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 1,
+        locked: false, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 99, appKeyWindow: nil,
         frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: true,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: "Fix My Words Settings", target: .settingsOnly
     )
-    check("control-guard-refuses-cmdq-when-textedit-front", evaluateGuard(cmdQTextEdit) != .allow, "\(evaluateGuard(cmdQTextEdit))")
+    check("control-guard-refuses-cmdq-when-textedit-front", !evaluateGuard(cmdQTextEdit).isAllowed, "\(evaluateGuard(cmdQTextEdit))")
 
     // Cmd+Q when our app is front but About/Panel (not Settings) has focus
     let cmdQWrongTitle = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 1,
+        locked: false, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 99, appKeyWindow: nil,
         frontPid: 200, appPid: 200, ownerPid: 100, allowSettingsFocus: true,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: "About Fix My Words", target: .settingsOnly
     )
-    check("control-guard-refuses-cmdq-without-settings-focused", evaluateGuard(cmdQWrongTitle) != .allow, "\(evaluateGuard(cmdQWrongTitle))")
+    check("control-guard-refuses-cmdq-without-settings-focused", !evaluateGuard(cmdQWrongTitle).isAllowed, "\(evaluateGuard(cmdQWrongTitle))")
 
     // Cmd+Q allowed ONLY when our app is front and Settings is focused
     let cmdQOk = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 1,
+        locked: false, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 99, appKeyWindow: nil,
         frontPid: 200, appPid: 200, ownerPid: 100, allowSettingsFocus: true,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: "Fix My Words Settings", target: .settingsOnly
     )
-    check("control-guard-allows-cmdq-on-settings", evaluateGuard(cmdQOk) == .allow, "allowed")
+    check("control-guard-allows-cmdq-on-settings", evaluateGuard(cmdQOk).isAllowed, "allowed")
 
     // Input during a burst, screen locked, not idle
     let midBurst = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 30, personIdle: 2, burstElapsed: 5,
+        locked: false, securityPrompt: false, hidIdle: 30, mouseIdle: 30, keyIdle: 2,
+        nowTime: 105, burstStart: 100, appKeyWindow: nil,
         frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
     )
-    check("control-guard-refuses-input-during-burst", evaluateGuard(midBurst) != .allow, "\(evaluateGuard(midBurst))")
+    check("control-guard-refuses-input-during-burst", !evaluateGuard(midBurst).isAllowed, "\(evaluateGuard(midBurst))")
 
     let lockedSnap = GuardSnapshot(
-        locked: true, securityPrompt: false, hidIdle: 60, personIdle: 60, burstElapsed: 0,
+        locked: true, securityPrompt: false, hidIdle: 60, mouseIdle: 60, keyIdle: 60,
+        nowTime: 100, burstStart: 100, appKeyWindow: nil,
         frontPid: 0, appPid: nil, ownerPid: 0, allowSettingsFocus: false,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .quietOnly
     )
-    check("control-guard-refuses-locked", evaluateGuard(lockedSnap) != .allow, "\(evaluateGuard(lockedSnap))")
+    check("control-guard-refuses-locked", !evaluateGuard(lockedSnap).isAllowed, "\(evaluateGuard(lockedSnap))")
 
     let notIdleSnap = GuardSnapshot(
-        locked: false, securityPrompt: false, hidIdle: 5, personIdle: 5, burstElapsed: 0,
+        locked: false, securityPrompt: false, hidIdle: 5, mouseIdle: 5, keyIdle: 5,
+        nowTime: 100, burstStart: 100, appKeyWindow: nil,
         frontPid: 0, appPid: nil, ownerPid: 0, allowSettingsFocus: false,
         ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .quietOnly
     )
-    check("control-guard-refuses-not-idle", evaluateGuard(notIdleSnap) != .allow, "\(evaluateGuard(notIdleSnap))")
+    check("control-guard-refuses-not-idle", !evaluateGuard(notIdleSnap).isAllowed, "\(evaluateGuard(notIdleSnap))")
+
+    // App key window controls: app keys inside window allowed once; keys after/before and any mouse event refused.
+    let appWin = AppKeyWindow(start: 100.0, end: 100.6)
+    let appKeyInside = GuardSnapshot(
+        locked: false, securityPrompt: false, hidIdle: 30, mouseIdle: 30, keyIdle: 0.9,
+        nowTime: 101.05, burstStart: 100.01, appKeyWindow: appWin,
+        frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
+        ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
+    )
+    check("control-guard-allows-app-keys-inside-window",
+          evaluateGuard(appKeyInside) == .allow(consumedAppKeyWindow: true), "\(evaluateGuard(appKeyInside))")
+
+    let keyAfterWindow = GuardSnapshot(
+        locked: false, securityPrompt: false, hidIdle: 30, mouseIdle: 30, keyIdle: 0.3,
+        nowTime: 101.05, burstStart: 100.01, appKeyWindow: appWin,
+        frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
+        ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
+    )
+    check("control-guard-refuses-keys-after-app-window",
+          !evaluateGuard(keyAfterWindow).isAllowed, "\(evaluateGuard(keyAfterWindow))")
+
+    let keyBeforeWindow = GuardSnapshot(
+        locked: false, securityPrompt: false, hidIdle: 30, mouseIdle: 30, keyIdle: 1.15,
+        nowTime: 101.05, burstStart: 99.80, appKeyWindow: appWin,
+        frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
+        ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
+    )
+    check("control-guard-refuses-keys-before-app-window",
+          !evaluateGuard(keyBeforeWindow).isAllowed, "\(evaluateGuard(keyBeforeWindow))")
+
+    let mouseInsideWindow = GuardSnapshot(
+        locked: false, securityPrompt: false, hidIdle: 30, mouseIdle: 0.9, keyIdle: 0.9,
+        nowTime: 101.05, burstStart: 100.01, appKeyWindow: appWin,
+        frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
+        ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
+    )
+    check("control-guard-refuses-mouse-inside-app-window",
+          !evaluateGuard(mouseInsideWindow).isAllowed, "\(evaluateGuard(mouseInsideWindow))")
+
+    let keyAfterConsumed = GuardSnapshot(
+        locked: false, securityPrompt: false, hidIdle: 30, mouseIdle: 30, keyIdle: 0.9,
+        nowTime: 101.05, burstStart: 100.01, appKeyWindow: nil,
+        frontPid: 100, appPid: 200, ownerPid: 100, allowSettingsFocus: false,
+        ownerFocusedWindowMatchesDoc: true, appFocusedWindowTitle: nil, target: .anyAllowedWindow
+    )
+    check("control-guard-refuses-keys-without-app-window",
+          !evaluateGuard(keyAfterConsumed).isAllowed, "\(evaluateGuard(keyAfterConsumed))")
+
+    // Settings key state classifier control (Test 8 safety).
+    check("control-settings-key-state-classifier",
+          classifySettingsKeyState([]) == nil
+              && classifySettingsKeyState(["OpenRouter key"]) == nil
+              && classifySettingsKeyState(["OpenRouter key", "No key"]) == "No key"
+              && classifySettingsKeyState(["OpenRouter key", "Key saved"]) == "Key saved"
+              && classifySettingsKeyState(["OpenRouter key", "Key can't be read"]) == "Key can't be read",
+          "classified all 3 states and nil")
 
     check("control-build-guard-catches-cargo", evaluateBuildGuard(["1234 cargo build"]) != nil, "cargo caught")
 
@@ -1834,6 +1978,47 @@ case "controls":
         check("control-nonempty-results-folder-refused",
               sh4.terminationStatus == 2 && !ran4Exists,
               "exit=\(sh4.terminationStatus) ran_any=\(ran4Exists)")
+
+        // 4h. Stopping twice at the same point for the same reason -> stops retrying after try 2 and goes on to mode2.
+        let ranLog5 = ctrlDir.appendingPathComponent("ran5.txt")
+        let countFile5 = ctrlDir.appendingPathComponent("count5.txt")
+        let standIn5 = ctrlDir.appendingPathComponent("standin-repeat-abort.sh")
+        let standInBody5 = """
+        #!/bin/sh
+        echo "$5" >> "\(ranLog5.path)"
+        if [ "$5" = "mode1" ]; then
+            n=$(cat "\(countFile5.path)" 2>/dev/null || echo 0)
+            n=$((n + 1))
+            echo "$n" > "\(countFile5.path)"
+            echo "PASS step-a: ok"
+            echo "ABORT a person used the Mac 1.${n} s ago"
+            exit 3
+        fi
+        exit 0
+        """
+        try! standInBody5.write(to: standIn5, atomically: true, encoding: .utf8)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: standIn5.path)
+
+        let out5 = ctrlDir.appendingPathComponent("out-repeat-abort")
+        let devNull5 = FileHandle(forWritingAtPath: "/dev/null")!
+        var env5 = ProcessInfo.processInfo.environment
+        env5["FMW_TEST_STANDIN_DRIVER"] = standIn5.path
+        let sh5 = try! IsolatedChild(
+            executable: "/bin/sh",
+            arguments: [scriptPath, out5.path, "mode1", "mode2"],
+            environment: env5,
+            stdoutFd: devNull5.fileDescriptor,
+            stderrFd: devNull5.fileDescriptor
+        )
+        devNull5.closeFile()
+        sh5.waitUntilExit()
+        let ran5 = ((try? String(contentsOf: ranLog5, encoding: .utf8)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let summary5 = (try? String(contentsOfFile: out5.appendingPathComponent("summary.txt").path, encoding: .utf8)) ?? ""
+        check("control-repeat-abort-stops-retrying-after-two",
+              sh5.terminationStatus == 1 && ran5 == "mode1\nmode1\nmode2"
+                  && summary5.contains("not run: mode1") && summary5.contains("PASS: mode2"),
+              "exit=\(sh5.terminationStatus) ran=\(ran5.replacingOccurrences(of: "\n", with: ","))")
     } else {
         check("control-real-ctrl-c-during-paste-restores-and-stops-all", false, "FMW_RUN_APP_SH not provided")
     }
@@ -1913,24 +2098,32 @@ default:
         let shown = until(5000) { panelBounds(app.pid) != nil && appStrings(app.pid).contains("the cat") }
         check("test1-editor-review-shown", shown, "panel=\(panelBounds(app.pid) != nil)")
         pasteInFlight = true
+        let pasteTrigger1 = now()
         pressKey("return")
+        armAppKeyWindow(from: pasteTrigger1)
         let closed = until(3000) { panelBounds(app.pid) == nil }
         pause(800)
         pasteInFlight = false
+        _ = until(1000) { readText(area) == "alpha the cat omega" }
         clipboardVault?.acceptCountIfMatchesOriginal()
         check("test1-editor-replaced-only-selection", closed && readText(area) == "alpha the cat omega", "text=\(readText(area))")
 
         let (_, _, copyOnly, wins) = openTestPad()
         focusPadWindow(wins["Copy-only pad"]!, area: copyOnly)
         setTextAndSelect(copyOnly, text: "alpha teh cat omega", range: CFRange(location: 6, length: 7))
+        let copyTrigger1 = now()
         pressShortcut()
+        armAppKeyWindow(from: copyTrigger1)
         let shownPad = until(5000) { panelBounds(app.pid) != nil && appStrings(app.pid).contains("the cat") }
         check("test1-copypad-review-shown", shownPad, "panel=\(panelBounds(app.pid) != nil)")
         pasteInFlight = true
+        let pasteTrigger2 = now()
         pressKey("return")
+        armAppKeyWindow(from: pasteTrigger2)
         let closedPad = until(3000) { panelBounds(app.pid) == nil }
         pause(800)
         pasteInFlight = false
+        _ = until(1000) { readText(copyOnly) == "alpha the cat omega" }
         clipboardVault?.acceptCountIfMatchesOriginal()
         check("test1-copypad-replaced-only-selection", closedPad && readText(copyOnly) == "alpha the cat omega", "text=\(readText(copyOnly))")
 
@@ -1986,6 +2179,7 @@ default:
         let closed3 = until(2000) { panelBounds(app.pid) == nil }
         pause(150)
         pressKey("x")
+        _ = until(1000) { readText(area) == "alpha x omega" }
         check("test3-esc-and-type-no-click", closed3 && readText(area) == "alpha x omega", "closed=\(closed3) text=\(readText(area))")
 
     case "t4-refused":
@@ -2028,6 +2222,7 @@ default:
 
         // Test 13: refused panel did not take keyboard -> typing stays in Second pad; click panel + Esc closes it.
         pressKey("z")
+        _ = until(1000) { readText(pad2).contains("z") }
         check("test13-typing-stays-in-second-pad",
               readText(pad2).contains("z") && panelBounds(app.pid) != nil,
               "pad2=\(readText(pad2))")
@@ -2054,9 +2249,12 @@ default:
                 return
             }
             pasteInFlight = true
+            let pasteTrigger = now()
             pressKey("return")
+            armAppKeyWindow(from: pasteTrigger)
             _ = until(3000) { panelBounds(app.pid) == nil }
-            pause(850)
+            pause(650)
+            _ = until(1200) { NSPasteboard.general.data(forType: type) == data && readText(area) == "alpha the cat omega" }
             pasteInFlight = false
             let restored = NSPasteboard.general.data(forType: type)
             let matched = clipboardVault?.acceptCountIfMatches(type: type, data: data) ?? false
@@ -2139,19 +2337,32 @@ default:
             allowSettingsFocus = true
             let app = startApp(baseUrl: "\(origin)/http-401/api/v1", logName: "t8-\(step).stderr.log")
             let sw = openSettingsVia401(app, area: area)
-            var strs: [String] = []
-            collectStrings(in: sw, out: &strs)
-            // Low finding: stop if a key is already saved for the test app; never delete an existing key.
-            if step == "save" && strs.contains("Key saved") {
-                stop("a key is already saved for Fix My Words POC; refusing to overwrite or remove it")
+            var seenStatus: String?
+            _ = until(3000) {
+                var strs: [String] = []
+                collectStrings(in: sw, out: &strs)
+                seenStatus = classifySettingsKeyState(strs)
+                return seenStatus != nil
             }
-            check("test8-\(step)-before", strs.contains(expectBefore), "want=\(expectBefore)")
+            guard let status = seenStatus else {
+                stop("Settings window did not show key state (No key / Key saved / Key can't be read) within 3 s")
+            }
+            // Protect any existing key: refuse to overwrite or remove if status is not "No key" on the first step.
+            if step == "save" && status != "No key" {
+                stop("a key is already saved or unreadable for Fix My Words POC (seen=\(status)); refusing to touch it")
+            }
+            check("test8-\(step)-before", status == expectBefore, "want=\(expectBefore) seen=\(status)")
 
             if let newKey = setKey {
-                guard let field = findElement(in: sw, where: {
-                    let r = attribute($0, kAXRoleAttribute) as? String ?? ""
-                    return r == kAXTextFieldRole || r == "AXSecureTextField"
-                }) else {
+                var field: AXUIElement?
+                _ = until(2000) {
+                    field = findElement(in: sw, where: {
+                        let r = attribute($0, kAXRoleAttribute) as? String ?? ""
+                        return r == kAXTextFieldRole || r == "AXSecureTextField"
+                    })
+                    return field != nil
+                }
+                guard let field else {
                     check("test8-\(step)-field", false, "key field not found")
                     app.terminateAndWait(); allowSettingsFocus = false; return
                 }
@@ -2166,34 +2377,46 @@ default:
                     pressKey("return")
                 }
                 // Medium 6: prove Save actually ran and succeeded (field cleared + Save disabled + Key saved).
+                var afterStatus: String?
                 let savedCleared = until(3000) {
                     let val = attribute(field, kAXValueAttribute) as? String ?? ""
                     let btnEnabled = findButton(titled: "Save", in: sw)
                         .flatMap { attribute($0, kAXEnabledAttribute) as? Bool } ?? false
                     var s: [String] = []
                     collectStrings(in: sw, out: &s)
-                    return val.isEmpty && !btnEnabled && s.contains(expectAfter)
+                    afterStatus = classifySettingsKeyState(s)
+                    return val.isEmpty && !btnEnabled && afterStatus == expectAfter
                 }
-                check("test8-\(step)-after", savedCleared, "want=\(expectAfter) field_cleared=\(savedCleared)")
+                check("test8-\(step)-after", savedCleared,
+                      "want=\(expectAfter) seen=\(afterStatus ?? "none") field_cleared=\(savedCleared)")
             } else if remove {
-                guard let remBtn = findButton(titled: "Remove", in: sw) else {
+                var remBtn: AXUIElement?
+                _ = until(2000) {
+                    remBtn = findButton(titled: "Remove", in: sw)
+                    return remBtn != nil
+                }
+                guard let remBtn else {
                     check("test8-\(step)-remove-btn", false, "Remove button not found")
                     app.terminateAndWait(); allowSettingsFocus = false; return
                 }
                 pressAX(remBtn)
+                var afterStatus: String?
                 let afterOk = until(3000) {
                     var s: [String] = []
                     collectStrings(in: sw, out: &s)
-                    return s.contains(expectAfter)
+                    afterStatus = classifySettingsKeyState(s)
+                    return afterStatus == expectAfter
                 }
-                check("test8-\(step)-after", afterOk, "want=\(expectAfter)")
+                check("test8-\(step)-after", afterOk, "want=\(expectAfter) seen=\(afterStatus ?? "none")")
             } else {
+                var afterStatus: String?
                 let afterOk = until(2000) {
                     var s: [String] = []
                     collectStrings(in: sw, out: &s)
-                    return s.contains(expectAfter)
+                    afterStatus = classifySettingsKeyState(s)
+                    return afterStatus == expectAfter
                 }
-                check("test8-\(step)-after", afterOk, "want=\(expectAfter)")
+                check("test8-\(step)-after", afterOk, "want=\(expectAfter) seen=\(afterStatus ?? "none")")
             }
 
             app.terminateAndWait()
@@ -2230,7 +2453,7 @@ default:
         check("test10-memory-idle-after", (memIdleAfter ?? 999) < 135.0,
               String(format: "phys_footprint=%.2f MB", memIdleAfter ?? -1))
 
-        func measureOpenings(_ label: String, prepare: () -> Void) {
+        func measureOpenings(_ label: String, expectAppCopy: Bool, prepare: () -> Void) {
             var ms: [Double] = []
             for round in 1...20 {
                 checkNoBuildsRunning()
@@ -2239,7 +2462,11 @@ default:
                     return
                 }
                 prepare()
+                let copyTrigger = now()
                 let t0 = pressShortcut()
+                if expectAppCopy {
+                    armAppKeyWindow(from: copyTrigger)
+                }
                 let opened = until(3000) { panelBounds(app.pid) != nil }
                 let elapsed = Double(nowUs() - t0) / 1000.0
                 if !opened {
@@ -2264,11 +2491,11 @@ default:
                   String(format: "rounds=20 median=%.1f ms worst=%.1f ms", median, worst))
         }
 
-        measureOpenings("editor-ax") {
+        measureOpenings("editor-ax", expectAppCopy: false) {
             setTextAndSelect(area, text: "teh cat", range: CFRange(location: 0, length: 7))
         }
         let (_, _, copyOnly, wins) = openTestPad()
-        measureOpenings("copypad-copy") {
+        measureOpenings("copypad-copy", expectAppCopy: true) {
             focusPadWindow(wins["Copy-only pad"]!, area: copyOnly)
             setTextAndSelect(copyOnly, text: "teh cat", range: CFRange(location: 0, length: 7))
             pressKey("a", command: true)
@@ -2286,11 +2513,14 @@ default:
             stop("review panel did not open for test 11")
         }
         pasteInFlight = true
+        let pasteTrigger11 = now()
         pressKey("return")
+        armAppKeyWindow(from: pasteTrigger11)
         pause(150)
         let clickedQuit = pressTrayQuit(app.pid)
         let exited = until(3000) { !app.isRunning }
         pasteInFlight = false
+        _ = until(1000) { readText(area) == "alpha the cat omega" }
         let clipMatched = clipboardVault?.acceptCountIfMatches(string: "BEFORE-QUIT-RESTORE") ?? false
         let pastedOk = readText(area) == "alpha the cat omega"
         // Medium 6: confirm the paste ACTUALLY happened AND the clipboard was restored AND the process exited.
@@ -2327,13 +2557,16 @@ default:
             stop("review panel did not open for test 12")
         }
         pasteInFlight = true
+        let pasteTrigger12 = now()
         let tAccept = nowUs()
         pressKey("return")
+        armAppKeyWindow(from: pasteTrigger12)
         let hidForPaste = until(400) { panelBounds(app.pid) == nil }
         let tSecond = pressShortcut()
         let gapMs = Double(tSecond - tAccept) / 1000.0
         pause(1200)
         pasteInFlight = false
+        _ = until(1000) { readText(area) == "alpha the cat omega" }
         clipboardVault?.acceptCountIfMatchesOriginal()
         check("test12-second-press-during-paste-ignored",
               hidForPaste && gapMs < 550.0 && readText(area) == "alpha the cat omega" && panelBounds(app.pid) == nil,

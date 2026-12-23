@@ -85,6 +85,7 @@ for mode in $modes; do
     fi
     status=3
     last_log=""
+    prev_abort_sig=""
     for try in 1 2 3 4 5; do
         log="$out/${mode}-try${try}.log"
         last_log="$log"
@@ -119,10 +120,19 @@ for mode in $modes; do
                     note "not run: $mode (interrupted, exit $interrupted_code)"
                     exit "$interrupted_code"
                 fi
-                note "not run: $mode try $try ($(grep '^ABORT ' "$log" | tail -1))"
-                if grep -qE '^ABORT (the clipboard|macOS asked|no Accessibility|another build|a key is already saved)' "$log"; then
+                abort_line=$(grep '^ABORT ' "$log" | tail -1)
+                note "not run: $mode try $try ($abort_line)"
+                if grep -qE '^ABORT (the clipboard|macOS asked|no Accessibility|another build|a key is already saved|Settings window did not show key state)' "$log"; then
                     break
                 fi
+                abort_point=$(grep -E '^(PASS|FAIL) ' "$log" | grep -v '^PASS clipboard-restore:' | tail -1 | cut -d: -f1)
+                norm_reason=$(printf '%s' "$abort_line" | sed 's/[0-9][0-9.]*/N/g')
+                abort_sig="${abort_point}|${norm_reason}"
+                if [ "$try" -ge 2 ] && [ "$abort_sig" = "$prev_abort_sig" ]; then
+                    note "not run: $mode (stopped twice at the same point for the same reason; not retrying)"
+                    break
+                fi
+                prev_abort_sig="$abort_sig"
                 sleep 5
                 if [ "$interrupted_code" -ne 0 ]; then
                     note "ABORT interrupted (exit $interrupted_code)"

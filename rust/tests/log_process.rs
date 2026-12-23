@@ -54,7 +54,10 @@ fn child(folder: &std::path::Path) {
         ]
     );
     assert_eq!(lines.len(), 6, "{lines:?}");
-    assert!(lines[5].contains(&crash_place(file!(), at)), "{lines:?}");
+    assert_eq!(
+        lines[5].split_once(' ').unwrap().1,
+        format!("------ panic at {}", crash_place(file!(), at))
+    );
     assert_eq!(last_lines(2), lines[4..]);
 }
 

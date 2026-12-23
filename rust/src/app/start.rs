@@ -11,7 +11,8 @@ use slint::{CloseRequestResponse, ComponentHandle, PlatformError, Timer};
 use super::{App, app, bring_up};
 use crate::diagnostics::{self, Facts};
 use crate::key_store::SystemKeyStore;
-use crate::log;
+use crate::log::{self, step};
+use crate::platform;
 use crate::start::{CHECK_EVERY, PermissionGate, Step, System, open_system_settings, shown_name};
 use crate::start_window::SupportScreen;
 use crate::types::{KeyStore, Models};
@@ -88,6 +89,11 @@ impl Start {
             CloseRequestResponse::HideWindow
         });
         bring_up(&window);
+        focus_later(|app| {
+            if let Some(window) = &*app.start.window.borrow() {
+                platform::focus_window(window.window());
+            }
+        });
         *self.window.borrow_mut() = Some(window);
         self.check
             .start(slint::TimerMode::Repeated, CHECK_EVERY, || {
@@ -99,12 +105,23 @@ impl Start {
     }
 
     /// At the app's start. Shows the window if the permission is missing; Settings waits for it to close.
-    fn ask(&self, key_missing: bool) {
+    /// `OpenSettings` if the window cannot be made and the key is missing: nothing will close to open them.
+    fn ask(&self, key_missing: bool) -> Step {
+        self.ask_with(key_missing, || self.show())
+    }
+
+    fn ask_with(
+        &self,
+        key_missing: bool,
+        show: impl FnOnce() -> Result<(), PlatformError>,
+    ) -> Step {
         let granted = self.system.may_read_other_apps();
         let step = self.gate.borrow_mut().start(granted, key_missing);
-        if step == Step::ShowPermission && self.show().is_err() {
+        if step == Step::ShowPermission && show().is_err() {
             log::event("permission_window_not_shown", &[]);
+            return self.gate.borrow_mut().closed();
         }
+        Step::Nothing
     }
 
     /// True once: the open window must close.
@@ -124,6 +141,29 @@ impl Start {
     }
 }
 
+/// Asks again from the event loop for a window to come to the front: one shown before the loop runs does
+/// not exist yet, so the first request is dropped.
+pub(super) fn focus_later(focus: fn(&App)) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = app() {
+            focus(&app);
+        }
+    });
+}
+
+pub(super) fn focus_settings_later() {
+    focus_later(|app| platform::focus_window(app.settings.window().window()));
+}
+
+/// The two lines of a start. The first is written before the key store is read, so that a start which waits
+/// for macOS's question leaves a trace.
+pub(super) fn log_start(history_on: bool, key_missing: impl FnOnce() -> bool) -> bool {
+    log::event(step::START, &[("history", i64::from(history_on))]);
+    let missing = key_missing();
+    log::event(step::KEY, &[("key_missing", i64::from(missing))]);
+    missing
+}
+
 /// Later, because the window cannot be dropped inside its own callback.
 fn close_later() {
     let _ = slint::invoke_from_event_loop(|| {
@@ -138,7 +178,10 @@ fn close_later() {
 impl App {
     /// At the app's start.
     pub(super) fn ask_for_permission(&self, key_missing: bool) {
-        self.start.ask(key_missing);
+        if self.start.ask(key_missing) == Step::OpenSettings {
+            self.open_settings();
+            focus_settings_later();
+        }
     }
 }
 
@@ -181,6 +224,46 @@ pub(super) mod tests {
         fn open_folder(&self, _: &Path) -> bool {
             false
         }
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_made_leaves_settings_to_open_for_a_missing_key() {
+        i_slint_backend_testing::init_no_event_loop();
+        let settings = SettingsWindow::new().unwrap();
+        for (key_missing, step) in [(true, Step::OpenSettings), (false, Step::Nothing)] {
+            let start = Start::new(
+                Rc::new(Made::default()),
+                &settings,
+                None,
+                Arc::new(Mutex::new(resources::models())),
+                true,
+                Arc::default(),
+            );
+            let failed = || Err(PlatformError::Other("no window".into()));
+            assert_eq!(start.ask_with(key_missing, failed), step);
+            assert!(!start.check.running());
+        }
+    }
+
+    /// The only test in this program that writes the log to a file.
+    #[test]
+    fn the_start_is_logged_before_the_key_store_is_read() {
+        let folder = std::env::temp_dir().join(format!("fmw-start-line-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        log::write_to(&folder);
+        let has = |line: &str| {
+            log::last_lines(1000)
+                .iter()
+                .any(|logged| logged.ends_with(line))
+        };
+
+        let missing = log_start(true, || {
+            assert!(has(" app.start history=1"), "nothing logged yet");
+            assert!(!has(" app.key key_missing=1"));
+            true
+        });
+        assert!(missing);
+        assert!(has(" app.key key_missing=1"));
     }
 
     #[test]

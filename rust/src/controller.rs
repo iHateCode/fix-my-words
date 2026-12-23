@@ -640,7 +640,13 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         let Some(target) = self.open.as_ref().map(|open| open.target) else {
             return;
         };
-        log::event(step::REVIEW, &[("dismissed", 1)]);
+        // Closing the list, a fix that is still working or an error is not a dismissed review.
+        if matches!(
+            self.open.as_ref().map(|open| &open.shown),
+            Some(Shown::Review { .. } | Shown::NotPasted { .. })
+        ) {
+            log::event(step::REVIEW, &[("dismissed", 1)]);
+        }
         let put_back = self.settle(had_keyboard);
         self.setup.screen.hide();
         self.give_back(target, had_keyboard);

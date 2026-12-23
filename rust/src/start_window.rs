@@ -97,10 +97,15 @@ impl SupportScreen {
         };
         let support = window.global::<Support>();
         support.set_diagnostics_copied(false);
-        if !self.system.can_share_diagnostics() || self.in_use.swap(true, Ordering::SeqCst) {
+        if !self.system.can_share_diagnostics() {
             return;
         }
-        let copied = self.system.copy_text(&(self.diagnostics)());
+        // Built before the flag is taken: it asks the key store, which may wait for the person.
+        let report = (self.diagnostics)();
+        if self.in_use.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let copied = self.system.copy_text(&report);
         self.in_use.store(false, Ordering::SeqCst);
         if !copied {
             log::event("diagnostics_not_copied", &[]);

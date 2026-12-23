@@ -309,6 +309,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         preferences.clone(),
         folder,
     );
+    let history_on = crate::history::AVAILABLE && preferences.get().keep_history;
     let history_switch = SwitchScreen::new(
         settings.window(),
         HistorySwitch::new(history.clone(), preferences),
@@ -362,8 +363,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     connect(&app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
-    let key_missing = !test_server && !start::key_stored();
-    log::event(log::step::START, &[("key_missing", i64::from(key_missing))]);
+    let key_missing = start::log_start(history_on, || !test_server && !start::key_stored());
 
     // Kept until the end: dropping it gives the shortcut back.
     let shortcut = shortcuts::register_shortcut();
@@ -373,6 +373,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         app.settings.show_shortcut_problem(
             "The shortcut is already taken by another program, so it does nothing.",
         );
+        start::focus_settings_later();
     }
 
     let runtime = tokio::runtime::Builder::new_current_thread()

@@ -11,13 +11,16 @@ use crate::core::endpoint::Server;
 use crate::core::{prompt, resources};
 use crate::types::{Ai, AiError, Ask};
 
-const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+/// The only address a real key is ever sent to.
+pub const OPENROUTER_BASE: &str = "https://openrouter.ai/api/v1";
 const HTTP_REFERER_VALUE: &str = "https://github.com/iHateCode/fix-my-words";
 const X_TITLE_VALUE: &str = "Fix My Words";
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_ERROR_BODY: usize = 8_192;
 const MAX_REASON_CHARS: usize = 200;
+/// Longest line that is kept while waiting for its end.
+const MAX_LINE: usize = 1024 * 1024;
 
 pub struct OpenRouter {
     client: reqwest::Client,
@@ -32,7 +35,7 @@ impl OpenRouter {
 
         let base = match server {
             Server::OpenRouter => {
-                reqwest::Url::parse(OPENROUTER_BASE_URL).expect("OpenRouter base URL is valid")
+                reqwest::Url::parse(OPENROUTER_BASE).expect("OpenRouter base URL is valid")
             }
             Server::Test(url) => {
                 builder = builder.no_proxy();
@@ -96,21 +99,7 @@ impl Ai for OpenRouter {
 
         let status = response.status().as_u16();
         if status != 200 {
-            let mut data = Vec::new();
-            while data.len() < MAX_ERROR_BODY {
-                let remaining = MAX_ERROR_BODY - data.len();
-                let next = with_timeout(deadline, IDLE_TIMEOUT, response.chunk()).await;
-                match next {
-                    Ok(Ok(Some(chunk))) => {
-                        let take = chunk.len().min(remaining);
-                        data.extend_from_slice(&chunk[..take]);
-                    }
-                    Ok(Ok(None)) | Ok(Err(_)) | Err(_) => break,
-                }
-            }
-            let message = serde_json::from_slice::<ErrorBody>(&data)
-                .ok()
-                .and_then(|parsed| parsed.error.message);
+            let message = error_message(&mut response, deadline).await?;
             return Err(map_error(status, message.as_deref()));
         }
 
@@ -129,6 +118,24 @@ impl Ai for OpenRouter {
         decoder.flush_tail(on_piece)?;
         decoder.finish()
     }
+}
+
+/// OpenRouter's own words from an error answer, if it has any. An answer that stalls is a time-out.
+async fn error_message(
+    response: &mut reqwest::Response,
+    deadline: Instant,
+) -> Result<Option<String>, AiError> {
+    let mut data = Vec::new();
+    while data.len() < MAX_ERROR_BODY {
+        let remaining = MAX_ERROR_BODY - data.len();
+        match with_timeout(deadline, IDLE_TIMEOUT, response.chunk()).await? {
+            Ok(Some(chunk)) => data.extend_from_slice(&chunk[..chunk.len().min(remaining)]),
+            Ok(None) | Err(_) => break,
+        }
+    }
+    Ok(serde_json::from_slice::<ErrorBody>(&data)
+        .ok()
+        .and_then(|parsed| parsed.error.message))
 }
 
 fn completions_url(base: &reqwest::Url) -> reqwest::Url {
@@ -201,21 +208,19 @@ impl SseDecoder {
         chunk: &[u8],
         on_piece: &mut dyn FnMut(&str),
     ) -> Result<StreamStep, AiError> {
+        // What is left from earlier pieces has no line break, so only the new bytes are searched.
+        let mut search_from = self.pending.len();
         self.pending.extend_from_slice(chunk);
         let mut start = 0;
-        while let Some(offset) = self.pending[start..].iter().position(|&b| b == b'\n') {
-            let line_end = start + offset;
+        while let Some(offset) = self.pending[search_from..].iter().position(|&b| b == b'\n') {
+            let line_end = search_from + offset;
             let mut raw = &self.pending[start..line_end];
             if let Some(stripped) = raw.strip_suffix(b"\r") {
                 raw = stripped;
             }
-            let step = handle_line(
-                &mut self.got_text,
-                &mut self.finish_reason,
-                raw,
-                on_piece,
-            )?;
+            let step = handle_line(&mut self.got_text, &mut self.finish_reason, raw, on_piece)?;
             start = line_end + 1;
+            search_from = start;
             if step == StreamStep::Done {
                 self.pending.clear();
                 return Ok(StreamStep::Done);
@@ -223,6 +228,9 @@ impl SseDecoder {
         }
         if start > 0 {
             self.pending.drain(..start);
+        }
+        if self.pending.len() > MAX_LINE {
+            return Err(AiError::BadResponse);
         }
         Ok(StreamStep::Continue)
     }
@@ -235,12 +243,7 @@ impl SseDecoder {
         if tail.last() == Some(&b'\r') {
             tail.pop();
         }
-        let _ = handle_line(
-            &mut self.got_text,
-            &mut self.finish_reason,
-            &tail,
-            on_piece,
-        )?;
+        let _ = handle_line(&mut self.got_text, &mut self.finish_reason, &tail, on_piece)?;
         Ok(())
     }
 
@@ -261,19 +264,20 @@ fn handle_line(
     raw: &[u8],
     on_piece: &mut dyn FnMut(&str),
 ) -> Result<StreamStep, AiError> {
-    let line = std::str::from_utf8(raw).map_err(|_| AiError::BadResponse)?;
-    let Some(payload) = line.strip_prefix("data: ") else {
+    // Other lines, such as keep-alive comments, are skipped before decoding: a bad byte there does no harm.
+    let Some(payload) = raw.strip_prefix(b"data: ") else {
         return Ok(StreamStep::Continue);
     };
+    let payload = std::str::from_utf8(payload).map_err(|_| AiError::BadResponse)?;
     if payload == "[DONE]" {
         return Ok(StreamStep::Done);
     }
     let chunk: StreamChunk = serde_json::from_str(payload).map_err(|_| AiError::BadResponse)?;
     if let Some(error) = chunk.error {
-        let code = error
-            .code
-            .and_then(|c| u16::try_from(c).ok())
-            .unwrap_or(500);
+        let Some(code) = error.code else {
+            return Err(AiError::BadResponse);
+        };
+        let code = u16::try_from(code).unwrap_or(500);
         return Err(map_error(code, error.message.as_deref()));
     }
     if let Some(choice) = chunk.choices.as_deref().and_then(|c| c.first()) {
@@ -356,7 +360,9 @@ mod tests {
         // Feed one byte at a time so every multi-byte UTF-8 sequence and line is split across chunks.
         for byte in full {
             let step = decoder
-                .push(std::slice::from_ref(byte), &mut |p| pieces.push(p.to_string()))
+                .push(std::slice::from_ref(byte), &mut |p| {
+                    pieces.push(p.to_string())
+                })
                 .expect("valid SSE chunk");
             if step == StreamStep::Done {
                 break;
@@ -364,5 +370,69 @@ mod tests {
         }
         decoder.finish().expect("stream finished with stop");
         assert!(pieces == ["caf\u{00E9} \u{2713}"]);
+    }
+
+    /// Every piece in one push, then the end of the stream.
+    fn decode(stream: &[u8]) -> (String, Result<(), AiError>) {
+        let mut decoder = SseDecoder::default();
+        let mut text = String::new();
+        let end = decoder
+            .push(stream, &mut |piece| text.push_str(piece))
+            .and_then(|_| decoder.finish());
+        (text, end)
+    }
+
+    const ANSWER: &[u8] =
+        b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n";
+
+    #[test]
+    fn a_bad_byte_matters_only_in_a_data_line() {
+        let (text, end) = decode(&[b": keep-alive \xff\n", ANSWER].concat());
+        assert_eq!((text.as_str(), end), ("ok", Ok(())));
+
+        let (text, end) = decode(&[b"data: \xff\n", ANSWER].concat());
+        assert_eq!((text.as_str(), end), ("", Err(AiError::BadResponse)));
+    }
+
+    #[test]
+    fn a_mid_stream_error_without_a_code_is_a_bad_response() {
+        let (_, end) = decode(b"data: {\"error\":{\"message\":\"m\"}}\n");
+        assert_eq!(end, Err(AiError::BadResponse));
+        let (_, end) = decode(b"data: {\"error\":{\"code\":502,\"message\":\"m\"}}\n");
+        assert_eq!(end, Err(AiError::Server(502)));
+    }
+
+    #[test]
+    fn a_line_may_be_long_but_not_endless() {
+        let mut decoder = SseDecoder::default();
+        let mut push = |bytes: &[u8]| decoder.push(bytes, &mut |_| {}).map(|_| ());
+        assert_eq!(push(&vec![b'x'; MAX_LINE]), Ok(()));
+        assert_eq!(push(b"\n"), Ok(()));
+        // The limit is for one line, not for the whole answer.
+        assert_eq!(push(&vec![b'x'; MAX_LINE]), Ok(()));
+        assert_eq!(push(b"x"), Err(AiError::BadResponse));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_error_answer_that_stalls_is_a_time_out() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let head = b"HTTP/1.1 503 Unavailable\r\nContent-Length: 100\r\n\r\n{\"error\":";
+            stream.write_all(head).unwrap();
+            stream // kept open, and silent
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut response = client.get(address).send().await.unwrap();
+        assert_eq!(response.status(), 503);
+        let _open = server.join().unwrap();
+
+        tokio::time::pause(); // from here the clock jumps to the next limit
+        let deadline = Instant::now() + TOTAL_TIMEOUT;
+        let message = error_message(&mut response, deadline).await;
+        assert_eq!(message, Err(AiError::TimedOut));
     }
 }

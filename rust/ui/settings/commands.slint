@@ -1,4 +1,488 @@
-// The Commands tab of Settings.
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Caption, Field, FocusRing, FormButton, Label, Look, Row, Section, Separator, StatusText } from "../form.slint";
+
+// The Commands tab of Settings: the list on the left, the chosen command on the right.
+// src/commands_window.rs fills it.
 
 // The question before the whole list is replaced; `none`: no question.
 export enum CommandsQuestion { none, reset-all, import }
+
+// A dragged row's number, as data that only this list makes and reads. -1: not ours.
+export global CommandDrag {
+    pure callback pack(int) -> data-transfer;
+    pure callback unpack(data-transfer) -> int;
+}
+
+// A button with no frame, as under a Mac list.
+component BarButton {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <bool> enabled: true;
+    in property <length> font-size: 13px;
+    callback clicked();
+
+    min-width: name.preferred-width + 6px;
+    height: 20px;
+    horizontal-stretch: 0;
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    FocusRing {
+        width: 100%;
+        height: 100%;
+        shown: keys.has-focus;
+    }
+    name := Label {
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        text: root.text;
+        font-size: root.font-size;
+        color: !root.enabled ? Look.disabled : touch.pressed ? Look.text : Look.faint;
+        accessible-role: none;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component Switch {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    function flip() {
+        if root.enabled { root.toggled(!root.on); }
+    }
+
+    width: 36px;
+    height: 20px;
+    forward-focus: keys;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flip(); }
+
+    FocusRing {
+        width: 100%;
+        height: 100%;
+        shown: keys.has-focus;
+    }
+    Rectangle {
+        border-radius: 10px;
+        background: root.on ? Look.accent : Look.control;
+        opacity: root.enabled ? 1 : 0.5;
+        Rectangle {
+            x: root.on ? parent.width - self.width - 2px : 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: #ffffff;
+        }
+    }
+    TouchArea { clicked => { root.flip(); } }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Space {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// The names. A row is dragged to a new place; Option+Up and Option+Down do the same from the keyboard.
+component CommandNames inherits Rectangle {
+    in property <[string]> names;
+    in property <int> selected;
+    in property <bool> enabled;
+    callback picked(int);
+    callback moved(int, int);
+    callback stepped(bool);
+
+    property <length> row-height: 24px;
+    property <length> pointer;
+    // Where a dropped row would land: before this row.
+    property <int> gap;
+    property <length> furthest: max(0px, root.names.length * root.row-height - area.height);
+
+    function aim() {
+        root.gap = clamp(round((root.pointer - list.content-y) / root.row-height), 0, root.names.length);
+    }
+
+    function reveal() {
+        if root.selected >= 0 {
+            list.content-y = clamp(list.content-y, -root.selected * root.row-height, min(0px, area.height - (root.selected + 1) * root.row-height));
+        }
+    }
+
+    changed selected => { root.reveal(); }
+    init => { root.reveal(); }
+    clip: true;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text != Key.UpArrow && event.text != Key.DownArrow {
+                return reject;
+            }
+            if event.modifiers.alt {
+                if root.enabled { root.stepped(event.text == Key.DownArrow); }
+            } else {
+                root.picked(clamp(root.selected + (event.text == Key.DownArrow ? 1 : -1), 0, root.names.length - 1));
+            }
+            accept
+        }
+    }
+    area := DropArea {
+        width: root.width;
+        height: root.height;
+        can-drop(event) => {
+            if !root.enabled || CommandDrag.unpack(event.data) < 0 { return DragAction.none; }
+            root.pointer = event.position.y;
+            root.aim();
+            DragAction.move
+        }
+        dropped(event) => {
+            root.pointer = event.position.y;
+            root.aim();
+            root.moved(CommandDrag.unpack(event.data), root.gap);
+            DragAction.move
+        }
+        list := ScrollView {
+            content-height: root.names.length * root.row-height;
+            for name[index] in root.names: DragArea {
+                x: 8px;
+                y: index * root.row-height;
+                width: list.visible-width - 16px;
+                height: root.row-height;
+                allow-move: true;
+                data: CommandDrag.pack(index);
+                Rectangle {
+                    opacity: parent.dragging ? 0.4 : 1;
+                    accessible-role: list-item;
+                    accessible-label: name;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == root.selected;
+                    accessible-item-index: index;
+                    accessible-action-default => { root.picked(index); }
+                    Rectangle {
+                        border-radius: 5px;
+                        background: index == root.selected ? Look.accent : transparent;
+                    }
+                    Rectangle {
+                        x: 6px;
+                        y: parent.height - 1px;
+                        width: parent.width - 12px;
+                        height: 1px;
+                        background: index == root.selected || index + 1 == root.selected ? transparent : Look.line;
+                    }
+                    Label {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: 100%;
+                        text: name;
+                        color: index == root.selected ? Look.on-accent : Look.text;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                    TouchArea {
+                        clicked => {
+                            keys.focus();
+                            root.picked(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if area.has-drag: Rectangle {
+        x: 8px;
+        y: clamp(list.content-y + root.gap * root.row-height, 0px, root.height - 2px);
+        width: root.width - 16px;
+        height: 2px;
+        background: Look.accent;
+    }
+    // Slint does not scroll by itself while something is carried to an edge.
+    Timer {
+        interval: 16ms;
+        running: area.has-drag && (root.pointer < 24px || root.pointer > area.height - 24px);
+        triggered => {
+            list.content-y = clamp(list.content-y + (root.pointer < 24px ? 4px : -4px), -root.furthest, 0px);
+            root.aim();
+        }
+    }
+}
+
+export component CommandsPage inherits VerticalLayout {
+    in property <[string]> names;
+    in property <int> selected;
+    in-out property <string> name;
+    in-out property <string> instruction;
+    in property <string> count;
+    in property <bool> instantly;
+    in property <bool> built-in;
+    in property <bool> enabled;
+    in property <string> stopped;
+    in property <string> not-saved;
+    in property <bool> has-files;
+    in property <bool> picking;
+
+    callback picked(int);
+    callback add();
+    callback delete();
+    callback moved(int, int);
+    callback stepped(bool);
+    callback name-edited(string);
+    callback instruction-edited(string);
+    callback instantly-toggled(bool);
+    callback reset();
+    callback field-left();
+    callback reset-all();
+    callback import();
+    callback export();
+
+    if root.stopped != "": VerticalLayout {
+        padding: 10px;
+        padding-left: 20px;
+        padding-right: 20px;
+        StatusText { status: { testing: false, ok: false, text: root.stopped }; }
+    }
+    if root.stopped != "": Rectangle {
+        height: 1px;
+        background: Look.bar-line;
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            width: 240px;
+            padding-top: 8px;
+            CommandNames {
+                vertical-stretch: 1;
+                names: root.names;
+                selected: root.selected;
+                enabled: root.enabled;
+                picked(row) => { root.picked(row); }
+                moved(from, gap) => { root.moved(from, gap); }
+                stepped(down) => { root.stepped(down); }
+            }
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    BarButton {
+                        width: 20px;
+                        text: "+";
+                        label: "Add command";
+                        font-size: 18px;
+                        enabled: root.enabled;
+                        clicked => { root.add(); }
+                    }
+                    BarButton {
+                        width: 20px;
+                        text: "−";
+                        label: "Delete command";
+                        font-size: 18px;
+                        enabled: root.enabled && root.selected >= 0;
+                        clicked => { root.delete(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.has-files: BarButton {
+                        text: "Import…";
+                        enabled: root.enabled && !root.picking;
+                        clicked => { root.import(); }
+                    }
+                    if root.has-files: BarButton {
+                        text: "Export…";
+                        enabled: !root.picking;
+                        clicked => { root.export(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    BarButton {
+                        text: "Reset all…";
+                        enabled: root.enabled;
+                        clicked => { root.reset-all(); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Look.bar-line;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: 20px;
+            spacing: 10px;
+            if root.selected < 0: Label {
+                vertical-stretch: 1;
+                horizontal-alignment: center;
+                text: "Select a command";
+                color: Look.faint;
+            }
+            if root.selected >= 0: Section {
+                inset: 0px;
+                Row {
+                    label: "Name";
+                    Field {
+                        label: "Name";
+                        text <=> root.name;
+                        enabled: root.enabled;
+                        edited(text) => { root.name-edited(text); }
+                        changed has-focus => { if !self.has-focus { root.field-left(); } }
+                    }
+                }
+                Separator { }
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    Label {
+                        text: "Instruction";
+                        height: 17px;
+                    }
+                    TextEdit {
+                        height: 150px;
+                        text <=> root.instruction;
+                        enabled: root.enabled;
+                        wrap: word-wrap;
+                        font-size: 13px;
+                        accessible-label: "Instruction";
+                        edited(text) => { root.instruction-edited(text); }
+                        changed has-focus => { if !self.has-focus { root.field-left(); } }
+                    }
+                    Caption {
+                        text: root.count;
+                        horizontal-alignment: left;
+                    }
+                }
+                Separator { }
+                Row {
+                    label: "Apply instantly (skip the preview)";
+                    HorizontalLayout {
+                        alignment: end;
+                        Switch {
+                            label: "Apply instantly (skip the preview)";
+                            on: root.instantly;
+                            enabled: root.enabled;
+                            toggled(on) => { root.instantly-toggled(on); }
+                        }
+                    }
+                }
+                if root.built-in: Separator { }
+                if root.built-in: HorizontalLayout {
+                    padding: 10px;
+                    alignment: start;
+                    FormButton {
+                        text: "Reset to default";
+                        enabled: root.enabled;
+                        clicked => { root.reset(); }
+                    }
+                }
+            }
+            if root.not-saved != "": StatusText { status: { testing: false, ok: false, text: root.not-saved }; }
+            if root.selected >= 0: Rectangle { vertical-stretch: 1; }
+        }
+    }
+}
+
+// A card over the window with up to three buttons, the first one first in line. Esc cancels.
+export component CommandsCard {
+    in property <string> title;
+    in property <string> message;
+    in property <string> yes;
+    in property <bool> yes-danger;
+    in property <string> other;
+    in property <string> no;
+    callback accepted();
+    callback other-chosen();
+    callback cancelled();
+    public function take-keys() { keys.focus(); }
+
+    Rectangle { background: #00000050; }
+    TouchArea { }       // nothing behind it can be clicked
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+        // Not captured, so that Return on a button reached with Tab presses that button.
+        key-pressed(event) => {
+            if event.text == Key.Return && !root.yes-danger {
+                root.accepted();
+                return accept;
+            }
+            reject
+        }
+        card := Rectangle {
+            width: 300px;
+            height: words.preferred-height;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: Look.field-border;
+            background: Look.dark ? #2d2d2d : #fafafa;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            words := VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Label {
+                    text: root.title;
+                    width: card.width - 36px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if root.message != "": Label {
+                    text: root.message;
+                    width: card.width - 36px;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 6px;
+                    FormButton {
+                        text: root.yes;
+                        primary: !root.yes-danger;
+                        danger: root.yes-danger;
+                        clicked => { root.accepted(); }
+                    }
+                    if root.other != "": FormButton {
+                        text: root.other;
+                        clicked => { root.other-chosen(); }
+                    }
+                    if root.no != "": FormButton {
+                        text: root.no;
+                        clicked => { root.cancelled(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2,7 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Label, Look, StatusLine } from "../form.slint";
 import { GeneralPage } from "general.slint";
 import { AiPage, ModelRows, RemoveQuestion } from "ai.slint";
-import { CommandsQuestion } from "commands.slint";
+import { CommandsCard, CommandsPage, CommandsQuestion } from "commands.slint";
 
 export enum SettingsTab { general, ai, commands }
 
@@ -136,6 +136,7 @@ export component SettingsWindow inherits Window {
     property <[TabInfo]> tabs: [
         { tab: SettingsTab.general, label: "General", icon: @image-url("../icons/gear.svg") },
         { tab: SettingsTab.ai, label: "AI", icon: @image-url("../icons/sparkles.svg") },
+        { tab: SettingsTab.commands, label: "Commands", icon: @image-url("../icons/list.svg") },
     ];
 
     title: "Fix My Words Settings";
@@ -164,6 +165,7 @@ export component SettingsWindow inherits Window {
                     selected: root.tab == info.tab;
                     clicked => {
                         if root.tab != info.tab {
+                            if root.tab == SettingsTab.commands { root.commands-left(); }
                             root.tab = info.tab;
                             if info.tab == SettingsTab.ai { root.ai-shown(); }
                         }
@@ -175,7 +177,36 @@ export component SettingsWindow inherits Window {
             height: 1px;
             background: Look.bar-line;
         }
-        scroll := ScrollView {
+        if root.tab == SettingsTab.commands: CommandsPage {
+            vertical-stretch: 1;
+            names: root.command-names;
+            selected: root.command-selected;
+            name <=> root.command-name;
+            instruction <=> root.command-instruction;
+            count: root.command-count;
+            instantly: root.command-instantly;
+            built-in: root.command-built-in;
+            enabled: root.commands-enabled;
+            stopped: root.commands-stopped;
+            not-saved: root.commands-not-saved;
+            has-files: root.commands-has-files;
+            picking: root.commands-picking;
+
+            picked(row) => { root.command-picked(row); }
+            add => { root.command-add(); }
+            delete => { root.command-delete(); }
+            moved(from, gap) => { root.command-moved(from, gap); }
+            stepped(down) => { root.command-stepped(down); }
+            name-edited(text) => { root.command-name-edited(text); }
+            instruction-edited(text) => { root.command-instruction-edited(text); }
+            instantly-toggled(on) => { root.command-instantly-toggled(on); }
+            reset => { root.command-reset(); }
+            field-left => { root.command-field-left(); }
+            reset-all => { root.commands-reset-all(); }
+            import => { root.commands-import(); }
+            export => { root.commands-export(); }
+        }
+        if root.tab != SettingsTab.commands: scroll := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
             content-height: page.preferred-height;
@@ -225,5 +256,39 @@ export component SettingsWindow inherits Window {
             root.remove();
         }
         no => { root.asking = false; }
+    }
+    if root.commands-question == CommandsQuestion.reset-all: CommandsCard {
+        width: 100%;
+        height: 100%;
+        init => { self.take-keys(); }
+        title: root.commands-question-title;
+        yes: "Reset all";
+        yes-danger: true;
+        no: "Cancel";
+        accepted => { root.commands-reset-confirmed(); }
+        cancelled => { root.commands-cancel(); }
+    }
+    if root.commands-question == CommandsQuestion.import: CommandsCard {
+        width: 100%;
+        height: 100%;
+        init => { self.take-keys(); }
+        title: root.commands-question-title;
+        message: root.commands-question-message;
+        yes: "Choose File…";
+        other: "Export First…";
+        no: "Cancel";
+        accepted => { root.commands-choose-file(); }
+        other-chosen => { root.commands-export-first(); }
+        cancelled => { root.commands-cancel(); }
+    }
+    if root.commands-alert != "": CommandsCard {
+        width: 100%;
+        height: 100%;
+        init => { self.take-keys(); }
+        title: "Commands";
+        message: root.commands-alert;
+        yes: "OK";
+        accepted => { root.commands-alert-closed(); }
+        cancelled => { root.commands-alert-closed(); }
     }
 }

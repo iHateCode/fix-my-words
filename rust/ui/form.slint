@@ -52,7 +52,7 @@ export component Label inherits Text {
 }
 
 // Without a width and a height where it is used, it has no size and is not drawn.
-component FocusRing {
+export component FocusRing {
     in property <bool> shown;
     Rectangle {
         x: -3px;
@@ -144,6 +144,7 @@ export component Field {
     in property <bool> enabled: true;
     callback edited(string);
     callback accepted();
+    out property <bool> has-focus: input.has-focus;
 
     public function replace-with-clipboard() {
         input.focus();

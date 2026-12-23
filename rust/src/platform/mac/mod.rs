@@ -67,8 +67,8 @@ impl Desktop for MacDesktop {
     fn clipboard_text(&self) -> Result<Option<String>, Busy> {
         autoreleasepool(|_| clipboard::text())
     }
-    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
-        autoreleasepool(|_| clipboard::set_text(text))
+    fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
+        autoreleasepool(|_| clipboard::set_text(text, private))
     }
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {
         autoreleasepool(|_| clipboard::restore(saved))

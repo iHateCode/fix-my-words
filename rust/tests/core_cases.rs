@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fix_my_words_poc::core::endpoint::{self, OVERRIDE_ALLOWED, STUB_KEY, Server};
 use fix_my_words_poc::core::openrouter::OPENROUTER_BASE;
-use fix_my_words_poc::core::{diff, failure, prompt, resources, session};
+use fix_my_words_poc::core::{commands as command_list, diff, failure, prompt, resources, session};
 use fix_my_words_poc::types::*;
 use serde_json::Value;
 
@@ -193,7 +193,7 @@ fn proofread_and_the_models_come_from_the_current_app() {
         .find(|command| command["builtInID"] == "proofread")
         .expect("proofread");
     assert_eq!(
-        resources::proofread_instruction(),
+        command_list::built_in()[0].instruction,
         text(&proofread["instruction"])
     );
     let model = |id: &str, effort: &str| Model {

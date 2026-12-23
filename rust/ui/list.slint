@@ -1,0 +1,120 @@
+import { ListView } from "std-widgets.slint";
+import { Field, Label, Look } from "form.slint";
+
+// The commands to pick from. The panel takes the keys, and src/list.rs fills the rows.
+
+// `number`: "1" to "9", or empty.
+export struct CommandRow { number: string, name: string }
+
+export component CommandList inherits VerticalLayout {
+    in property <string> heading;
+    in property <[CommandRow]> rows;
+    in-out property <string> search <=> box.text;
+    in-out property <int> chosen;
+    // The space for the whole list, the heading included.
+    in property <length> space;
+    callback search-edited(string);
+    callback pick-row(int);
+    callback dismiss();
+
+    // A row and the space under it.
+    property <length> pitch: 28px;
+    // The heading, the search box and the edges.
+    property <length> around-rows: 67px;
+
+    public function take-keys() { box.focus(); }
+
+    // Moves the choice, and scrolls just far enough to show it.
+    public function choose(row: int) {
+        root.chosen = max(0, min(row, root.rows.length - 1));
+        view.content-y = root.chosen == 0 ? 0px : clamp(view.content-y, -root.chosen * root.pitch, min(0px, view.height - (root.chosen + 1) * root.pitch));
+    }
+
+    padding: 10px;
+    padding-bottom: 4px;      // the last row brings 6 more
+    spacing: 6px;
+    alignment: start;
+
+    HorizontalLayout {
+        height: 17px;
+        Label {
+            text: root.heading;
+            font-weight: 700;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 15px;
+                height: 15px;
+                accessible-role: button;
+                accessible-label: "Close";
+                accessible-action-default => { root.dismiss(); }
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: @image-url("icons/close.svg");
+                    colorize: Look.faint;
+                    accessible-role: none;
+                }
+                TouchArea { clicked => { root.dismiss(); } }
+            }
+        }
+    }
+    box := Field {
+        boxed: true;
+        label: "Search commands";
+        placeholder: "Search commands";
+        edited(text) => { root.search-edited(text); }
+    }
+    Rectangle {
+        height: root.rows.length == 0 ? 22px : min(root.rows.length, floor((root.space - root.around-rows) / root.pitch)) * root.pitch;
+
+        // Makes only the rows that show.
+        view := ListView {
+            for row[i] in root.rows: Rectangle {
+                height: root.pitch;
+                accessible-role: list-item;
+                accessible-label: row.name;
+                accessible-description: row.number;
+                accessible-item-selectable: true;
+                accessible-item-selected: i == root.chosen;
+                accessible-item-index: i;
+                accessible-action-default => { root.pick-row(i); }
+                Rectangle {
+                    y: 0px;
+                    height: root.pitch - 6px;
+                    border-radius: 5px;
+                    background: i == root.chosen ? Look.accent.transparentize(75%) : transparent;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        spacing: 8px;
+                        Label {
+                            text: row.number;
+                            color: Look.faint;
+                            width: 16px;
+                            horizontal-alignment: right;
+                            accessible-role: none;
+                        }
+                        Label {
+                            text: row.name;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            accessible-role: none;
+                        }
+                    }
+                    TouchArea { clicked => { root.pick-row(i); } }
+                }
+            }
+        }
+        if root.rows.length == 0: Label {
+            x: 0px;
+            y: 0px;
+            height: 16px;
+            text: "No matching command";
+            color: Look.faint;
+        }
+    }
+}

@@ -51,6 +51,7 @@ export component Label inherits Text {
     vertical-alignment: center;
 }
 
+// Without a width and a height where it is used, it has no size and is not drawn.
 component FocusRing {
     in property <bool> shown;
     Rectangle {
@@ -85,7 +86,11 @@ export component FormButton {
 
     property <brush> ink: !root.enabled ? Look.disabled : root.primary ? Look.on-accent : root.danger ? Look.danger : Look.text;
 
-    FocusRing { shown: keys.has-focus; }
+    FocusRing {
+        width: 100%;
+        height: 100%;
+        shown: keys.has-focus;
+    }
     Rectangle {
         border-radius: 6px;
         background: !root.enabled ? Look.control-disabled : root.primary ? Look.accent : touch.pressed ? Look.control-pressed : Look.control;
@@ -162,7 +167,11 @@ export component Field {
         }
     }
 
-    FocusRing { shown: root.boxed && input.has-focus; }
+    FocusRing {
+        width: 100%;
+        height: 100%;
+        shown: root.boxed && input.has-focus;
+    }
     if root.boxed: Rectangle {
         border-radius: 6px;
         border-width: 1px;
@@ -268,7 +277,11 @@ export component Picker {
         }
     }
 
-    FocusRing { shown: keys.has-focus; }
+    FocusRing {
+        width: 100%;
+        height: 100%;
+        shown: keys.has-focus;
+    }
     HorizontalLayout {
         padding-right: 3px;
         spacing: 12px;

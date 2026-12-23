@@ -2,6 +2,8 @@ use std::fmt;
 use std::future::Future;
 use std::time::Duration;
 
+use crate::core::commands::FixCommand;
+
 /// Names a text box held by the platform code. Nothing about the system leaks out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Target(pub u64);
@@ -153,6 +155,10 @@ pub struct Failure {
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum PanelState {
+    /// The commands to pick from. The text has been read.
+    List {
+        commands: Vec<FixCommand>,
+    },
     Working {
         partial: String,
     },
@@ -177,11 +183,15 @@ pub enum PanelState {
 pub struct PanelUpdate {
     pub state: PanelState,
     pub clipboard_lost: bool,
+    /// The command's name, or the app's before one is picked.
+    pub title: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NotPasted {
     TargetChanged,
+    /// The panel lost the keyboard while a command that applies instantly was working.
+    LostKeyboard,
     KeysHeld,
     KeysRefused,
     ClipboardUnsafe,

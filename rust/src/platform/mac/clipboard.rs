@@ -121,12 +121,14 @@ pub(super) fn text() -> Result<Option<String>, Busy> {
     Ok(board().stringForType(string).map(|text| text.to_string()))
 }
 
-pub(super) fn set_text(text: &str) -> Result<(), SetTextError> {
+pub(super) fn set_text(text: &str, private: bool) -> Result<(), SetTextError> {
     let mut forms = vec![(
         "public.utf8-plain-text".to_string(),
         text.as_bytes().to_vec(),
     )];
-    forms.extend(PRIVACY_MARKERS.map(|marker| (marker.to_string(), Vec::new())));
+    if private {
+        forms.extend(PRIVACY_MARKERS.map(|marker| (marker.to_string(), Vec::new())));
+    }
     write_to(&board(), &[forms]).map_err(|failed| match failed {
         WriteFailed::Overtaken => SetTextError::Overtaken,
         WriteFailed::Refused { .. } => SetTextError::Busy,

@@ -19,7 +19,11 @@ pub(super) fn register_shortcut() -> Result<GlobalHotKeyManager, global_hotkey::
         if event.state == HotKeyState::Pressed {
             on_window_thread(|app| {
                 let had_keyboard = app.had_keyboard();
-                app.send_exclusive(Command::Shortcut { had_keyboard });
+                app.send_exclusive(Command::Shortcut {
+                    had_keyboard,
+                    has_keyboard: app.has_keyboard(),
+                    command: None,
+                });
             });
         }
     }));

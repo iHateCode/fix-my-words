@@ -623,8 +623,8 @@ impl Desktop for Meddled {
         self.meddle(Moment::TextRead);
         text
     }
-    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
-        self.fake.set_clipboard_text(text)
+    fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
+        self.fake.set_clipboard_text(text, private)
     }
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {
         self.fake.restore_clipboard(saved)

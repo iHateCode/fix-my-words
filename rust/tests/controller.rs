@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fix_my_words_poc::controller::{Command, Screen, Setup, run};
+use fix_my_words_poc::controller::{Command, KeepNothing, Library, Screen, Setup, run};
+use fix_my_words_poc::core::commands::{FixCommand, built_in};
 use fix_my_words_poc::core::endpoint::STUB_KEY;
 use fix_my_words_poc::core::resources;
 use fix_my_words_poc::platform::Desktop;
@@ -31,6 +32,9 @@ enum Event {
         take_keyboard: bool,
     },
     Hide,
+    #[allow(dead_code)] // no test here reads the number yet
+    AcceptIfKept(u64),
+    FocusPanel,
     OpenSettings,
     Quit,
 }
@@ -82,6 +86,12 @@ impl Screen for Recorder {
     }
     fn hide(&self) {
         self.record(Event::Hide);
+    }
+    fn accept_if_kept(&self, number: u64) {
+        self.record(Event::AcceptIfKept(number));
+    }
+    fn focus_panel(&self) {
+        self.record(Event::FocusPanel);
     }
     fn open_settings(&self) {
         self.record(Event::OpenSettings);
@@ -162,8 +172,8 @@ impl Desktop for Watched {
     fn clipboard_text(&self) -> Result<Option<String>, Busy> {
         self.fake.clipboard_text()
     }
-    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
-        self.fake.set_clipboard_text(text)
+    fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
+        self.fake.set_clipboard_text(text, private)
     }
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {
         self.fake.restore_clipboard(saved)
@@ -197,10 +207,15 @@ impl Rig {
         assert!(self.commands.send(command).is_ok(), "the worker has ended");
     }
 
-    /// As the window thread does it: the flag first, then the command.
+    /// Proofread's own shortcut, which skips the list. As the window thread does it: the flag first, then
+    /// the command.
     fn press(&self, had_keyboard: bool) {
         self.in_use.store(true, Ordering::SeqCst);
-        self.send(Command::Shortcut { had_keyboard });
+        self.send(Command::Shortcut {
+            had_keyboard,
+            has_keyboard: had_keyboard,
+            command: Some(proofread().id),
+        });
     }
 
     fn accept(&self) {
@@ -300,6 +315,17 @@ struct Start {
     models: Arc<Mutex<Models>>,
 }
 
+struct BuiltIns;
+impl Library for BuiltIns {
+    fn commands(&self) -> Vec<FixCommand> {
+        built_in()
+    }
+}
+
+fn proofread() -> FixCommand {
+    built_in().swap_remove(0)
+}
+
 fn start() -> Start {
     let keys = FakeKeyStore::default();
     keys.state().key = ApiKey::new(KEY);
@@ -344,6 +370,8 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
         in_use: in_use.clone(),
         retry_pause: Duration::ZERO,
         models: start.models.clone(),
+        library: Box::new(BuiltIns),
+        keeper: Box::new(KeepNothing),
     };
     let rig = Rig {
         desktop: start.desktop,
@@ -419,7 +447,7 @@ async fn a_press_reads_the_selection_and_then_opens_the_panel_with_a_review() {
         let request = &state.requests[0];
         assert!(request.key.expose() == KEY);
         assert!(request.text == "teh cat");
-        assert!(request.instruction == resources::proofread_instruction());
+        assert!(request.instruction == proofread().instruction);
         assert!(request.model == resources::models().primary);
     })
     .await;
@@ -760,6 +788,8 @@ async fn a_press_during_a_paste_is_dropped_and_one_during_a_read_too() {
         if !in_use.swap(true, Ordering::SeqCst) {
             let _ = commands.send(Command::Shortcut {
                 had_keyboard: false,
+                has_keyboard: false,
+                command: Some(proofread().id),
             });
         }
     });

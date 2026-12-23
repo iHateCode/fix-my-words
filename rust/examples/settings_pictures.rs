@@ -78,6 +78,8 @@ fn main() {
             "ai-unreadable",
             "ai-remove",
             "ai-list",
+            "ai-focused-button",
+            "ai-focused-list",
             "general",
             "general-taken",
         ] {
@@ -101,11 +103,15 @@ fn main() {
                 .window()
                 .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
             memory.set_size(size);
+            window
+                .window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(true));
             WindowInner::from_pub(window.window())
                 .context()
                 .set_color_scheme(scheme);
             match name {
-                "ai-saved" | "ai-remove" | "ai-testing" | "ai-list" => {
+                "ai-saved" | "ai-remove" | "ai-testing" | "ai-list" | "ai-focused-button"
+                | "ai-focused-list" => {
                     window.set_tab(SettingsTab::Ai);
                     screen.answer(list());
                     window.invoke_test_saved();
@@ -131,6 +137,16 @@ fn main() {
             let mut picture = SharedPixelBuffer::<Rgb8Pixel>::new(size.width, size.height);
             for pass in 0..2 {
                 slint::platform::update_timers_and_animations();
+                let tabs = match name {
+                    "ai-focused-button" => 3,
+                    "ai-focused-list" => 7,
+                    _ => 0,
+                };
+                for _ in 0..if pass == 1 { tabs } else { 0 } {
+                    let text: slint::SharedString = slint::platform::Key::Tab.into();
+                    let window = window.window();
+                    window.dispatch_event(WindowEvent::KeyPressed { text });
+                }
                 if pass == 1 && name == "ai-list" {
                     // A click on the first Model row opens its list.
                     let position = slint::LogicalPosition::new(560., 383.);

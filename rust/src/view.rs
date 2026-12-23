@@ -10,7 +10,14 @@ const GAP: i32 = 8;
 
 /// Below the anchor, else above it, always moved inside the visible area. The side and the left edge are
 /// chosen for the largest size the panel reaches, so it does not jump while it grows.
-pub fn place(anchor: Rect, size: (i32, i32), largest: (i32, i32), visible: Rect) -> Rect {
+/// `before`: where the open panel is now, which then only grows or shrinks in place. None when it opens.
+pub fn place(
+    anchor: Rect,
+    size: (i32, i32),
+    largest: (i32, i32),
+    visible: Rect,
+    before: Option<Rect>,
+) -> Rect {
     let right = visible.x + visible.width;
     let bottom = visible.y + visible.height;
     let under = anchor.y + anchor.height + GAP;
@@ -20,6 +27,13 @@ pub fn place(anchor: Rect, size: (i32, i32), largest: (i32, i32), visible: Rect)
         anchor.y - GAP - size.1
     };
     let x = anchor.x.min(right - largest.0).max(visible.x);
+    // An open panel keeps its left edge, and the edge that faces the anchor.
+    let (x, y) = match before {
+        Some(at) if at.y >= anchor.y + anchor.height => (at.x, at.y),
+        // From the anchor, not from where the panel is: the edge of the screen may have pushed it.
+        Some(at) => (at.x, anchor.y - GAP - size.1),
+        None => (x, y),
+    };
     Rect {
         // `max` last: a panel larger than the screen keeps its top left corner visible.
         x: x.min(right - size.0).max(visible.x),

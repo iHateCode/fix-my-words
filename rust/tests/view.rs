@@ -233,7 +233,7 @@ fn anchor(x: i32, y: i32) -> Rect {
 
 /// Places the panel and checks what always holds: its size is kept and it is inside the screen.
 fn placed(anchor: Rect, size: (i32, i32), visible: Rect) -> Rect {
-    let at = place(anchor, size, LARGEST, visible);
+    let at = place(anchor, size, LARGEST, visible, None);
     assert_eq!((at.width, at.height), size);
     assert!(
         at.x >= visible.x && at.x + at.width <= visible.x + visible.width,
@@ -305,4 +305,31 @@ fn a_second_screen_left_of_the_main_one_works() {
     let anchor = anchor(-1500, 0);
     let at = placed(anchor, SIZE, screen);
     assert!(is_below(at, anchor) && at.x == -1500, "{at:?}");
+}
+
+/// A tall selection near the top leaves no room on either side, so the panel is pushed over it. The push
+/// must not become the edge that the panel keeps.
+#[test]
+fn a_panel_with_no_room_on_either_side_keeps_its_top_edge_when_it_shrinks() {
+    let tall = Rect {
+        x: 100,
+        y: 120,
+        width: 700,
+        height: 600,
+    };
+    let mut before = None;
+    // The list, a search that leaves one row, the search cleared. Then the fix: working, a long text, and
+    // a short error.
+    for (size, widest) in [
+        ((280, 207), 280),
+        ((280, 95), 280),
+        ((280, 207), 280),
+        ((440, 100), 840),
+        ((440, 430), 840),
+        ((440, 130), 840),
+    ] {
+        let at = place(tall, size, (widest, 500), SCREEN, before);
+        assert_eq!((at.x, at.y), (100, SCREEN.y), "{size:?}");
+        before = Some(at);
+    }
 }

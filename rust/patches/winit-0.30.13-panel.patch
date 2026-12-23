@@ -1,5 +1,7 @@
 Adds WindowAttributesExtMacOS::with_panel to winit 0.30.13: a per-window switch that creates a real
 non-activating NSPanel. Windows made without it stay the ordinary NSWindow subclass.
+Showing a panel does not give it the keyboard: it refuses until focus_window is called or it is clicked,
+and again once it is hidden.
 
 Based on https://github.com/project-gauntlet/winit/commit/0f1b21e4c12ce0b5b3b8f2c8598f8163c76eff10
 (by Exidex), changed to keep the style mask when winit rewrites it and to never activate the application.
@@ -27,19 +29,19 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
  }
  
  impl WindowAttributesExtMacOS for WindowAttributes {
-@@ -376,6 +379,12 @@
-     #[inline]
-     fn with_borderless_game(mut self, borderless_game: bool) -> Self {
+@@ -378,6 +381,12 @@
          self.platform_specific.borderless_game = borderless_game;
-+        self
-+    }
+         self
+     }
 +
 +    #[inline]
 +    fn with_panel(mut self, panel: bool) -> Self {
 +        self.platform_specific.panel = panel;
-         self
-     }
++        self
++    }
  }
+ 
+ pub trait EventLoopBuilderExtMacOS {
 --- winit-orig/src/platform_impl/macos/view.rs
 +++ winit-0.30.13/src/platform_impl/macos/view.rs
 @@ -8,7 +8,7 @@
@@ -107,16 +109,20 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
      fn scale_factor(&self) -> f64 {
 --- winit-orig/src/platform_impl/macos/window.rs
 +++ winit-0.30.13/src/platform_impl/macos/window.rs
-@@ -2,7 +2,7 @@
+@@ -1,8 +1,10 @@
+ #![allow(clippy::unnecessary_cast)]
  
++use std::cell::Cell;
++
  use objc2::rc::{autoreleasepool, Retained};
- use objc2::{declare_class, mutability, ClassType, DeclaredClass};
+-use objc2::{declare_class, mutability, ClassType, DeclaredClass};
 -use objc2_app_kit::{NSResponder, NSWindow};
-+use objc2_app_kit::{NSPanel, NSResponder, NSWindow};
++use objc2::{declare_class, msg_send, mutability, ClassType, DeclaredClass};
++use objc2_app_kit::{NSEvent, NSEventType, NSPanel, NSResponder, NSWindow};
  use objc2_foundation::{MainThreadBound, MainThreadMarker, NSObject};
  
  use super::event_loop::ActiveEventLoop;
-@@ -11,7 +11,7 @@
+@@ -11,7 +13,7 @@
  use crate::window::WindowAttributes;
  
  pub(crate) struct Window {
@@ -125,7 +131,7 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
      /// The window only keeps a weak reference to this, so we must keep it around here.
      delegate: MainThreadBound<Retained<WindowDelegate>>,
  }
-@@ -119,8 +119,29 @@
+@@ -119,8 +121,43 @@
      }
  );
  
@@ -143,14 +149,28 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
 +        const NAME: &'static str = "WinitPanel";
      }
 +
-+    impl DeclaredClass for WinitPanel {}
++    impl DeclaredClass for WinitPanel {
++        // Whether it may take key presses: after `focus_window` or a click, until it is hidden.
++        type Ivars = Cell<bool>;
++    }
 +
 +    unsafe impl WinitPanel {
 +        // A borderless panel refuses key status unless this is overridden.
 +        #[method(canBecomeKeyWindow)]
 +        fn can_become_key_window(&self) -> bool {
 +            trace_scope!("canBecomeKeyWindow");
-+            true
++            self.ivars().get()
++        }
++
++        // Showing a window always asks for the keys. A click is how a person asks.
++        #[method(sendEvent:)]
++        fn send_event(&self, event: &NSEvent) {
++            trace_scope!("sendEvent:");
++            if unsafe { event.r#type() } == NSEventType::LeftMouseDown && !self.isKeyWindow() {
++                self.ivars().set(true);
++                unsafe { self.makeKeyWindow() };
++            }
++            let _: () = unsafe { msg_send![super(self), sendEvent: event] };
 +        }
 +    }
 +);
@@ -231,7 +251,7 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
 +            // server about it then, not when the style mask is changed later.
 +            let panel: Option<Retained<WinitPanel>> = unsafe {
 +                msg_send_id![
-+                    super(mtm.alloc().set_ivars(())),
++                    super(mtm.alloc().set_ivars(Cell::new(false))),
 +                    initWithContentRect: frame,
 +                    styleMask: masks | NSWindowStyleMask::NonactivatingPanel,
 +                    backing: NSBackingStoreType::NSBackingStoreBuffered,
@@ -297,13 +317,22 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
      }
  
      fn emit_move_event(&self) {
-@@ -856,7 +876,15 @@
+@@ -856,7 +876,24 @@
          self.queue_event(WindowEvent::Moved(position));
      }
  
 -    fn set_style_mask(&self, mask: NSWindowStyleMask) {
 +    fn is_panel(&self) -> bool {
 +        self.window().isKindOfClass(NSPanel::class())
++    }
++
++    /// Does nothing to a window that is not a panel.
++    fn set_panel_takes_keys(&self, takes_keys: bool) {
++        if self.window().isKindOfClass(WinitPanel::class()) {
++            // SAFETY: the class was just checked, and the reference ends with this statement.
++            let panel = unsafe { &*(self.window() as *const NSWindow).cast::<WinitPanel>() };
++            panel.ivars().set(takes_keys);
++        }
 +    }
 +
 +    fn set_style_mask(&self, mut mask: NSWindowStyleMask) {
@@ -314,7 +343,19 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
          self.window().setStyleMask(mask);
          // If we don't do this, key handling will break
          // (at least until the window is clicked again/etc.)
-@@ -914,7 +942,7 @@
+@@ -904,7 +941,10 @@
+     pub fn set_visible(&self, visible: bool) {
+         match visible {
+             true => self.window().makeKeyAndOrderFront(None),
+-            false => self.window().orderOut(None),
++            false => {
++                self.window().orderOut(None);
++                self.set_panel_takes_keys(false);
++            },
+         }
+     }
+ 
+@@ -914,7 +954,7 @@
      }
  
      pub fn request_redraw(&self) {
@@ -323,7 +364,7 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
      }
  
      #[inline]
-@@ -1410,7 +1438,7 @@
+@@ -1410,7 +1450,7 @@
  
          self.ivars().fullscreen.replace(fullscreen.clone());
  
@@ -332,7 +373,7 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
              // Window level must be restored from `CGShieldingWindowLevel()
              // + 1` back to normal in order for `toggleFullScreen` to do
              // anything
-@@ -1576,8 +1604,11 @@
+@@ -1576,8 +1616,12 @@
          let is_visible = self.window().isVisible();
  
          if !is_minimized && is_visible {
@@ -343,10 +384,11 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
 +                #[allow(deprecated)]
 +                NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
 +            }
++            self.set_panel_takes_keys(true);
              self.window().makeKeyAndOrderFront(None);
          }
      }
-@@ -1628,7 +1659,7 @@
+@@ -1628,7 +1672,7 @@
      #[inline]
      pub fn raw_window_handle_rwh_04(&self) -> rwh_04::RawWindowHandle {
          let mut window_handle = rwh_04::AppKitHandle::empty();
@@ -355,7 +397,7 @@ winit is under the Apache License 2.0; see LICENSE-winit in this folder.
          window_handle.ns_view = Retained::as_ptr(&self.view()) as *mut _;
          rwh_04::RawWindowHandle::AppKit(window_handle)
      }
-@@ -1637,7 +1668,7 @@
+@@ -1637,7 +1681,7 @@
      #[inline]
      pub fn raw_window_handle_rwh_05(&self) -> rwh_05::RawWindowHandle {
          let mut window_handle = rwh_05::AppKitWindowHandle::empty();

@@ -182,6 +182,14 @@ mod tests {
         assert!(Rc::ptr_eq(&first, &again));
         drop((first, again));
 
+        // The window's Copy holds the clipboard flag that the shortcut and the paste look at. Pressing Copy
+        // here would write the real clipboard, so this counts who holds the flag.
+        let held = Arc::strong_count(&app.in_use);
+        app.history_window.borrow_mut().take();
+        let without = Arc::strong_count(&app.in_use);
+        app.open_history();
+        assert_eq!((held, Arc::strong_count(&app.in_use)), (without + 1, held));
+
         // Closed by its button, or by Esc and Cmd+W, the window and its fixes are dropped.
         for by_key in [false, true] {
             app.open_history();

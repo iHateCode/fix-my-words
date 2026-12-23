@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::core::catalogue::{self, Choices};
 use crate::core::commands::CommandId;
 use crate::core::document::{Document, Parsed, whole};
-use crate::history;
+use crate::core::history;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Preferences {

@@ -163,10 +163,19 @@ impl Store {
 
     /// Writes a second file and then renames it over the first, so a crash leaves the old file or the new one.
     pub fn write(&self, name: &str, text: &str) -> io::Result<()> {
+        self.write_with(name, |file| file.write_all(text.as_bytes()))
+    }
+
+    /// `write`, for a text that `fill` writes piece by piece, so that it is never whole in memory.
+    pub fn write_with(
+        &self,
+        name: &str,
+        fill: impl FnOnce(&mut File) -> io::Result<()>,
+    ) -> io::Result<()> {
         let path = self.writable(name)?;
         let new = path.with_extension("new");
         let mut file = open_private(&new, true)?;
-        file.write_all(text.as_bytes())?;
+        fill(&mut file)?;
         file.sync_all()?;
         drop(file); // Windows does not rename an open file
         fs::rename(&new, path)
@@ -232,6 +241,16 @@ impl Store {
             }
         }
         Ok(copies)
+    }
+
+    /// Deletes the `.new` file that a write which failed or was cut off left behind. Only with the lock:
+    /// without it, another copy of the app may be writing it.
+    pub fn delete_half_written(&self, name: &str) -> io::Result<()> {
+        let path = self.writable(name)?.with_extension("new");
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 
     /// Deletes the file, its half-written `.new` file and every set-aside copy, with or without the lock.

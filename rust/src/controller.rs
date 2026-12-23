@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::core::commands::{CommandId, CommandList, FixCommand};
 use crate::core::{endpoint, failure, resources, session};
 use crate::platform::Desktop;
+use crate::store::Kept;
 use crate::text_flow;
 use crate::types::*;
 
@@ -16,13 +18,36 @@ use crate::types::*;
 /// command closes had the keyboard the whole time it was showing; false if there was none.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
-    Shortcut { had_keyboard: bool },
-    Accept { had_keyboard: bool },
-    Copy { had_keyboard: bool },
+    /// `command` None: the main shortcut, so show the list first.
+    /// `has_keyboard`: the panel has the keyboard at the moment of the press.
+    Shortcut {
+        had_keyboard: bool,
+        has_keyboard: bool,
+        command: Option<CommandId>,
+    },
+    Pick(CommandId),
+    /// The Replace button; only for a review on the screen.
+    Accept {
+        had_keyboard: bool,
+    },
+    /// The answer to `accept_if_kept`; only for that instant result.
+    AcceptInstant {
+        number: u64,
+        had_keyboard: bool,
+    },
+    Copy {
+        had_keyboard: bool,
+    },
     Retry,
-    Dismiss { had_keyboard: bool },
-    MessageClosed { had_keyboard: bool },
-    Quit { had_keyboard: bool },
+    Dismiss {
+        had_keyboard: bool,
+    },
+    MessageClosed {
+        had_keyboard: bool,
+    },
+    Quit {
+        had_keyboard: bool,
+    },
 }
 
 /// What the worker asks of the window thread. Calls return at once.
@@ -30,6 +55,11 @@ pub trait Screen {
     /// Also used to update a visible panel.
     fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool);
     fn hide(&self);
+    /// An instant result is ready. Draws nothing. The window thread answers with `AcceptInstant`.
+    /// Each instant result gets a new number.
+    fn accept_if_kept(&self, number: u64);
+    /// Gives the keyboard to the panel that is open.
+    fn focus_panel(&self);
     fn open_settings(&self);
     /// The worker's last act.
     fn quit(&self);
@@ -47,6 +77,33 @@ pub struct Setup<A, K, S> {
     pub retry_pause: Duration,
     /// The models chosen in Settings. Read when a fix starts.
     pub models: Arc<Mutex<Models>>,
+    pub library: Box<dyn Library>,
+    pub keeper: Box<dyn Keeper>,
+}
+
+/// Where the commands come from.
+pub trait Library: Send {
+    /// Read fresh at each press.
+    fn commands(&self) -> Vec<FixCommand>;
+}
+
+impl Library for Arc<Kept<CommandList>> {
+    fn commands(&self) -> Vec<FixCommand> {
+        self.get().0
+    }
+}
+
+/// Where the fixes go that the person used.
+pub trait Keeper: Send {
+    /// `original` is the whole selection, edge spaces included.
+    fn add(&self, command_name: &str, original: &str, result: &str);
+}
+
+/// Until there is a history.
+pub struct KeepNothing;
+
+impl Keeper for KeepNothing {
+    fn add(&self, _command_name: &str, _original: &str, _result: &str) {}
 }
 
 /// Returns after `Quit`, or when the sender is dropped.
@@ -65,7 +122,7 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
             },
         };
         match command {
-            Command::Shortcut { had_keyboard } => {
+            Command::Shortcut { had_keyboard, .. } => {
                 let job = {
                     let _free = Free(worker.setup.in_use.clone());
                     worker.shortcut(had_keyboard)
@@ -78,6 +135,8 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
                 let _free = Free(worker.setup.in_use.clone());
                 worker.accept();
             }
+            Command::Pick(_) => todo!(),
+            Command::AcceptInstant { .. } => todo!(),
             Command::Copy { had_keyboard } => worker.copy(had_keyboard),
             Command::Retry => {
                 if let Some(job) = worker.retry_job() {
@@ -140,6 +199,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             let update = PanelUpdate {
                 state,
                 clipboard_lost: open.clipboard_lost,
+                title: "Proofread".into(),
             };
             self.setup.screen.show(update, open.anchor, take_keyboard);
         }
@@ -260,6 +320,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             let update = PanelUpdate {
                 state,
                 clipboard_lost,
+                title: "Proofread".into(),
             };
             screen.show(update, anchor, true);
         };
@@ -358,7 +419,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             return;
         };
         // A busy clipboard leaves the panel open, so the person can press Copy again.
-        if self.setup.desktop.set_clipboard_text(result).is_ok() {
+        if self.setup.desktop.set_clipboard_text(result, false).is_ok() {
             let target = open.target;
             self.open = None;
             self.setup.screen.hide();

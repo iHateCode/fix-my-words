@@ -17,7 +17,8 @@ use slint::{ComponentHandle, Timer};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use self::keyboard::KeptKeyboard;
-use crate::controller::{self, Command, Screen, Setup};
+use crate::controller::{self, Command, KeepNothing, Screen, Setup};
+use crate::core::commands::CommandList;
 use crate::core::endpoint::{self, Server};
 use crate::core::openrouter::OpenRouter;
 use crate::core::resources;
@@ -78,6 +79,12 @@ impl Screen for WindowScreen {
     }
     fn open_settings(&self) {
         on_window_thread(App::open_settings);
+    }
+    fn accept_if_kept(&self, _number: u64) {
+        todo!()
+    }
+    fn focus_panel(&self) {
+        todo!()
     }
     fn quit(&self) {
         let _ = slint::invoke_from_event_loop(|| {
@@ -233,6 +240,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let store = Arc::new(store);
     let preferences = Arc::new(Kept::open(store.clone()));
+    let commands_file = Arc::new(Kept::<CommandList>::open(store.clone()));
     let problem = notice::problem(&preferences, &store);
     let models = Arc::new(Mutex::new(resources::models()));
     let keep = Keep {
@@ -295,6 +303,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 in_use,
                 retry_pause: Duration::from_secs(1),
                 models,
+                library: Box::new(commands_file),
+                keeper: Box::new(KeepNothing),
             };
             runtime.block_on(controller::run(setup, receiver));
         })?;

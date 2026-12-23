@@ -102,7 +102,7 @@ pub fn paste(desktop: &dyn Desktop, target: Target, text: &str) -> PasteOutcome 
     }
 
     let before = desktop.clipboard_count();
-    if let Err(error) = desktop.set_clipboard_text(text) {
+    if let Err(error) = desktop.set_clipboard_text(text, true) {
         // It can fail after the old contents are gone.
         let back = error == SetTextError::Overtaken
             || desktop.clipboard_count() == before

@@ -16,8 +16,12 @@ const LARGEST: (f32, f32) = (840., 500.);
 
 impl App {
     pub(super) fn had_keyboard(&self) -> bool {
-        self.keyboard
-            .kept(platform::has_keyboard(self.panel.window()))
+        self.keyboard.kept(self.has_keyboard())
+    }
+
+    /// At this moment, whatever happened before.
+    pub(super) fn has_keyboard(&self) -> bool {
+        platform::has_keyboard(self.panel.window())
     }
 
     pub(super) fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
@@ -57,6 +61,7 @@ impl App {
             (pixels(width), pixels(height)),
             (pixels(LARGEST.0), pixels(LARGEST.1)),
             platform::visible_area(anchor),
+            None,
         );
         let before = *self.at.borrow();
         let take = match before {
@@ -105,6 +110,7 @@ impl App {
         let mut closes_after = None;
         let two_seconds = Some(Duration::from_secs(2));
         match &update.state {
+            PanelState::List { .. } => todo!(),
             PanelState::Working { partial } => {
                 kind = PanelKind::Working;
                 body = Some(partial.as_str()).filter(|partial| !partial.is_empty());
@@ -135,6 +141,9 @@ impl App {
                 message = match why {
                     NotPasted::TargetChanged => {
                         "Nothing was pasted, because your text box changed or couldn't be confirmed."
+                    }
+                    NotPasted::LostKeyboard => {
+                        "Nothing was pasted, because you left this panel while it was working."
                     }
                     NotPasted::KeysHeld => "Nothing was pasted, because a key was held down.",
                     NotPasted::KeysRefused => {

@@ -233,7 +233,7 @@ fn anchor(x: i32, y: i32) -> Rect {
 
 /// Places the panel and checks what always holds: its size is kept and it is inside the screen.
 fn placed(anchor: Rect, size: (i32, i32), visible: Rect) -> Rect {
-    let at = place(anchor, size, LARGEST, visible);
+    let at = place(anchor, size, LARGEST, visible, None);
     assert_eq!((at.width, at.height), size);
     assert!(
         at.x >= visible.x && at.x + at.width <= visible.x + visible.width,

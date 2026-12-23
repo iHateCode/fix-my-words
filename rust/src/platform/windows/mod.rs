@@ -74,8 +74,8 @@ impl Desktop for WindowsDesktop {
         self.clipboard.text()
     }
 
-    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
-        self.clipboard.set_text(text)
+    fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
+        self.clipboard.set_text(text, private)
     }
 
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {

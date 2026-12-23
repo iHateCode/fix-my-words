@@ -4,6 +4,7 @@ pub mod app;
 pub mod controller;
 pub mod core;
 pub mod key_store;
+pub mod list;
 pub mod log;
 pub mod platform;
 pub mod settings;

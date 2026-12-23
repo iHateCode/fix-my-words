@@ -81,7 +81,8 @@ enum ClipRequest {
     Count(mpsc::SyncSender<u32>),
     Save(mpsc::SyncSender<Saved>),
     ReadText(mpsc::SyncSender<Result<Option<String>, Busy>>),
-    SetText(String, mpsc::SyncSender<Result<(), SetTextError>>),
+    /// The flag is `private`.
+    SetText(String, bool, mpsc::SyncSender<Result<(), SetTextError>>),
     PutBack(PutBack, mpsc::SyncSender<Result<(), Busy>>),
 }
 
@@ -159,18 +160,18 @@ impl ClipboardClient {
         rx.recv_timeout(REQUEST_TIMEOUT).unwrap_or(Err(Busy))
     }
 
-    pub fn set_text(&self, text: &str) -> Result<(), SetTextError> {
+    pub fn set_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
         if !self.write_ended() {
             return Err(SetTextError::Busy);
         }
-        let result = self.write_text(text);
+        let result = self.write_text(text, private);
         self.write_failed.set(result.is_err());
         result
     }
 
-    fn write_text(&self, text: &str) -> Result<(), SetTextError> {
+    fn write_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
         let (tx, rx) = mpsc::sync_channel(1);
-        if !self.enqueue(ClipRequest::SetText(text.to_string(), tx)) {
+        if !self.enqueue(ClipRequest::SetText(text.to_string(), private, tx)) {
             return Err(SetTextError::Busy);
         }
         rx.recv_timeout(REQUEST_TIMEOUT).unwrap_or_else(|_| {
@@ -348,8 +349,8 @@ fn process_queued_requests(owner: HWND) {
             ClipRequest::ReadText(tx) => {
                 let _ = tx.send(read_text_on_thread(owner));
             }
-            ClipRequest::SetText(text, tx) => {
-                let result = set_text_on_thread(owner, &text);
+            ClipRequest::SetText(text, private, tx) => {
+                let result = set_text_on_thread(owner, &text, private);
                 OVERTAKEN.set(result == Err(SetTextError::Overtaken));
                 let _ = tx.send(result);
             }
@@ -689,7 +690,7 @@ fn read_text_on_thread(owner: HWND) -> Result<Option<String>, Busy> {
     Ok(Some(decode_utf16le_nul(raw_bytes)))
 }
 
-fn set_text_on_thread(owner: HWND, text: &str) -> Result<(), SetTextError> {
+fn set_text_on_thread(owner: HWND, text: &str, private: bool) -> Result<(), SetTextError> {
     // Prepare the memory block before touching the clipboard, so an allocation failure leaves it intact.
     let utf16_bytes = encode_utf16le_nul(text);
     let mut text_mem = OwnedHGlobal::alloc_copy(&utf16_bytes).ok_or(SetTextError::Busy)?;
@@ -716,7 +717,7 @@ fn set_text_on_thread(owner: HWND, text: &str) -> Result<(), SetTextError> {
         return Err(SetTextError::Busy);
     }
 
-    for &marker in PRIVACY_MARKS {
+    for &marker in PRIVACY_MARKS.iter().filter(|_| private) {
         if let Some(fmt) = register_format(marker)
             && set_clipboard_bytes(fmt, MARK_BYTES).is_err()
             && !clipboard_belongs_to(owner)
@@ -1056,7 +1057,13 @@ mod tests {
 
     #[test]
     fn line_endings_round_trip_verbatim() {
-        for sample in ["", "plain", "line1\nline2\n", "line1\r\nline2\r\n", "a\nb\r\nc😀"] {
+        for sample in [
+            "",
+            "plain",
+            "line1\nline2\n",
+            "line1\r\nline2\r\n",
+            "a\nb\r\nc😀",
+        ] {
             let encoded = encode_utf16le_nul(sample);
             assert_eq!(decode_utf16le_nul(&encoded), sample);
         }

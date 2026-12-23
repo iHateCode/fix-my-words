@@ -36,7 +36,10 @@ component Caption inherits Text {
     wrap: word-wrap;
 }
 
-export enum PanelKind { working, review, message }
+export enum PanelKind { list, working, review, message }
+
+// `number`: "1" to "9", or empty.
+export struct CommandRow { number: string, name: string }
 
 export component PanelWindow inherits Window {
     in property <PanelKind> kind;
@@ -52,6 +55,13 @@ export component PanelWindow inherits Window {
     // The one button of a failure; empty for none.
     in property <string> action;
     in property <bool> has-copy;
+    // The command's name, or the app's.
+    in property <string> heading;
+    // The rows that match the search.
+    in property <[CommandRow]> rows;
+    in-out property <string> search;
+    // Counts in `rows`, from 0.
+    in-out property <int> chosen;
     in property <length> wanted-width: 440px;
     out property <length> wanted-height: page.preferred-height;
 
@@ -59,6 +69,11 @@ export component PanelWindow inherits Window {
     callback copy();
     callback dismiss();
     callback act();
+    callback search-edited(string);
+    // Counts in `rows`.
+    callback pick-row(int);
+    // False: no such command, so the digit is typed.
+    callback pick-number(int) -> bool;
 
     public function take-keys() { keys.focus(); }
 

@@ -31,7 +31,7 @@ fn a_copy_and_a_paste_work_through_the_desktop_interface() {
     assert!(desktop.clipboard_count() == before + 1);
     assert!(desktop.clipboard_text() == Ok(Some("teh cat".into())));
 
-    assert!(desktop.set_clipboard_text("the cat").is_ok());
+    assert!(desktop.set_clipboard_text("the cat", true).is_ok());
     assert!(desktop.send(Chord::Paste) == Sent::All);
     assert!(desktop.restore_clipboard(&snapshot).is_ok());
     let state = fake.state();

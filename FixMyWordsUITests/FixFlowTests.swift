@@ -470,22 +470,27 @@ final class FixFlowTests: XCTestCase {
     }
 
     /// The panel's frame without a window lookup (the floating panel isn't reachable as an XCUITest window):
-    /// the union of its own elements, outset by the panel's 14-point padding, from one query so the elements
-    /// can't change between a check and a read. Nil if none exist. `listShowing` is whether the command list's
-    /// search field was in the same snapshot.
+    /// the union of its own elements, outset by the panel's 14-point padding. Nil if none exist. `listShowing` is
+    /// whether the command list's search field was in the same snapshot.
+    /// It reads one snapshot of the app. Reading `frame` from query results looks each element up again, so when
+    /// the review replaced Cancel part-way through, the union lost the button row and looked like a jump.
     private func panelSnapshot() -> (frame: CGRect, listShowing: Bool, ids: [String])? {
-        let ids = ["panel.close", "preview.diff", "preview.clean", "preview.result", "preview.message", "preview.replace",
-                   "preview.discard", "preview.copy", "preview.cancel", "preview.action", "preview.backupNote"]
-        let found = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier IN %@", ids + ["commandList.search"])).allElementsBoundByIndex
-        let listShowing = found.contains { $0.identifier == "commandList.search" }
-        let panelElements = found.filter { $0.identifier != "commandList.search" }
-        let frames = panelElements.map(\.frame)
-        guard let first = frames.first else { return nil }
+        let ids: Set = ["panel.close", "preview.diff", "preview.clean", "preview.result", "preview.message", "preview.replace",
+                        "preview.discard", "preview.copy", "preview.cancel", "preview.action", "preview.backupNote"]
+        guard let root = try? app.snapshot() else { return nil }
+        var found: [(id: String, frame: CGRect)] = []
+        var listShowing = false
+        func visit(_ element: any XCUIElementSnapshot) {
+            if element.identifier == "commandList.search" { listShowing = true }
+            if ids.contains(element.identifier) { found.append((element.identifier, element.frame)) }
+            element.children.forEach(visit)
+        }
+        visit(root)
+        guard let first = found.first else { return nil }
         // While streaming the union is only panel.close and preview.cancel: its top and bottom are the panel's,
         // but its width is not the panel's width until the review appears.
-        return (frames.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -14, dy: -14), listShowing,
-                panelElements.map(\.identifier))
+        return (found.dropFirst().reduce(first.frame) { $0.union($1.frame) }.insetBy(dx: -14, dy: -14), listShowing,
+                found.map(\.id))
     }
 
     func panelFrame() -> CGRect? { panelSnapshot()?.frame }

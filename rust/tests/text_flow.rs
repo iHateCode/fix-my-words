@@ -499,3 +499,26 @@ fn a_copy_within_one_second_is_still_taken() {
     assert!(selected(&read_selection(&fake, TARGET), "teh cat"));
     assert!(clipboard_is(&fake, &Contents::text("old")));
 }
+
+// ---- A write between our read and the restore ----
+
+#[test]
+fn a_newer_copy_straight_after_our_read_stays() {
+    let fake = copy_only();
+    fake.state().after_text_read = vec![Contents::text("newer")];
+    let read = read_selection(&fake, TARGET);
+    assert!(selected(&read, "teh cat") && read.clipboard_back);
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
+    assert!(fake.state().forgotten.is_empty(), "it is not our copy");
+}
+
+/// Some Windows apps deliver their copy only when it is read, which moves the count.
+#[test]
+fn a_read_that_moves_the_count_but_gives_the_same_text_is_still_ours() {
+    let fake = copy_only();
+    fake.state().after_text_read = vec![Contents::text("teh cat")];
+    let read = read_selection(&fake, TARGET);
+    assert!(selected(&read, "teh cat") && read.clipboard_back);
+    assert!(clipboard_is(&fake, &Contents::text("old")));
+    assert!(fake.state().forgotten == ["teh cat"]);
+}

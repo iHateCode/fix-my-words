@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::core::commands::{CommandId, CommandList, FixCommand};
-use crate::core::{endpoint, failure, resources, session};
+use crate::core::{endpoint, failure, session};
 use crate::platform::Desktop;
 use crate::store::Kept;
 use crate::text_flow;
@@ -111,7 +111,11 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
     setup: Setup<A, K, S>,
     mut commands: UnboundedReceiver<Command>,
 ) {
-    let mut worker = Worker { setup, open: None };
+    let mut worker = Worker {
+        setup,
+        open: None,
+        instant_results: 0,
+    };
     let mut next = None;
     loop {
         let command = match next.take() {
@@ -122,10 +126,14 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
             },
         };
         match command {
-            Command::Shortcut { had_keyboard, .. } => {
+            Command::Shortcut {
+                had_keyboard,
+                has_keyboard,
+                command,
+            } => {
                 let job = {
                     let _free = Free(worker.setup.in_use.clone());
-                    worker.shortcut(had_keyboard)
+                    worker.shortcut(had_keyboard, has_keyboard, command)
                 };
                 if let Some(job) = job {
                     next = worker.fix(job, &mut commands).await;
@@ -135,8 +143,18 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
                 let _free = Free(worker.setup.in_use.clone());
                 worker.accept();
             }
-            Command::Pick(_) => todo!(),
-            Command::AcceptInstant { .. } => todo!(),
+            Command::Pick(id) => {
+                if let Some(job) = worker.pick(id) {
+                    next = worker.fix(job, &mut commands).await;
+                }
+            }
+            Command::AcceptInstant {
+                number,
+                had_keyboard,
+            } => {
+                let _free = Free(worker.setup.in_use.clone());
+                worker.accept_instant(number, had_keyboard);
+            }
             Command::Copy { had_keyboard } => worker.copy(had_keyboard),
             Command::Retry => {
                 if let Some(job) = worker.retry_job() {
@@ -167,30 +185,60 @@ struct Open {
     target: Target,
     anchor: Rect,
     clipboard_lost: bool,
+    /// The whole selection, edge spaces included. Empty if none was read.
+    selection: String,
+    /// The command as it was when picked, so that Retry runs the same one, even if it was edited since.
+    command: Option<FixCommand>,
     shown: Shown,
 }
 
 enum Shown {
+    List {
+        commands: Vec<FixCommand>,
+    },
     Working,
     Review {
         result: String,
     },
-    NotPasted {
+    /// The result of a command that applies instantly, until the window thread has said whether the panel
+    /// kept the keyboard. The panel still shows "Working…".
+    Instant {
+        number: u64,
         result: String,
     },
-    /// A failure with a button. `selection` is there for Retry.
-    Failed {
-        selection: String,
+    NotPasted {
+        result: String,
+        /// The shortcut has already given this panel the keyboard once.
+        brought_forward: bool,
     },
+    /// A failure with a button.
+    Failed,
     /// Closes by itself.
     Message,
     /// "Select some text first." after a Copy that nothing answered.
     Unanswered(UnansweredCopy),
 }
 
+impl Open {
+    fn title(&self) -> String {
+        match &self.command {
+            Some(command) => command.name.clone(),
+            None => "Fix My Words".into(),
+        }
+    }
+
+    fn keep(&self, keeper: &dyn Keeper, result: &str) {
+        if let Some(command) = &self.command {
+            keeper.add(&command.name, &self.selection, result);
+        }
+    }
+}
+
 struct Worker<A, K, S> {
     setup: Setup<A, K, S>,
     open: Option<Open>,
+    /// How many there have been. The last one's number.
+    instant_results: u64,
 }
 
 impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
@@ -199,7 +247,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             let update = PanelUpdate {
                 state,
                 clipboard_lost: open.clipboard_lost,
-                title: "Proofread".into(),
+                title: open.title(),
             };
             self.setup.screen.show(update, open.anchor, take_keyboard);
         }
@@ -224,11 +272,13 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         }
     }
 
-    fn job(&self, key: ApiKey, selection: String, quiet_retry: bool) -> FixJob {
-        FixJob {
+    /// The fix for the open panel. None if it has no command yet.
+    fn job(&self, key: ApiKey, quiet_retry: bool) -> Option<FixJob> {
+        let open = self.open.as_ref()?;
+        Some(FixJob {
             key: Some(key),
-            selection,
-            instruction: resources::proofread_instruction(),
+            selection: open.selection.clone(),
+            instruction: open.command.as_ref()?.instruction.clone(),
             models: self
                 .setup
                 .models
@@ -237,11 +287,36 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                 .clone(),
             quiet_retry,
             retry_pause: self.setup.retry_pause,
+        })
+    }
+
+    /// "Nothing was pasted" is open, and the person is typing elsewhere. The first press of the main shortcut
+    /// gives that panel the keyboard, so that Copy can be reached. Only the first, or the shortcut would look
+    /// stuck.
+    fn bring_forward(&mut self) -> bool {
+        match self.open.as_mut().map(|open| &mut open.shown) {
+            Some(Shown::NotPasted {
+                brought_forward, ..
+            }) if !*brought_forward => {
+                *brought_forward = true;
+                self.setup.screen.focus_panel();
+                true
+            }
+            _ => false,
         }
     }
 
-    /// Reads the selection and opens the panel. Returns the fix to run, if there is one.
-    fn shortcut(&mut self, had_keyboard: bool) -> Option<FixJob> {
+    /// Reads the selection and opens the panel. Returns the fix to run, if there is one. Without `wanted`, or
+    /// if that command is gone, the list opens instead.
+    fn shortcut(
+        &mut self,
+        had_keyboard: bool,
+        has_keyboard: bool,
+        wanted: Option<CommandId>,
+    ) -> Option<FixJob> {
+        if wanted.is_none() && !had_keyboard && !has_keyboard && self.bring_forward() {
+            return None;
+        }
         let previous = self.open.as_ref().map(|open| open.target);
         let put_back = self.settle(had_keyboard);
         // A lost clipboard is said even when this press opens no panel of its own.
@@ -268,19 +343,23 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             target,
             anchor: desktop.anchor(target),
             clipboard_lost: !put_back || !outcome.clipboard_back,
+            selection: String::new(),
+            command: None,
             shown: Shown::Message,
         };
         let state = match outcome.result {
             ReadResult::Text(selection) => {
-                open.shown = Shown::Working;
-                self.open = Some(open);
-                self.show(
-                    PanelState::Working {
-                        partial: String::new(),
-                    },
-                    true,
-                );
-                return Some(self.job(key, selection, true));
+                open.selection = selection;
+                let commands = self.setup.library.commands();
+                let command = commands.iter().find(|command| Some(command.id) == wanted);
+                if let Some(command) = command.cloned() {
+                    self.open = Some(open);
+                    return self.start(command, key);
+                }
+                open.shown = Shown::List {
+                    commands: commands.clone(),
+                };
+                PanelState::List { commands }
             }
             ReadResult::NothingSelected { unanswered } => {
                 if let Some(copy) = unanswered {
@@ -291,9 +370,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             ReadResult::NoAccess(_) => {
                 let failure = failure::no_access();
                 if failure.button.is_some() {
-                    open.shown = Shown::Failed {
-                        selection: String::new(),
-                    };
+                    open.shown = Shown::Failed;
                 }
                 PanelState::Failed(failure)
             }
@@ -304,6 +381,41 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         None
     }
 
+    /// The person chose a command from the list.
+    fn pick(&mut self, id: CommandId) -> Option<FixJob> {
+        let Shown::List { commands } = &self.open.as_ref()?.shown else {
+            return None;
+        };
+        let command = commands.iter().find(|command| command.id == id)?.clone();
+        let key = self.key_or_settings()?;
+        self.start(command, key)
+    }
+
+    /// The first try of a command, in the panel that is open or about to open.
+    fn start(&mut self, command: FixCommand, key: ApiKey) -> Option<FixJob> {
+        let open = self.open.as_mut()?;
+        open.command = Some(command);
+        open.shown = Shown::Working;
+        self.show(
+            PanelState::Working {
+                partial: String::new(),
+            },
+            true,
+        );
+        self.job(key, true)
+    }
+
+    /// With no key, closes the panel and opens Settings.
+    fn key_or_settings(&mut self) -> Option<ApiKey> {
+        let key = self.key();
+        if key.is_none() {
+            self.open = None;
+            self.setup.screen.hide();
+            self.setup.screen.open_settings();
+        }
+        key
+    }
+
     /// Runs one fix, still listening. Returns the command that ended it early.
     async fn fix(
         &mut self,
@@ -311,7 +423,8 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         commands: &mut UnboundedReceiver<Command>,
     ) -> Option<Command> {
         let open = self.open.as_ref()?;
-        let (anchor, clipboard_lost) = (open.anchor, open.clipboard_lost);
+        let (anchor, clipboard_lost, title) = (open.anchor, open.clipboard_lost, open.title());
+        let instantly = open.command.as_ref()?.apply_instantly;
         let screen = &self.setup.screen;
         let mut on_partial = |partial: &str| {
             let state = PanelState::Working {
@@ -320,7 +433,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             let update = PanelUpdate {
                 state,
                 clipboard_lost,
-                title: "Proofread".into(),
+                title: title.clone(),
             };
             screen.show(update, anchor, true);
         };
@@ -337,7 +450,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                             | Command::Dismiss { .. }
                             | Command::Quit { .. }),
                         ) => return Some(command),
-                        Some(Command::Accept { .. }) => {
+                        Some(Command::Accept { .. } | Command::AcceptInstant { .. }) => {
                             self.setup.in_use.store(false, Ordering::SeqCst);
                         }
                         Some(_) => {}
@@ -347,12 +460,21 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                 }
             }
         };
-        let selection = job.selection;
         let shown = match &state {
+            PanelState::Review { result, .. } if instantly => {
+                self.instant_results += 1;
+                let number = self.instant_results;
+                self.open.as_mut()?.shown = Shown::Instant {
+                    number,
+                    result: result.clone(),
+                };
+                self.setup.screen.accept_if_kept(number);
+                return None;
+            }
             PanelState::Review { result, .. } => Shown::Review {
                 result: result.clone(),
             },
-            PanelState::Failed(failure) if failure.button.is_some() => Shown::Failed { selection },
+            PanelState::Failed(failure) if failure.button.is_some() => Shown::Failed,
             _ => Shown::Message,
         };
         if let Some(open) = &mut self.open {
@@ -363,29 +485,56 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
     }
 
     fn retry_job(&mut self) -> Option<FixJob> {
-        let selection = match &self.open.as_ref()?.shown {
-            Shown::Failed { selection } if !selection.is_empty() => selection.clone(),
-            _ => return None,
-        };
-        let Some(key) = self.key() else {
-            self.open = None;
-            self.setup.screen.hide();
-            self.setup.screen.open_settings();
+        let open = self.open.as_ref()?;
+        // A failure to read has a button too, but no command to try again.
+        if !matches!(open.shown, Shown::Failed) || open.command.is_none() {
             return None;
-        };
+        }
+        let key = self.key_or_settings()?;
         self.open.as_mut()?.shown = Shown::Working;
-        Some(self.job(key, selection, false))
+        self.job(key, false)
     }
 
+    /// The Replace button. An instant result does not pass here, so a stray press cannot paste it unchecked.
     fn accept(&mut self) {
+        if let Some(Shown::Review { result }) = self.open.as_ref().map(|open| &open.shown) {
+            self.paste(result.clone());
+        }
+    }
+
+    /// Only for the instant result with this number: a late answer must not paste a text that waits for
+    /// review, or the result of a later fix.
+    fn accept_instant(&mut self, number: u64, had_keyboard: bool) {
         let Some(open) = &mut self.open else { return };
-        let Shown::Review { result, .. } = &open.shown else {
-            return;
+        let result = match &open.shown {
+            Shown::Instant {
+                number: now,
+                result,
+            } if *now == number => result.clone(),
+            _ => return,
         };
-        let result = result.clone();
+        // The checks in `text_flow` confirm the same text box, not the same selection. A click inside that
+        // box removes the selection, and a click on the panel gives it the keyboard back: the result would
+        // land beside the old text. So the panel must have kept the keyboard, not just have it now.
+        if had_keyboard {
+            return self.paste(result);
+        }
+        open.shown = Shown::NotPasted {
+            result: result.clone(),
+            brought_forward: false,
+        };
+        let why = NotPasted::LostKeyboard;
+        self.show(PanelState::NotPasted { result, why }, false);
+    }
+
+    fn paste(&mut self, result: String) {
+        let Some(open) = &mut self.open else { return };
         self.setup.screen.hide();
         let outcome = text_flow::paste(&*self.setup.desktop, open.target, &result);
         open.clipboard_lost = !outcome.clipboard_back;
+        if outcome.result == PasteResult::Pasted {
+            open.keep(&*self.setup.keeper, &result);
+        }
         let (state, take_keyboard) = match outcome.result {
             PasteResult::Pasted if outcome.clipboard_back => {
                 self.open = None;
@@ -398,6 +547,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             PasteResult::Refused(why) => {
                 open.shown = Shown::NotPasted {
                     result: result.clone(),
+                    brought_forward: false,
                 };
                 // After a changed target the person is typing elsewhere: a stray Esc must not discard.
                 (
@@ -415,11 +565,13 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
 
     fn copy(&mut self, had_keyboard: bool) {
         let Some(open) = &self.open else { return };
-        let (Shown::Review { result, .. } | Shown::NotPasted { result }) = &open.shown else {
+        let (Shown::Review { result } | Shown::NotPasted { result, .. }) = &open.shown else {
             return;
         };
-        // A busy clipboard leaves the panel open, so the person can press Copy again.
+        // A busy clipboard leaves the panel open, so the person can press Copy again. An ordinary copy: the
+        // person asked for it, and expects to find it in a clipboard manager.
         if self.setup.desktop.set_clipboard_text(result, false).is_ok() {
+            open.keep(&*self.setup.keeper, result);
             let target = open.target;
             self.open = None;
             self.setup.screen.hide();
@@ -468,6 +620,8 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             target,
             anchor: self.setup.desktop.anchor(target),
             clipboard_lost: true,
+            selection: String::new(),
+            command: None,
             shown: Shown::Message,
         });
         self.show(PanelState::Closed, false);

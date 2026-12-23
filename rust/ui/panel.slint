@@ -1,4 +1,5 @@
 import { Button, ScrollView, Palette } from "std-widgets.slint";
+import { CommandList, CommandRow } from "list.slint";
 
 // Every string that holds the user's text or OpenRouter's words goes into a plain Text. Only `changes`
 // is styled, and view.rs escapes it. No link handler is connected.
@@ -38,9 +39,6 @@ component Caption inherits Text {
 
 export enum PanelKind { list, working, review, message }
 
-// `number`: "1" to "9", or empty.
-export struct CommandRow { number: string, name: string }
-
 export component PanelWindow inherits Window {
     in property <PanelKind> kind;
     in property <string> message;
@@ -59,23 +57,61 @@ export component PanelWindow inherits Window {
     in property <string> heading;
     // The rows that match the search.
     in property <[CommandRow]> rows;
-    in-out property <string> search;
+    in-out property <string> search <=> list.search;
     // Counts in `rows`, from 0.
-    in-out property <int> chosen;
+    in-out property <int> chosen <=> list.chosen;
     in property <length> wanted-width: 440px;
-    out property <length> wanted-height: page.preferred-height;
+    // The tallest the panel gets. More commands than fit scroll.
+    out property <length> largest-height: 500px;
+    out property <length> wanted-height: root.kind == PanelKind.list ? list.preferred-height : page.preferred-height;
 
     callback replace();
     callback copy();
     callback dismiss();
     callback act();
+    // The content needs another height, for example because a search left fewer rows.
+    callback resized();
     callback search-edited(string);
     // Counts in `rows`.
     callback pick-row(int);
     // False: no such command, so the digit is typed.
     callback pick-number(int) -> bool;
 
-    public function take-keys() { keys.focus(); }
+    public function take-keys() {
+        if root.kind == PanelKind.list {
+            list.take-keys();
+        } else {
+            keys.focus();
+        }
+    }
+    public function choose(row: int) { list.choose(row); }
+
+    // Keys of the list, before the search box sees them.
+    function list-key(event: KeyEvent) -> EventResult {
+        if event.text == Key.Return {
+            if root.rows.length > 0 {
+                root.pick-row(root.chosen);
+            }
+            return accept;
+        }
+        if event.text == Key.DownArrow {
+            list.choose(root.chosen + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            list.choose(root.chosen - 1);
+            return accept;
+        }
+        // On a Mac, `control` is the Command key and `meta` is Control.
+        if !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt && event.text.is-float() {
+            if event.text.to-float() >= 1 && event.text.to-float() <= 9 && root.pick-number(event.text.to-float()) {
+                return accept;
+            }
+        }
+        reject
+    }
+
+    changed wanted-height => { root.resized(); }
 
     title: "Fix My Words";
     no-frame: true;
@@ -92,6 +128,13 @@ export component PanelWindow inherits Window {
                 root.dismiss();
                 return accept;
             }
+            if root.kind == PanelKind.list {
+                return root.list-key(event);
+            }
+            // A key still held from the list must not accept what the person has not seen.
+            if (event.text == Key.Return && event.repeat && root.kind == PanelKind.review) {
+                return accept;
+            }
             if (event.text == Key.Return && root.kind == PanelKind.review) {
                 root.replace();
                 return accept;
@@ -103,7 +146,21 @@ export component PanelWindow inherits Window {
             reject
         }
 
+        list := CommandList {
+            visible: root.kind == PanelKind.list;
+            width: root.wanted-width;
+            height: self.preferred-height;
+            y: 0px;
+            heading: root.heading;
+            rows: root.rows;
+            space: root.largest-height;
+            search-edited(text) => { root.search-edited(text); }
+            pick-row(row) => { root.pick-row(row); }
+            dismiss => { root.dismiss(); }
+        }
+
         page := VerticalLayout {
+            visible: root.kind != PanelKind.list;
             // The height is asked for before the window has its new width.
             width: root.wanted-width;
             padding: 14px;
@@ -112,9 +169,12 @@ export component PanelWindow inherits Window {
 
             HorizontalLayout {
                 Text {
-                    text: "Proofread";
+                    text: root.heading;
                     font-weight: 700;
                     vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    overflow: elide;
                 }
                 Rectangle {
                     width: 24px;

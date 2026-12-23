@@ -162,7 +162,12 @@ export component Field {
         }
     }
 
-    FocusRing { shown: root.boxed && input.has-focus; }
+    FocusRing {
+        // Without a size it has none.
+        width: 100%;
+        height: 100%;
+        shown: root.boxed && input.has-focus;
+    }
     if root.boxed: Rectangle {
         border-radius: 6px;
         border-width: 1px;

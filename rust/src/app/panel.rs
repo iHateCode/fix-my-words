@@ -11,8 +11,8 @@ use crate::types::*;
 use crate::ui::PanelKind;
 use crate::{log, platform, view};
 
-/// The widest and tallest the panel gets, in logical pixels.
-const LARGEST: (f32, f32) = (840., 500.);
+/// The widest the panel gets, in logical pixels.
+const WIDEST: f32 = 840.;
 
 impl App {
     pub(super) fn had_keyboard(&self) -> bool {
@@ -33,13 +33,18 @@ impl App {
             slint::TimerMode::SingleShot,
             Duration::from_millis(30),
             || {
-                if let Some(app) = app()
-                    && app.at.borrow().is_some()
-                {
-                    app.position(false);
+                if let Some(app) = app() {
+                    app.fit();
                 }
             },
         );
+    }
+
+    /// Fits an open panel to its content.
+    pub(super) fn fit(&self) {
+        if self.at.borrow().is_some() {
+            self.position(false);
+        }
     }
 
     /// Sizes and places the panel for what it holds now. `take_keyboard` counts only when it opens.
@@ -53,17 +58,23 @@ impl App {
             1.
         };
         let width = self.panel.get_wanted_width();
-        let height = self.panel.get_wanted_height().min(LARGEST.1);
+        let largest_height = self.panel.get_largest_height();
+        let height = self.panel.get_wanted_height().min(largest_height);
         window.set_size(slint::LogicalSize::new(width, height));
         let pixels = |length: f32| (length * scale).ceil() as i32;
+        // The list is as narrow as it gets, but the review that follows it must have room on the same side.
+        let widest = match self.panel.get_kind() {
+            PanelKind::List => width,
+            _ => WIDEST,
+        };
+        let before = *self.at.borrow();
         let rect = view::place(
             anchor,
             (pixels(width), pixels(height)),
-            (pixels(LARGEST.0), pixels(LARGEST.1)),
+            (pixels(widest), pixels(largest_height)),
             platform::visible_area(anchor),
-            None,
+            before,
         );
-        let before = *self.at.borrow();
         let take = match before {
             Some(before) if before == rect => return,
             // An open panel keeps what it has: an update must not take the keyboard back.
@@ -82,6 +93,15 @@ impl App {
         }
         *self.at.borrow_mut() = Some(rect);
         self.watch_keyboard();
+        self.panel.invoke_take_keys();
+    }
+
+    /// Gives the open panel the keyboard. It has lost it once, so `had_keyboard` stays false.
+    pub(super) fn focus_panel(&self) {
+        let Some(at) = *self.at.borrow() else { return };
+        if platform::show_panel(self.panel.window(), at, true).is_err() {
+            return log::event("panel_show_failed", &[]);
+        }
         self.panel.invoke_take_keys();
     }
 
@@ -110,7 +130,7 @@ impl App {
         let mut closes_after = None;
         let two_seconds = Some(Duration::from_secs(2));
         match &update.state {
-            PanelState::List { .. } => todo!(),
+            PanelState::List { .. } => kind = PanelKind::List,
             PanelState::Working { partial } => {
                 kind = PanelKind::Working;
                 body = Some(partial.as_str()).filter(|partial| !partial.is_empty());
@@ -169,19 +189,31 @@ impl App {
             PanelState::Closed => closes_after = two_seconds,
         }
 
+        panel.set_heading(update.title.as_str().into());
+        let was_list = panel.get_kind() == PanelKind::List;
         panel.set_kind(kind);
         panel.set_message(message.into());
         panel.set_has_body(body.is_some());
         panel.set_body(body.unwrap_or_default().into());
         panel.set_has_changes(changes.is_some());
         panel.set_changes(changes.map(|diff| view::markup(diff)).unwrap_or_default());
-        panel.set_wanted_width(if changes.is_some() { LARGEST.0 } else { 440. });
+        panel.set_wanted_width(match kind {
+            PanelKind::List => 280.,
+            _ if changes.is_some() => WIDEST,
+            _ => 440.,
+        });
         panel.set_used_backup(used_backup);
         panel.set_too_long(too_long);
         panel.set_clipboard_lost(update.clipboard_lost);
         panel.set_has_copy(has_copy);
         panel.set_action(action.map(title).unwrap_or_default().into());
         *self.action.borrow_mut() = action;
+        if let PanelState::List { commands } = &update.state {
+            self.list.open(commands.clone());
+        } else if was_list {
+            // From the search box, which has gone.
+            panel.invoke_take_keys();
+        }
 
         match closes_after {
             Some(after) => self

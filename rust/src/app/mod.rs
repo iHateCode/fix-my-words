@@ -23,6 +23,7 @@ use crate::core::endpoint::{self, Server};
 use crate::core::openrouter::OpenRouter;
 use crate::core::resources;
 use crate::key_store::SystemKeyStore;
+use crate::list::ListScreen;
 use crate::settings::{self, Keep, Request, Settings};
 use crate::settings_window::SettingsScreen;
 use crate::store::{self, Kept, Store};
@@ -35,6 +36,7 @@ const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
 
 struct App {
     panel: PanelWindow,
+    list: Rc<ListScreen>,
     settings: Rc<SettingsScreen<SystemKeyStore>>,
     about: AboutWindow,
     commands: UnboundedSender<Command>,
@@ -80,11 +82,17 @@ impl Screen for WindowScreen {
     fn open_settings(&self) {
         on_window_thread(App::open_settings);
     }
-    fn accept_if_kept(&self, _number: u64) {
-        todo!()
+    fn accept_if_kept(&self, number: u64) {
+        on_window_thread(move |app| {
+            let had_keyboard = app.had_keyboard();
+            app.send_exclusive(Command::AcceptInstant {
+                number,
+                had_keyboard,
+            });
+        });
     }
     fn focus_panel(&self) {
-        todo!()
+        on_window_thread(App::focus_panel);
     }
     fn quit(&self) {
         let _ = slint::invoke_from_event_loop(|| {
@@ -201,6 +209,7 @@ fn connect(app: &App) {
         app.send(Command::Dismiss { had_keyboard });
     }));
     app.panel.on_act(with(App::press_action));
+    app.panel.on_resized(with(App::fit));
 }
 
 /// Runs a request from Settings on a thread of its own, away from the worker, which may be busy with a fix.
@@ -241,7 +250,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let store = Arc::new(store);
     let preferences = Arc::new(Kept::open(store.clone()));
     let commands_file = Arc::new(Kept::<CommandList>::open(store.clone()));
-    let problem = notice::problem(&preferences, &store);
+    let problems = [
+        notice::problem(&preferences, &store),
+        notice::problem(&commands_file, &store),
+    ];
+    let problem = problems
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n");
     let models = Arc::new(Mutex::new(resources::models()));
     let keep = Keep {
         preferences,
@@ -255,8 +272,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
+    let panel = platform::as_panel(PanelWindow::new)?;
+    let list = ListScreen::new(&panel, |id| {
+        if let Some(app) = app() {
+            app.send(Command::Pick(id));
+        }
+    });
     let app = Rc::new(App {
-        panel: platform::as_panel(PanelWindow::new)?,
+        panel,
+        list,
         settings,
         about: AboutWindow::new()?,
         commands,
@@ -310,7 +334,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         })?;
 
     // Last, so that it is in front.
-    if problem.is_some_and(|text| notice::show(&text, || {}).is_err()) {
+    if !problem.is_empty() && notice::show(&problem, || {}).is_err() {
         log::event("notice_not_shown", &[]);
     }
 

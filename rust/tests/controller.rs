@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fix_my_words_poc::controller::{Command, Screen, Setup, run};
+use fix_my_words_poc::controller::{Command, KeepNothing, Library, Screen, Setup, run};
 use fix_my_words_poc::core::commands::{FixCommand, built_in};
 use fix_my_words_poc::core::endpoint::STUB_KEY;
 use fix_my_words_poc::core::resources;
@@ -20,7 +20,6 @@ mod support;
 use support::ai::FakeAi;
 use support::desktop::{Contents, FakeDesktop, TARGET};
 use support::key_store::FakeKeyStore;
-use support::library::{FakeKeeper, FakeLibrary};
 
 const KEY: &str = "sk-test-saved";
 
@@ -314,8 +313,13 @@ struct Start {
     test_server: bool,
     on_send: Hook,
     models: Arc<Mutex<Models>>,
-    library: FakeLibrary,
-    keeper: FakeKeeper,
+}
+
+struct BuiltIns;
+impl Library for BuiltIns {
+    fn commands(&self) -> Vec<FixCommand> {
+        built_in()
+    }
 }
 
 fn proofread() -> FixCommand {
@@ -331,8 +335,6 @@ fn start() -> Start {
         test_server: false,
         on_send: Box::new(|_, _, _| {}),
         models: Arc::new(Mutex::new(resources::models())),
-        library: FakeLibrary::new(),
-        keeper: FakeKeeper::default(),
     }
 }
 
@@ -368,8 +370,8 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
         in_use: in_use.clone(),
         retry_pause: Duration::ZERO,
         models: start.models.clone(),
-        library: Box::new(start.library.clone()),
-        keeper: Box::new(start.keeper.clone()),
+        library: Box::new(BuiltIns),
+        keeper: Box::new(KeepNothing),
     };
     let rig = Rig {
         desktop: start.desktop,

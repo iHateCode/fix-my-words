@@ -121,6 +121,7 @@ if args.count == 3 && args[1] == "--standin-sleep" {
 let validModes = [
     "controls", "t1-fix", "t2-keys", "t4-refused", "t5-clipboard", "t6-unsafe-clipboard",
     "t7-errors", "t8-keychain", "t9-leaks", "t10-measure", "t11-quit", "t12-second-press",
+    "r1-vscode", "r2-firefox", "r3-safari",
     "control-paste-harness",
 ]
 guard args.count == 6, validModes.contains(args[5]) else {
@@ -297,6 +298,9 @@ var pasteInFlight = false
 var activeApp: IsolatedChild?
 var activeStub: IsolatedChild?
 var activePad: IsolatedChild?
+var activeRealApp: IsolatedChild?
+var safariStartedByUsPid: pid_t?
+var safariOwnWindow: AXUIElement?
 var activeOwnerPid: pid_t = 0
 var activeDocWindow: AXUIElement?
 var openedDocWindows: [AXUIElement] = []
@@ -401,9 +405,120 @@ func evaluateGuard(_ s: GuardSnapshot) -> GuardDecision {
 }
 
 let settingsKeyStates = ["No key", "Key saved", "Key can't be read"]
+let knownSettingsTexts = [
+    "OpenRouter key", "No key", "Key saved", "Key can't be read",
+    "Remove", "Save", "Nothing is sent until you save a key.",
+]
 
 func classifySettingsKeyState(_ strings: [String]) -> String? {
     settingsKeyStates.first { strings.contains($0) }
+}
+
+func filterKnownSettingsTexts(_ strings: [String]) -> [String] {
+    knownSettingsTexts.filter { strings.contains($0) }
+}
+
+func classifyReadMethod(countBefore: Int, countAfter: Int) -> String {
+    countAfter == countBefore ? "direct" : "copy"
+}
+
+func shouldQuitSafari(startedByUs: Bool, remainingWindowCount: Int) -> Bool {
+    startedByUs && remainingWindowCount == 0
+}
+
+/// Detects first-start, workspace-trust, permission, or sign-in dialogs in a real app window.
+func detectBlockingPrompt(windowTitle: String, strings: [String]) -> String? {
+    let blockedPhrases = [
+        "do you trust the authors",
+        "trust folder and enable all features",
+        "sign in to",
+        "choose your theme",
+        "get started with vs code",
+        "welcome to visual studio code",
+        "make firefox your default",
+        "import browser data",
+        "welcome to firefox",
+        "welcome to safari",
+        "choose your look",
+        "would like to access",
+        "would like to control",
+        "allow this website",
+        "set as default browser",
+        "sign in with your",
+    ]
+    let all = [windowTitle] + strings
+    for text in all {
+        let lower = text.lowercased()
+        for phrase in blockedPhrases {
+            if lower.contains(phrase) {
+                return phrase
+            }
+        }
+    }
+    return nil
+}
+
+/// Generates a self-contained local HTML file with a `<textarea>` and a `contenteditable` box.
+/// Title stays fixed so window identity never drifts while the app checks focus.
+func buildBrowserTestHtml(pageTitle: String) -> String {
+    """
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <title>\(pageTitle)</title>
+      <style>
+        body { font-family: system-ui, sans-serif; margin: 20px; }
+        button { font-size: 14px; padding: 6px 12px; margin-right: 8px; }
+        textarea, #ce {
+          display: block; width: 480px; height: 80px;
+          font-size: 16px; padding: 8px; margin: 12px 0;
+          border: 2px solid #444;
+        }
+      </style>
+    </head>
+    <body>
+      <div>
+        <button id="btn-ta-sel" onclick="setupTa(true)">TA-SEL</button>
+        <button id="btn-ta-none" onclick="setupTa(false)">TA-NONE</button>
+        <button id="btn-ce-sel" onclick="setupCe(true)">CE-SEL</button>
+        <button id="btn-ce-none" onclick="setupCe(false)">CE-NONE</button>
+      </div>
+      <textarea id="ta" spellcheck="false">alpha teh cat omega</textarea>
+      <div id="ce" contenteditable="true" spellcheck="false">alpha teh cat omega</div>
+      <script>
+        const ta = document.getElementById('ta');
+        const ce = document.getElementById('ce');
+        function setupTa(selectWord) {
+          ta.value = 'alpha teh cat omega';
+          ta.focus();
+          if (selectWord) { ta.setSelectionRange(6, 13); }
+          else { ta.setSelectionRange(0, 0); }
+        }
+        function setupCe(selectWord) {
+          ce.textContent = 'alpha teh cat omega';
+          ce.focus();
+          const r = document.createRange();
+          const node = ce.firstChild;
+          if (selectWord) { r.setStart(node, 6); r.setEnd(node, 13); }
+          else { r.setStart(node, 0); r.setEnd(node, 0); }
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        document.addEventListener('keydown', (e) => {
+          if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey) {
+            if (e.code === 'Digit1') { e.preventDefault(); setupTa(true); }
+            if (e.code === 'Digit2') { e.preventDefault(); setupTa(false); }
+            if (e.code === 'Digit3') { e.preventDefault(); setupCe(true); }
+            if (e.code === 'Digit4') { e.preventDefault(); setupCe(false); }
+          }
+        });
+        window.addEventListener('load', () => { setupTa(true); });
+      </script>
+    </body>
+    </html>
+    """
 }
 
 func evaluateBuildGuard(_ lines: [String]) -> String? {
@@ -581,6 +696,13 @@ final class ClipboardVault {
         return true
     }
 
+    @discardableResult func acceptCountIfMatchesOriginalOrKnown() -> Bool {
+        guard case .saved(let current) = ClipboardVault.save(from: board) else { return false }
+        guard current.items == items || isKnownRunContent(current.items) else { return false }
+        lastExpectedCount = board.changeCount
+        return true
+    }
+
     /// True iff `current` holds exactly something that this run or the app under test put on the clipboard.
     func isKnownRunContent(_ current: [SavedItem]) -> Bool {
         if knownRunSnapshots.contains(current) {
@@ -659,10 +781,14 @@ final class ClipboardVault {
 func saveInitialClipboard() {
     switch ClipboardVault.save(from: .general) {
     case .saved(let vault):
-        vault.noteExpectedAppText("the cat")
-        vault.noteExpectedAppText("teh cat")
-        vault.noteExpectedAppText(markerSentence)
-        vault.noteExpectedAppText(markerKey1)
+        for known in [
+            "the cat", "teh cat", markerSentence, markerKey1,
+            "alpha teh cat omega", "alpha teh cat omega\n",
+            "alpha the cat omega", "alpha the cat omega\n",
+            "alpha x omega", "alpha x omega\n",
+        ] {
+            vault.noteExpectedAppText(known)
+        }
         clipboardVault = vault
     case .concealed:
         stop("the clipboard holds a concealed password (org.nspasteboard.ConcealedType)")
@@ -789,13 +915,15 @@ func cleanUp() {
     // 2. Put the clipboard back BEFORE stopping children.
     restoreSavedClipboard()
 
-    // 3. Stop app, stand-in server, pad, and caffeinate by their exact PIDs; never leave a child running.
+    // 3. Stop app, stand-in server, pad, isolated real app, and caffeinate by their exact PIDs.
     activeApp?.terminateAndWait()
     activeApp = nil
     activeStub?.terminateAndWait()
     activeStub = nil
     activePad?.terminateAndWait()
     activePad = nil
+    activeRealApp?.terminateAndWait()
+    activeRealApp = nil
     awakeProc?.terminateAndWait()
     awakeProc = nil
 
@@ -815,6 +943,27 @@ func cleanUp() {
         }
     }
     openedDocWindows.removeAll()
+
+    // 5. Close ONLY our own Safari window, and quit Safari ONLY if we started it and no other window is open.
+    if let sw = safariOwnWindow {
+        if let btn = attribute(sw, kAXCloseButtonAttribute) {
+            AXUIElementPerformAction(btn as! AXUIElement, kAXPressAction as CFString)
+            pause(400)
+        }
+        safariOwnWindow = nil
+    }
+    if let spid = safariStartedByUsPid {
+        safariStartedByUsPid = nil
+        let remaining = attribute(AXUIElementCreateApplication(spid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+        if shouldQuitSafari(startedByUs: true, remainingWindowCount: remaining.count) {
+            if let running = NSRunningApplication(processIdentifier: spid), !running.isTerminated {
+                running.terminate()
+                _ = until(3000) { running.isTerminated }
+            }
+        } else {
+            print("INFO Safari still has \(remaining.count) other window(s) open; leaving Safari running")
+        }
+    }
     activeDocWindow = nil
 }
 
@@ -962,8 +1111,9 @@ func checkNoBuildsRunning() {
 
 let eventSource = CGEventSource(stateID: .privateState)
 let keyCodes: [String: CGKeyCode] = [
-    "a": 0, "b": 11, "c": 8, "p": 35, "q": 12, "v": 9, "x": 7, "z": 6, "1": 18,
-    "return": 36, "esc": 53, "right": 124,
+    "a": 0, "b": 11, "c": 8, "p": 35, "q": 12, "s": 1, "v": 9, "x": 7, "z": 6,
+    "1": 18, "2": 19, "3": 20, "4": 21,
+    "return": 36, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126,
 ]
 
 @discardableResult func postChord(
@@ -1003,6 +1153,439 @@ func pressKey(_ name: String, command: Bool = false, guardTarget: GuardTarget = 
         postChord([], code, guardTarget: guardTarget)
     }
     pause(120)
+}
+
+/// Reads the active text box's full text by guarded Select All + Copy (verifying clipboard count first).
+func readByGuardedCopy() -> String {
+    guardAction(.anyAllowedWindow)
+    ensureInitialClipboardSaved()
+    guard let vault = clipboardVault else { stop("clipboard vault not initialized") }
+    let pb = NSPasteboard.general
+    guard pb.changeCount == vault.lastExpectedCount else {
+        stop("the clipboard changed externally before guarded read copy (\(vault.lastExpectedCount) -> \(pb.changeCount))")
+    }
+    let before = pb.changeCount
+    pressKey("a", command: true)
+    pressKey("c", command: true)
+    _ = until(1500) { pb.changeCount != before }
+    let text = pb.string(forType: .string) ?? ""
+    vault.noteOwnWriteCount(pb.changeCount)
+    return text
+}
+
+func windowBounds(_ win: AXUIElement) -> CGRect? {
+    var posVal: CFTypeRef?
+    var sizeVal: CFTypeRef?
+    var pos = CGPoint.zero
+    var size = CGSize.zero
+    guard AXUIElementCopyAttributeValue(win, kAXPositionAttribute as CFString, &posVal) == .success,
+          AXUIElementCopyAttributeValue(win, kAXSizeAttribute as CFString, &sizeVal) == .success,
+          AXValueGetValue(posVal as! AXValue, .cgPoint, &pos),
+          AXValueGetValue(sizeVal as! AXValue, .cgSize, &size),
+          size.width > 20, size.height > 20
+    else { return nil }
+    return CGRect(origin: pos, size: size)
+}
+
+func assertNoBlockingPrompt(appName: String, pid: pid_t) {
+    let axApp = AXUIElementCreateApplication(pid)
+    let wins = attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
+    for w in wins {
+        let title = attribute(w, kAXTitleAttribute) as? String ?? ""
+        var strs: [String] = []
+        collectStrings(in: w, depth: 0, out: &strs)
+        if let hit = detectBlockingPrompt(windowTitle: title, strings: strs) {
+            stop("\(appName) showed a first-start, permission or sign-in prompt (\(hit))")
+        }
+    }
+}
+
+/// Launches an isolated VS Code instance with its own `--user-data-dir` and `--extensions-dir`.
+func openVsCodeIsolated(docFile: String) -> (AXUIElement, CGRect) {
+    let candidates = [
+        "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
+        "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
+    ]
+    guard let exe = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+        stop("VS Code is not installed")
+    }
+    guardAction(.quietOnly)
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("fmw-vscode-\(UUID().uuidString)")
+    let userDataDir = tmpDir.appendingPathComponent("user-data")
+    let userSettingsDir = userDataDir.appendingPathComponent("User")
+    let extensionsDir = tmpDir.appendingPathComponent("extensions")
+    try! FileManager.default.createDirectory(at: userSettingsDir, withIntermediateDirectories: true)
+    try! FileManager.default.createDirectory(at: extensionsDir, withIntermediateDirectories: true)
+
+    let settingsJson = """
+    {
+      "workbench.startupEditor": "none",
+      "workbench.welcomePage.walkthroughs.openOnInstall": false,
+      "security.workspace.trust.enabled": false,
+      "update.mode": "none",
+      "telemetry.telemetryLevel": "off",
+      "window.restoreWindows": "none",
+      "files.autoSave": "off",
+      "editor.autoClosingBrackets": "never",
+      "editor.autoClosingQuotes": "never"
+    }
+    """
+    try! settingsJson.write(to: userSettingsDir.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
+
+    print("INFO editor=VSCode (isolated user-data-dir)")
+    let devNull = FileHandle(forWritingAtPath: "/dev/null")!
+    let child = try! IsolatedChild(
+        executable: exe,
+        arguments: [
+            "--new-window",
+            "--user-data-dir", userDataDir.path,
+            "--extensions-dir", extensionsDir.path,
+            "--disable-workspace-trust",
+            "--skip-welcome",
+            "--skip-release-notes",
+            "--disable-updates",
+            "--disable-telemetry",
+            docFile,
+        ],
+        stdoutFd: devNull.fileDescriptor,
+        stderrFd: devNull.fileDescriptor
+    )
+    devNull.closeFile()
+    activeRealApp = child
+    activeOwnerPid = child.pid
+    activeDocWindow = nil
+
+    let docName = (docFile as NSString).lastPathComponent
+    var win: AXUIElement?
+    let ok = until(15000) {
+        let axApp = AXUIElementCreateApplication(child.pid)
+        AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        let list = attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        win = list.first { (attribute($0, kAXTitleAttribute) as? String ?? "").contains(docName) }
+            ?? list.first { windowBounds($0) != nil }
+        return win != nil && frontPid() == child.pid
+    }
+    guard ok, let w = win, let bounds = windowBounds(w) else {
+        stop("VS Code window for \(docName) did not appear")
+    }
+    pause(1200)
+    assertNoBlockingPrompt(appName: "VS Code", pid: child.pid)
+    guardAction(.personQuiet)
+    activeDocWindow = w
+    burstStart = now()
+    return (w, bounds)
+}
+
+/// Launches an isolated Firefox instance with its own `-profile` and `-no-remote`.
+func openFirefoxIsolated(htmlFile: String, pageTitle: String) -> (AXUIElement, CGRect) {
+    let exe = "/Applications/Firefox.app/Contents/MacOS/firefox"
+    guard FileManager.default.isExecutableFile(atPath: exe) else {
+        stop("Firefox is not installed")
+    }
+    guardAction(.quietOnly)
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("fmw-firefox-\(UUID().uuidString)")
+    let profileDir = tmpDir.appendingPathComponent("profile")
+    try! FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
+
+    let userJs = """
+    user_pref("browser.shell.checkDefaultBrowser", false);
+    user_pref("browser.startup.homepage_override.mstone", "ignore");
+    user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+    user_pref("browser.aboutwelcome.enabled", false);
+    user_pref("browser.startup.welcome_page", false);
+    user_pref("browser.laterrun.enabled", false);
+    user_pref("datareporting.policy.firstRunURL", "");
+    user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+    user_pref("browser.sessionstore.resume_from_crash", false);
+    user_pref("browser.tabs.warnOnClose", false);
+    user_pref("browser.startup.page", 0);
+    """
+    try! userJs.write(to: profileDir.appendingPathComponent("user.js"), atomically: true, encoding: .utf8)
+
+    print("INFO editor=Firefox (isolated -profile -no-remote)")
+    let fileUrl = URL(fileURLWithPath: htmlFile).absoluteString
+    let devNull = FileHandle(forWritingAtPath: "/dev/null")!
+    let child = try! IsolatedChild(
+        executable: exe,
+        arguments: ["-no-remote", "-profile", profileDir.path, "-new-window", fileUrl],
+        stdoutFd: devNull.fileDescriptor,
+        stderrFd: devNull.fileDescriptor
+    )
+    devNull.closeFile()
+    activeRealApp = child
+    activeOwnerPid = child.pid
+    activeDocWindow = nil
+
+    var win: AXUIElement?
+    let ok = until(15000) {
+        let axApp = AXUIElementCreateApplication(child.pid)
+        AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        let list = attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        win = list.first { (attribute($0, kAXTitleAttribute) as? String ?? "").contains(pageTitle) }
+        return win != nil && frontPid() == child.pid
+    }
+    guard ok, let w = win, let bounds = windowBounds(w) else {
+        assertNoBlockingPrompt(appName: "Firefox", pid: child.pid)
+        stop("Firefox window for \(pageTitle) did not appear")
+    }
+    pause(800)
+    assertNoBlockingPrompt(appName: "Firefox", pid: child.pid)
+    guardAction(.personQuiet)
+    activeDocWindow = w
+    burstStart = now()
+    return (w, bounds)
+}
+
+/// Starts Safari ONLY if Safari is not already running; records our own window for safe cleanup.
+func openSafariFresh(htmlFile: String, pageTitle: String) -> (AXUIElement, CGRect) {
+    let existing = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari")
+    if !existing.isEmpty {
+        stop("Safari is already running; refusing to touch the person's Safari")
+    }
+    let safariCandidates = [
+        "/Applications/Safari.app",
+        "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+    ]
+    guard let safariPath = safariCandidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
+        stop("Safari is not installed")
+    }
+    guardAction(.quietOnly)
+    print("INFO editor=Safari")
+    let cfg = NSWorkspace.OpenConfiguration()
+    cfg.activates = true
+    var launchedPid: pid_t = 0
+    var done = false
+    NSWorkspace.shared.open([URL(fileURLWithPath: htmlFile)], withApplicationAt: URL(fileURLWithPath: safariPath),
+                            configuration: cfg) { running, _ in
+        launchedPid = running?.processIdentifier ?? 0
+        done = true
+    }
+    _ = until(10000) { done }
+    guard launchedPid > 0 else { stop("Safari did not start") }
+    safariStartedByUsPid = launchedPid
+    activeOwnerPid = launchedPid
+    activeDocWindow = nil
+
+    var win: AXUIElement?
+    let ok = until(12000) {
+        let axApp = AXUIElementCreateApplication(launchedPid)
+        let list = attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        win = list.first { (attribute($0, kAXTitleAttribute) as? String ?? "").contains(pageTitle) }
+        return win != nil && frontPid() == launchedPid
+    }
+    guard ok, let w = win, let bounds = windowBounds(w) else {
+        assertNoBlockingPrompt(appName: "Safari", pid: launchedPid)
+        stop("Safari window for \(pageTitle) did not appear")
+    }
+    safariOwnWindow = w
+    pause(800)
+    assertNoBlockingPrompt(appName: "Safari", pid: launchedPid)
+    guardAction(.personQuiet)
+    activeDocWindow = w
+    burstStart = now()
+    return (w, bounds)
+}
+
+func setupBrowserBox(win: AXUIElement, bounds: CGRect, buttonTitle: String, digitKey: String) {
+    if let btn = findButton(titled: buttonTitle, in: win) {
+        pressAX(btn)
+        pause(120)
+        return
+    }
+    let targetPt = CGPoint(x: bounds.origin.x + bounds.size.width * 0.5, y: bounds.origin.y + bounds.size.height * 0.65)
+    clickPoint(targetPt, expectedOwner: activeOwnerPid)
+    postChord([(59, .maskControl), (56, .maskShift)], keyCodes[digitKey]!)
+    pause(150)
+}
+
+enum ShortcutOutcome {
+    case review(readMethod: String)
+    case selectFirst(readMethod: String)
+    case other(String)
+}
+
+/// Presses the shortcut and waits for either a Review panel or "Select some text first.".
+func triggerAndObserveShortcut(appPid: pid_t) -> ShortcutOutcome {
+    let countBefore = NSPasteboard.general.changeCount
+    let trigger = now()
+    pressShortcut()
+    armAppKeyWindow(from: trigger, duration: 0.90)
+    var outcome: ShortcutOutcome = .other("panel did not appear")
+    let appeared = until(5000) {
+        guard panelBounds(appPid) != nil else { return false }
+        let strs = appStrings(appPid)
+        if strs.contains("Replace") || strs.contains("the cat") {
+            let method = classifyReadMethod(countBefore: countBefore, countAfter: NSPasteboard.general.changeCount)
+            outcome = .review(readMethod: method)
+            return true
+        }
+        if strs.contains(where: { $0.contains("Select some text first.") }) {
+            let method = classifyReadMethod(countBefore: countBefore, countAfter: NSPasteboard.general.changeCount)
+            outcome = .selectFirst(readMethod: method)
+            return true
+        }
+        return false
+    }
+    if !appeared {
+        return .other("panel did not appear within 5 s")
+    }
+    return outcome
+}
+
+func dismissPanelAndWaitClosed(appPid: pid_t) {
+    if panelBounds(appPid) != nil {
+        pressKey("esc")
+        _ = until(3000) { panelBounds(appPid) == nil }
+    }
+    pause(150)
+}
+
+/// Runs the 4 required checks + read-method reporting + 5-repeat "Select some text first." probe on a browser box.
+func runBrowserBoxSuite(
+    prefix: String,
+    app: IsolatedChild,
+    win: AXUIElement,
+    bounds: CGRect,
+    selBtn: String,
+    selDigit: String,
+    noneBtn: String,
+    noneDigit: String,
+    useOriginalClipboard: Bool
+) {
+    let sentinel = "FMW-CLIP-CHECK-\(prefix)"
+    if !useOriginalClipboard {
+        writeTestClipboard(string: sentinel)
+    }
+
+    // 1. Shortcut, review, Return -> only selection changes and clipboard comes back.
+    setupBrowserBox(win: win, bounds: bounds, buttonTitle: selBtn, digitKey: selDigit)
+    var firstOutcome = triggerAndObserveShortcut(appPid: app.pid)
+    var readMethod = "unknown"
+
+    if case .selectFirst(let m) = firstOutcome {
+        readMethod = m
+        print("INFO \(prefix): got \"Select some text first.\" while text was selected (method=\(m)); repeating 5 times")
+        dismissPanelAndWaitClosed(appPid: app.pid)
+        var selectFirstCount = 0
+        var reviewCount = 0
+        for round in 1...5 {
+            setupBrowserBox(win: win, bounds: bounds, buttonTitle: selBtn, digitKey: selDigit)
+            let rep = triggerAndObserveShortcut(appPid: app.pid)
+            switch rep {
+            case .selectFirst(let rm):
+                selectFirstCount += 1
+                readMethod = rm
+                dismissPanelAndWaitClosed(appPid: app.pid)
+            case .review(let rm):
+                reviewCount += 1
+                readMethod = rm
+                if round < 5 { dismissPanelAndWaitClosed(appPid: app.pid) } else { firstOutcome = rep }
+            case .other:
+                dismissPanelAndWaitClosed(appPid: app.pid)
+            }
+            clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+        }
+        print("INFO \(prefix)-select-first-repeats: select_first=\(selectFirstCount)/5 review=\(reviewCount)/5 method=\(readMethod)")
+        check("\(prefix)-selected-text-not-missed", selectFirstCount == 0,
+              "select_first=\(selectFirstCount)/5 review=\(reviewCount)/5 method=\(readMethod)")
+    }
+
+    switch firstOutcome {
+    case .review(let m):
+        readMethod = m
+        print("INFO \(prefix)-read-method: \(readMethod)")
+        pasteInFlight = true
+        let pasteTrigger = now()
+        pressKey("return")
+        armAppKeyWindow(from: pasteTrigger, duration: 0.70)
+        let closed = until(3000) { panelBounds(app.pid) == nil }
+        pause(700)
+        pasteInFlight = false
+        let clipBack: Bool
+        if useOriginalClipboard {
+            clipBack = until(1000) { clipboardVault?.acceptCountIfMatchesOriginal() == true }
+        } else {
+            clipBack = until(1000) { clipboardVault?.acceptCountIfMatches(string: sentinel) == true }
+        }
+        let docAfter = readByGuardedCopy().trimmingCharacters(in: .newlines)
+        check("\(prefix)-fix-and-clipboard",
+              closed && clipBack && docAfter == "alpha the cat omega",
+              "method=\(readMethod) read_back=guarded-copy closed=\(closed) clip_back=\(clipBack) text=\(docAfter)")
+    case .selectFirst(let m):
+        readMethod = m
+        print("INFO \(prefix)-read-method: \(readMethod)")
+        dismissPanelAndWaitClosed(appPid: app.pid)
+        check("\(prefix)-fix-and-clipboard", false, "method=\(readMethod) got Select some text first. on all tries")
+    case .other(let detail):
+        dismissPanelAndWaitClosed(appPid: app.pid)
+        check("\(prefix)-fix-and-clipboard", false, detail)
+    }
+
+    // 2. Shortcut with nothing selected -> "Select some text first.", nothing changes.
+    setupBrowserBox(win: win, bounds: bounds, buttonTitle: noneBtn, digitKey: noneDigit)
+    let noneOutcome = triggerAndObserveShortcut(appPid: app.pid)
+    let sawSelectFirst: Bool = {
+        if case .selectFirst = noneOutcome { return true }
+        return false
+    }()
+    dismissPanelAndWaitClosed(appPid: app.pid)
+    clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+    let docAfterNone = readByGuardedCopy().trimmingCharacters(in: .newlines)
+    check("\(prefix)-nothing-selected",
+          sawSelectFirst && docAfterNone == "alpha teh cat omega",
+          "select_first=\(sawSelectFirst) read_back=guarded-copy text=\(docAfterNone)")
+
+    // 3. Esc -> nothing changes, and selection is still there (typing x replaces only "teh cat").
+    setupBrowserBox(win: win, bounds: bounds, buttonTitle: selBtn, digitKey: selDigit)
+    let escOutcome = triggerAndObserveShortcut(appPid: app.pid)
+    let escOpened: Bool = {
+        if case .review = escOutcome { return true }
+        return false
+    }()
+    pressKey("esc")
+    let escClosed = until(2500) { panelBounds(app.pid) == nil }
+    pause(150)
+    clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+    pressKey("x")
+    pause(150)
+    let docAfterEscX = readByGuardedCopy().trimmingCharacters(in: .newlines)
+    check("\(prefix)-esc-keeps-selection",
+          escOpened && escClosed && docAfterEscX == "alpha x omega",
+          "opened=\(escOpened) closed=\(escClosed) read_back=guarded-copy text=\(docAfterEscX)")
+
+    // 4. 20 openings: middle and worst (same timing as Test 10).
+    var ms: [Double] = []
+    for round in 1...20 {
+        checkNoBuildsRunning()
+        guard panelBounds(app.pid) == nil else {
+            check("\(prefix)-timing", false, "panel still visible before round \(round)")
+            return
+        }
+        setupBrowserBox(win: win, bounds: bounds, buttonTitle: selBtn, digitKey: selDigit)
+        let trigger = now()
+        let t0 = pressShortcut()
+        armAppKeyWindow(from: trigger, duration: 0.90)
+        let opened = until(3000) { panelBounds(app.pid) != nil }
+        let elapsed = Double(nowUs() - t0) / 1000.0
+        if !opened {
+            check("\(prefix)-timing", false, "panel did not open on round \(round)")
+            return
+        }
+        ms.append(elapsed)
+        pause(150)
+        pressKey("esc")
+        guard until(2500, { panelBounds(app.pid) == nil }) else {
+            check("\(prefix)-timing", false, "Esc did not close panel on round \(round)")
+            return
+        }
+        pause(150)
+        clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+    }
+    ms.sort()
+    let median = (ms[9] + ms[10]) / 2.0
+    let worst = ms[19]
+    check("\(prefix)-timing", worst < 300.0,
+          String(format: "rounds=20 method=%@ median=%.1f ms worst=%.1f ms", readMethod, median, worst))
 }
 
 func clickPoint(_ point: CGPoint, expectedOwner: pid_t) {
@@ -1580,7 +2163,7 @@ case "controls":
     check("control-guard-refuses-keys-without-app-window",
           !evaluateGuard(keyAfterConsumed).isAllowed, "\(evaluateGuard(keyAfterConsumed))")
 
-    // Settings key state classifier control (Test 8 safety).
+    // Settings key state classifier & known-text filter controls (Tests 8 and 11).
     check("control-settings-key-state-classifier",
           classifySettingsKeyState([]) == nil
               && classifySettingsKeyState(["OpenRouter key"]) == nil
@@ -1588,6 +2171,41 @@ case "controls":
               && classifySettingsKeyState(["OpenRouter key", "Key saved"]) == "Key saved"
               && classifySettingsKeyState(["OpenRouter key", "Key can't be read"]) == "Key can't be read",
           "classified all 3 states and nil")
+
+    check("control-settings-known-texts-filter",
+          filterKnownSettingsTexts(["OpenRouter key", "No key", "unrelated-private-text"]) == ["OpenRouter key", "No key"]
+              && filterKnownSettingsTexts(["unrelated"]) == [],
+          "filters to known Settings texts only")
+
+    check("control-blocking-prompt-detector",
+          detectBlockingPrompt(windowTitle: "fmw-vscode-test.txt", strings: ["alpha teh cat omega"]) == nil
+              && detectBlockingPrompt(windowTitle: "fmw-firefox-test-1", strings: ["TA-SEL"]) == nil
+              && detectBlockingPrompt(windowTitle: "Visual Studio Code", strings: ["Do you trust the authors of the files in this folder?"]) != nil
+              && detectBlockingPrompt(windowTitle: "Welcome to Firefox", strings: ["Make Firefox your default browser"]) != nil
+              && detectBlockingPrompt(windowTitle: "Safari", strings: ["Welcome to Safari"]) != nil
+              && detectBlockingPrompt(windowTitle: "Sign in to sync", strings: []) != nil,
+          "catches trust/welcome/default/signin and ignores clean test windows")
+
+    check("control-read-method-classifier",
+          classifyReadMethod(countBefore: 10, countAfter: 10) == "direct"
+              && classifyReadMethod(countBefore: 10, countAfter: 12) == "copy",
+          "direct vs copy")
+
+    check("control-safari-quit-policy",
+          shouldQuitSafari(startedByUs: true, remainingWindowCount: 0)
+              && !shouldQuitSafari(startedByUs: true, remainingWindowCount: 1)
+              && !shouldQuitSafari(startedByUs: false, remainingWindowCount: 0),
+          "quits Safari only if started by us AND 0 other windows remain")
+
+    let sampleHtml = buildBrowserTestHtml(pageTitle: "fmw-ctrl-page")
+    check("control-browser-html-builder",
+          sampleHtml.contains("<title>fmw-ctrl-page</title>")
+              && sampleHtml.contains("textarea id=\"ta\"")
+              && sampleHtml.contains("contenteditable=\"true\"")
+              && sampleHtml.contains("alpha teh cat omega")
+              && sampleHtml.contains("TA-SEL") && sampleHtml.contains("CE-SEL")
+              && !sampleHtml.contains("http://") && !sampleHtml.contains("https://"),
+          "self-contained local HTML with textarea and contenteditable")
 
     check("control-build-guard-catches-cargo", evaluateBuildGuard(["1234 cargo build"]) != nil, "cargo caught")
 
@@ -2020,6 +2638,42 @@ case "controls":
               sh5.terminationStatus == 1 && ran5 == "mode1\nmode1\nmode2"
                   && summary5.contains("not run: mode1") && summary5.contains("PASS: mode2"),
               "exit=\(sh5.terminationStatus) ran=\(ran5.replacingOccurrences(of: "\n", with: ","))")
+
+        // 4i. Safari already running / blocking prompt -> run-app.sh reports not run without retrying and goes on to mode2.
+        let ranLog6 = ctrlDir.appendingPathComponent("ran6.txt")
+        let standIn6 = ctrlDir.appendingPathComponent("standin-safari-running.sh")
+        let standInBody6 = """
+        #!/bin/sh
+        echo "$5" >> "\(ranLog6.path)"
+        if [ "$5" = "mode1" ]; then
+            echo "ABORT Safari is already running; refusing to touch the person's Safari"
+            exit 3
+        fi
+        exit 0
+        """
+        try! standInBody6.write(to: standIn6, atomically: true, encoding: .utf8)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: standIn6.path)
+
+        let out6 = ctrlDir.appendingPathComponent("out-safari-running")
+        let devNull6 = FileHandle(forWritingAtPath: "/dev/null")!
+        var env6 = ProcessInfo.processInfo.environment
+        env6["FMW_TEST_STANDIN_DRIVER"] = standIn6.path
+        let sh6 = try! IsolatedChild(
+            executable: "/bin/sh",
+            arguments: [scriptPath, out6.path, "mode1", "mode2"],
+            environment: env6,
+            stdoutFd: devNull6.fileDescriptor,
+            stderrFd: devNull6.fileDescriptor
+        )
+        devNull6.closeFile()
+        sh6.waitUntilExit()
+        let ran6 = ((try? String(contentsOf: ranLog6, encoding: .utf8)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let summary6 = (try? String(contentsOfFile: out6.appendingPathComponent("summary.txt").path, encoding: .utf8)) ?? ""
+        check("control-nonretryable-real-app-abort",
+              sh6.terminationStatus == 1 && ran6 == "mode1\nmode2"
+                  && summary6.contains("not run: mode1") && summary6.contains("PASS: mode2"),
+              "exit=\(sh6.terminationStatus) ran=\(ran6.replacingOccurrences(of: "\n", with: ","))")
     } else {
         check("control-real-ctrl-c-during-paste-restores-and-stops-all", false, "FMW_RUN_APP_SH not provided")
     }
@@ -2584,14 +3238,23 @@ default:
         guard settingsFocused else { stop("Settings did not take focus before Cmd+Q") }
         pressKey("q", command: true, guardTarget: .settingsOnly)
         pause(500)
-        var settingsTexts: [String] = []
-        if app2.isRunning, let liveSw = settingsWindow(app2.pid) {
-            collectStrings(in: liveSw, out: &settingsTexts)
+        var windowPresent = false
+        var seenOurs: [String] = []
+        _ = until(3000) {
+            guard app2.isRunning else { return true }
+            guard let liveSw = settingsWindow(app2.pid) else {
+                windowPresent = false
+                return false
+            }
+            windowPresent = true
+            var raw: [String] = []
+            collectStrings(in: liveSw, out: &raw)
+            seenOurs = filterKnownSettingsTexts(raw)
+            return classifySettingsKeyState(raw) != nil
         }
-        let settingsAnswers = classifySettingsKeyState(settingsTexts) != nil
-            && settingsTexts.contains("OpenRouter key")
-        check("test11-cmd-q-does-not-quit", app2.isRunning && settingsAnswers,
-              "running=\(app2.isRunning) settings_answers=\(settingsAnswers)")
+        let settingsAnswers = app2.isRunning && windowPresent && classifySettingsKeyState(seenOurs) != nil
+        check("test11-cmd-q-does-not-quit", settingsAnswers,
+              "running=\(app2.isRunning) window=\(windowPresent) seen=[\(seenOurs.joined(separator: ", "))]")
         _ = pressTrayQuit(app2.pid)
         let exited2 = until(3000) { !app2.isRunning }
         check("test11-tray-quit-stops-app", exited2, "exited=\(exited2)")
@@ -2622,6 +3285,230 @@ default:
               hidForPaste && gapMs < 550.0 && readText(area) == "alpha the cat omega" && panelBounds(app.pid) == nil,
               String(format: "hid=%@ gap=%.0fms text=%@ panel_visible=%@",
                      "\(hidForPaste)", gapMs, readText(area), "\(panelBounds(app.pid) != nil)"))
+
+    case "r1-vscode":
+        let origin = startStub()
+        let app = startApp(baseUrl: "\(origin)/echo/api/v1", logName: "r1-vscode.stderr.log")
+        let docDir = FileManager.default.temporaryDirectory.appendingPathComponent("fmw-vscode-doc-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: docDir, withIntermediateDirectories: true)
+        let docFile = docDir.appendingPathComponent("fmw-vscode-test.txt").path
+        try! "alpha teh cat omega".write(toFile: docFile, atomically: true, encoding: .utf8)
+
+        let (_, bounds) = openVsCodeIsolated(docFile: docFile)
+        let editorPoint = CGPoint(
+            x: bounds.origin.x + bounds.size.width * 0.5,
+            y: bounds.origin.y + bounds.size.height * 0.45
+        )
+
+        func saveAndReadVsCodeFile() -> String {
+            pressKey("s", command: true)
+            pause(250)
+            return ((try? String(contentsOfFile: docFile, encoding: .utf8)) ?? "unreadable")
+                .trimmingCharacters(in: .newlines)
+        }
+
+        func resetVsCodeDocument() {
+            clickPoint(editorPoint, expectedOwner: activeOwnerPid)
+            writeTestClipboard(string: "alpha teh cat omega")
+            pressKey("a", command: true)
+            pressKey("v", command: true)
+            pause(150)
+            _ = saveAndReadVsCodeFile()
+        }
+
+        func selectTehCatInVsCode() {
+            clickPoint(editorPoint, expectedOwner: activeOwnerPid)
+            postChord([(55, .maskCommand)], keyCodes["left"]!)
+            for _ in 0..<6 {
+                postChord([], keyCodes["right"]!, gapMs: 5)
+            }
+            for _ in 0..<7 {
+                postChord([(56, .maskShift)], keyCodes["right"]!, gapMs: 5)
+            }
+            pause(120)
+        }
+
+        // 1. Shortcut, review, Return -> only selection changes and original clipboard comes back.
+        selectTehCatInVsCode()
+        var firstOutcome = triggerAndObserveShortcut(appPid: app.pid)
+        var readMethod = "unknown"
+
+        if case .selectFirst(let m) = firstOutcome {
+            readMethod = m
+            print("INFO r1-vscode: got \"Select some text first.\" while text was selected (method=\(m)); repeating 5 times")
+            dismissPanelAndWaitClosed(appPid: app.pid)
+            var selectFirstCount = 0
+            var reviewCount = 0
+            for round in 1...5 {
+                selectTehCatInVsCode()
+                let rep = triggerAndObserveShortcut(appPid: app.pid)
+                switch rep {
+                case .selectFirst(let rm):
+                    selectFirstCount += 1
+                    readMethod = rm
+                    dismissPanelAndWaitClosed(appPid: app.pid)
+                case .review(let rm):
+                    reviewCount += 1
+                    readMethod = rm
+                    if round < 5 { dismissPanelAndWaitClosed(appPid: app.pid) } else { firstOutcome = rep }
+                case .other:
+                    dismissPanelAndWaitClosed(appPid: app.pid)
+                }
+                clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+            }
+            print("INFO r1-vscode-select-first-repeats: select_first=\(selectFirstCount)/5 review=\(reviewCount)/5 method=\(readMethod)")
+            check("r1-vscode-selected-text-not-missed", selectFirstCount == 0,
+                  "select_first=\(selectFirstCount)/5 review=\(reviewCount)/5 method=\(readMethod)")
+        }
+
+        switch firstOutcome {
+        case .review(let m):
+            readMethod = m
+            print("INFO r1-vscode-read-method: \(readMethod)")
+            pasteInFlight = true
+            let pasteTrigger = now()
+            pressKey("return")
+            armAppKeyWindow(from: pasteTrigger, duration: 0.70)
+            let closed = until(3000) { panelBounds(app.pid) == nil }
+            pause(700)
+            pasteInFlight = false
+            let clipBack = until(1000) { clipboardVault?.acceptCountIfMatchesOriginal() == true }
+            let saved = saveAndReadVsCodeFile()
+            check("r1-vscode-fix-and-clipboard",
+                  closed && clipBack && saved == "alpha the cat omega",
+                  "method=\(readMethod) read_back=file-save closed=\(closed) clip_back=\(clipBack) text=\(saved)")
+        case .selectFirst(let m):
+            readMethod = m
+            print("INFO r1-vscode-read-method: \(readMethod)")
+            dismissPanelAndWaitClosed(appPid: app.pid)
+            check("r1-vscode-fix-and-clipboard", false, "method=\(readMethod) got Select some text first. on all tries")
+        case .other(let detail):
+            dismissPanelAndWaitClosed(appPid: app.pid)
+            check("r1-vscode-fix-and-clipboard", false, detail)
+        }
+
+        // 2. Shortcut with nothing selected (VS Code copies the whole line by default; report what happened).
+        resetVsCodeDocument()
+        clickPoint(editorPoint, expectedOwner: activeOwnerPid)
+        postChord([(55, .maskCommand)], keyCodes["left"]!)
+        pause(120)
+        let noneOutcome = triggerAndObserveShortcut(appPid: app.pid)
+        let noneDesc: String = {
+            switch noneOutcome {
+            case .selectFirst(let m): return "select_some_text_first(method=\(m))"
+            case .review(let m): return "review_whole_line(method=\(m))"
+            case .other(let s): return "other(\(s))"
+            }
+        }()
+        print("INFO r1-vscode-nothing-selected: \(noneDesc)")
+        dismissPanelAndWaitClosed(appPid: app.pid)
+        clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+        let savedAfterNone = saveAndReadVsCodeFile()
+        check("r1-vscode-nothing-selected",
+              savedAfterNone == "alpha teh cat omega",
+              "outcome=\(noneDesc) read_back=file-save text=\(savedAfterNone)")
+
+        // 3. Esc -> nothing changes, and the selection is still there (typing x replaces only "teh cat").
+        resetVsCodeDocument()
+        selectTehCatInVsCode()
+        let escOutcome = triggerAndObserveShortcut(appPid: app.pid)
+        let escOpened: Bool = {
+            if case .review = escOutcome { return true }
+            return false
+        }()
+        pressKey("esc")
+        let escClosed = until(2500) { panelBounds(app.pid) == nil }
+        pause(150)
+        clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+        let savedAfterEsc = saveAndReadVsCodeFile()
+        pressKey("x")
+        pause(150)
+        let savedAfterX = saveAndReadVsCodeFile()
+        check("r1-vscode-esc-keeps-selection",
+              escOpened && escClosed && savedAfterEsc == "alpha teh cat omega" && savedAfterX == "alpha x omega",
+              "opened=\(escOpened) closed=\(escClosed) read_back=file-save after_esc=\(savedAfterEsc) after_x=\(savedAfterX)")
+
+        // 4. 20 openings: middle and worst (same timing as Test 10).
+        resetVsCodeDocument()
+        selectTehCatInVsCode()
+        var vsMs: [Double] = []
+        for round in 1...20 {
+            checkNoBuildsRunning()
+            guard panelBounds(app.pid) == nil else {
+                check("r1-vscode-timing", false, "panel still visible before round \(round)")
+                break
+            }
+            let trigger = now()
+            let t0 = pressShortcut()
+            armAppKeyWindow(from: trigger, duration: 0.90)
+            let opened = until(3000) { panelBounds(app.pid) != nil }
+            let elapsed = Double(nowUs() - t0) / 1000.0
+            if !opened {
+                check("r1-vscode-timing", false, "panel did not open on round \(round)")
+                break
+            }
+            vsMs.append(elapsed)
+            pause(150)
+            pressKey("esc")
+            guard until(2500, { panelBounds(app.pid) == nil }) else {
+                check("r1-vscode-timing", false, "Esc did not close panel on round \(round)")
+                break
+            }
+            pause(150)
+            clipboardVault?.acceptCountIfMatchesOriginalOrKnown()
+        }
+        if vsMs.count == 20 {
+            vsMs.sort()
+            let median = (vsMs[9] + vsMs[10]) / 2.0
+            let worst = vsMs[19]
+            check("r1-vscode-timing", worst < 300.0,
+                  String(format: "rounds=20 method=%@ median=%.1f ms worst=%.1f ms", readMethod, median, worst))
+        }
+
+    case "r2-firefox":
+        let origin = startStub()
+        let app = startApp(baseUrl: "\(origin)/echo/api/v1", logName: "r2-firefox.stderr.log")
+        let htmlDir = FileManager.default.temporaryDirectory.appendingPathComponent("fmw-firefox-html-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: htmlDir, withIntermediateDirectories: true)
+        let pageTitle = "fmw-firefox-test-\(ProcessInfo.processInfo.processIdentifier)"
+        let htmlFile = htmlDir.appendingPathComponent("index.html").path
+        try! buildBrowserTestHtml(pageTitle: pageTitle).write(toFile: htmlFile, atomically: true, encoding: .utf8)
+
+        let (win, bounds) = openFirefoxIsolated(htmlFile: htmlFile, pageTitle: pageTitle)
+        runBrowserBoxSuite(
+            prefix: "r2-firefox-textarea", app: app, win: win, bounds: bounds,
+            selBtn: "TA-SEL", selDigit: "1", noneBtn: "TA-NONE", noneDigit: "2",
+            useOriginalClipboard: true
+        )
+        runBrowserBoxSuite(
+            prefix: "r2-firefox-contenteditable", app: app, win: win, bounds: bounds,
+            selBtn: "CE-SEL", selDigit: "3", noneBtn: "CE-NONE", noneDigit: "4",
+            useOriginalClipboard: false
+        )
+
+    case "r3-safari":
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").isEmpty {
+            stop("Safari is already running; refusing to touch the person's Safari")
+        }
+        let origin = startStub()
+        let app = startApp(baseUrl: "\(origin)/echo/api/v1", logName: "r3-safari.stderr.log")
+        let htmlDir = FileManager.default.temporaryDirectory.appendingPathComponent("fmw-safari-html-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: htmlDir, withIntermediateDirectories: true)
+        let pageTitle = "fmw-safari-test-\(ProcessInfo.processInfo.processIdentifier)"
+        let htmlFile = htmlDir.appendingPathComponent("index.html").path
+        try! buildBrowserTestHtml(pageTitle: pageTitle).write(toFile: htmlFile, atomically: true, encoding: .utf8)
+
+        let (win, bounds) = openSafariFresh(htmlFile: htmlFile, pageTitle: pageTitle)
+        runBrowserBoxSuite(
+            prefix: "r3-safari-textarea", app: app, win: win, bounds: bounds,
+            selBtn: "TA-SEL", selDigit: "1", noneBtn: "TA-NONE", noneDigit: "2",
+            useOriginalClipboard: true
+        )
+        runBrowserBoxSuite(
+            prefix: "r3-safari-contenteditable", app: app, win: win, bounds: bounds,
+            selBtn: "CE-SEL", selDigit: "3", noneBtn: "CE-NONE", noneDigit: "4",
+            useOriginalClipboard: false
+        )
 
     default:
         break

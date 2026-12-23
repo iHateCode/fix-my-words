@@ -75,7 +75,7 @@ touch "$out/started"
 if [ $# -gt 0 ]; then
     modes="$*"
 else
-    modes="controls t1-fix t2-keys t4-refused t5-clipboard t6-unsafe-clipboard t7-errors t8-keychain t9-leaks t11-quit t12-second-press t10-measure"
+    modes="controls t1-fix t2-keys t4-refused t5-clipboard t6-unsafe-clipboard t7-errors t8-keychain t9-leaks t11-quit t12-second-press t10-measure r1-vscode r2-firefox r3-safari"
 fi
 
 for mode in $modes; do
@@ -122,7 +122,7 @@ for mode in $modes; do
                 fi
                 abort_line=$(grep '^ABORT ' "$log" | tail -1)
                 note "not run: $mode try $try ($abort_line)"
-                if grep -qE '^ABORT (the clipboard|macOS asked|no Accessibility|another build|a key is already saved|Settings window did not show key state)' "$log"; then
+                if grep -qE '^ABORT (the clipboard|macOS asked|no Accessibility|another build|a key is already saved|Settings window did not show key state|Safari is already running|.*is not installed|.*showed a first-start)' "$log"; then
                     break
                 fi
                 abort_point=$(grep -E '^(PASS|FAIL) ' "$log" | grep -v '^PASS clipboard-restore:' | tail -1 | cut -d: -f1)

@@ -10,6 +10,7 @@ use fix_my_words_poc::core::endpoint::{STUB_KEY, Server};
 use fix_my_words_poc::core::resources;
 use fix_my_words_poc::settings::{Answer, Keep, Part, Request, SavedKey, Settings, Slot, ask};
 use fix_my_words_poc::settings_file::{self, Stored};
+use fix_my_words_poc::store::{Kept, Store};
 use fix_my_words_poc::types::*;
 
 #[allow(dead_code)]
@@ -42,8 +43,10 @@ fn rig_with(saved: Option<&str>, test_server: bool, file: PathBuf) -> Rig {
     let keys = FakeKeyStore::default();
     keys.state().key = saved.and_then(ApiKey::new);
     let models = Arc::new(Mutex::new(resources::models()));
+    let folder = file.parent().unwrap().to_path_buf();
+    let store = Arc::new(Store::open(Some(folder)).unwrap());
     let keep = Keep {
-        file: Some(file.clone()),
+        preferences: Arc::new(Kept::open(store)),
         models: models.clone(),
     };
     Rig {

@@ -23,9 +23,10 @@ use crate::core::resources;
 use crate::key_store::SystemKeyStore;
 use crate::settings::{self, Keep, Request, Settings};
 use crate::settings_window::SettingsScreen;
+use crate::store::{self, Kept, Store};
 use crate::types::*;
 use crate::ui::{AboutWindow, PanelWindow, SettingsTab};
-use crate::{log, platform, settings_file};
+use crate::{log, platform};
 
 /// The variable that names a stub server. Release builds ignore it.
 const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
@@ -214,9 +215,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let value = std::env::var(SERVER_VARIABLE).ok();
     let server = endpoint::server(value.as_deref(), endpoint::OVERRIDE_ALLOWED);
     let test_server = matches!(server, Server::Test(_));
+    let folder = store::folder(None, false);
+    let Ok(store) = Store::open(folder) else {
+        todo!("say that the app is already running")
+    };
     let models = Arc::new(Mutex::new(resources::models()));
     let keep = Keep {
-        file: settings_file::path(),
+        preferences: Arc::new(Kept::open(Arc::new(store))),
         models: models.clone(),
     };
     let settings_server = server.clone();

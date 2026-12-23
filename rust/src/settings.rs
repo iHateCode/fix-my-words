@@ -1,15 +1,15 @@
 //! What the Settings window knows and does, apart from drawing it: the rules of `AISettingsView.swift`.
 //! A step that needs OpenRouter returns a `Request`; its `Answer` comes back later.
 
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::core::catalogue::{self, ALL_EFFORTS, Choices, ModelChoice};
 use crate::core::endpoint::{STUB_KEY, Server};
 use crate::core::failure;
 use crate::core::openrouter::OpenRouter;
+use crate::core::preferences::Preferences;
 use crate::log;
-use crate::settings_file::{self, Stored};
+use crate::store::{Kept, Problem};
 use crate::types::*;
 
 const KEY_PLACE: &str = if cfg!(target_os = "windows") {
@@ -91,8 +91,7 @@ pub fn no_answer(request: &Request) -> Answer {
 
 /// Where the choices are kept.
 pub struct Keep {
-    /// None: there is no folder to keep them in.
-    pub file: Option<PathBuf>,
+    pub preferences: Arc<Kept<Preferences>>,
     /// What the next fix uses.
     pub models: Arc<Mutex<Models>>,
 }
@@ -116,25 +115,13 @@ pub struct Settings<K> {
     list_failed: bool,
     choices: Choices,
     not_kept: bool,
-    /// The settings file could not be read.
-    file_unreadable: bool,
-    /// The settings file holds broken text, a copy of which is kept before the first write.
-    file_broken: bool,
-    /// Nothing more is written in this run.
-    no_writes: bool,
     /// The window was closed, so nothing typed is kept.
     closed: bool,
 }
 
 impl<K: KeyStore> Settings<K> {
     pub fn new(keys: K, test_server: bool, keep: Keep) -> Settings<K> {
-        let stored = keep.file.as_deref().map(settings_file::read);
-        let file_unreadable = stored == Some(Stored::Unreadable);
-        let file_broken = stored == Some(Stored::Broken);
-        let choices = match stored {
-            Some(Stored::Good(choices)) => choices,
-            _ => Choices::default(),
-        };
+        let choices = keep.preferences.get().choices;
         let settings = Settings {
             keys,
             test_server,
@@ -151,9 +138,6 @@ impl<K: KeyStore> Settings<K> {
             list_failed: false,
             choices,
             not_kept: false,
-            file_unreadable,
-            file_broken,
-            no_writes: file_unreadable,
             closed: false,
         };
         settings.use_choices(settings.choices.clone());
@@ -472,27 +456,13 @@ impl<K: KeyStore> Settings<K> {
         }
         // Read back, so that the next fix uses what a restart would: an empty box means the default model.
         let choices = catalogue::read_choices(Some(&catalogue::write_choices(&choices)));
-        if !self.no_writes {
-            self.not_kept = !self.write(&choices);
-            if self.not_kept {
-                log::event("settings_file_not_written", &[]);
-            }
+        let kept = choices.clone();
+        let saved = self.keep.preferences.update(|all| all.choices = kept);
+        self.not_kept = saved.is_err();
+        if self.not_kept {
+            log::event("settings_file_not_written", &[]);
         }
         self.use_choices(choices);
-    }
-
-    /// False: the choices are not on disk.
-    fn write(&mut self, choices: &Choices) -> bool {
-        let Some(file) = self.keep.file.as_deref() else {
-            return false;
-        };
-        let broken = self.file_broken;
-        let written = (!broken || settings_file::keep_copy(file).is_ok())
-            && settings_file::write(file, choices).is_ok();
-        // A broken file that could not be replaced is left as it is until the next run.
-        self.no_writes = broken && !written;
-        self.file_broken = broken && !written;
-        written
     }
 
     fn use_choices(&self, choices: Choices) {
@@ -535,7 +505,7 @@ impl<K: KeyStore> Settings<K> {
     }
     /// The line under the models; empty when all is well.
     pub fn models_problem(&self) -> &'static str {
-        if self.file_unreadable {
+        if self.keep.preferences.problem() == Some(Problem::Unreadable) {
             "Couldn't read your settings file, so the defaults are used and nothing is saved to it."
         } else if self.not_kept {
             "Couldn't save your choice of models, so it lasts only until Fix My Words quits."

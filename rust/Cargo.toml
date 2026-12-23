@@ -23,6 +23,7 @@ slint = { version = "=1.19.1", default-features = false, features = [
 ] }
 tokio = { version = "=1.55.0", features = ["rt", "time", "sync", "macros"] }
 unicode-segmentation = "=1.14.0"
+uuid = { version = "=1.30.0", features = ["v4"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

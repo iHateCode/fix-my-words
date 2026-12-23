@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use fix_my_words_poc::core::{catalogue, resources};
 use fix_my_words_poc::settings::{Answer, Keep, Settings};
 use fix_my_words_poc::settings_window::SettingsScreen;
+use fix_my_words_poc::store::{Kept, Store};
 use fix_my_words_poc::types::*;
 use fix_my_words_poc::ui::SettingsTab;
 use i_slint_core::items::ColorScheme;
@@ -86,7 +87,7 @@ fn main() {
                 _ => key("sk-or-made-up-1234"),
             });
             let keep = Keep {
-                file: None,
+                preferences: Arc::new(Kept::open(Arc::new(Store::open(None).unwrap()))),
                 models: Arc::new(Mutex::new(resources::models())),
             };
             let screen =

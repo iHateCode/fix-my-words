@@ -1,8 +1,12 @@
 #!/bin/sh
 # Builds and runs the full Mac app acceptance checks: test/mac/run-app.sh <results folder> [mode...]
-# Waits up to 10 minutes per mode for an unlocked, quiet Mac. Exit 3 from app means not run.
+# Waits up to 10 minutes per mode for an unlocked, quiet Mac.
+# Exit codes from app-driver:
+#   0 = PASS, 1 = FAIL, 3 = clean ABORT (not run, retryable), 4 = clipboard NOT put back (stop!),
+#   129/130/143 = SIGHUP/SIGINT/SIGTERM (stop whole run immediately).
 # Never deletes temp folders and never touches the current Fix My Words app or its saved key.
 set -u
+script_path=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$0")/../.."
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -18,19 +22,31 @@ mkdir -p "$out/logs"
 failed=0
 note() { echo "$1" | tee -a "$out/summary.txt"; }
 
-if [ "$(shasum -a 256 < patches/winit-0.30.13-panel.patch)" != "$(cat vendor/winit/.panel-patch-sha256 2>/dev/null)" ]; then
-    echo "vendor/winit was not made from the current patch: move it away and run scripts/fetch-winit.sh" >&2
-    exit 1
+trap 'note "ABORT interrupted (SIGINT)"; exit 130' INT
+trap 'note "ABORT terminated (SIGTERM)"; exit 143' TERM
+trap 'note "ABORT hangup (SIGHUP)"; exit 129' HUP
+
+if [ -n "${FMW_TEST_STANDIN_DRIVER:-}" ]; then
+    driver_bin="$FMW_TEST_STANDIN_DRIVER"
+    app_bin="/bin/true"
+    stub_bin="/bin/true"
+    pad_bin="/bin/true"
+else
+    if [ "$(shasum -a 256 < patches/winit-0.30.13-panel.patch)" != "$(cat vendor/winit/.panel-patch-sha256 2>/dev/null)" ]; then
+        echo "vendor/winit was not made from the current patch: move it away and run scripts/fetch-winit.sh" >&2
+        exit 1
+    fi
+
+    cargo build --locked --profile measure --bin fix-my-words-poc || exit 1
+    cargo build --locked --example stub_openrouter || exit 1
+    swiftc -O test/mac/app.swift -o "$out/app-driver" || exit 1
+    swiftc -parse-as-library ../TestPad/TestPadApp.swift -o "$out/TestPad" || exit 1
+
+    driver_bin="$out/app-driver"
+    app_bin="$PWD/target/measure/fix-my-words-poc"
+    stub_bin="$PWD/target/debug/examples/stub_openrouter"
+    pad_bin="$out/TestPad"
 fi
-
-cargo build --locked --profile measure --bin fix-my-words-poc || exit 1
-cargo build --locked --example stub_openrouter || exit 1
-swiftc -O test/mac/app.swift -o "$out/app-driver" || exit 1
-swiftc -parse-as-library ../TestPad/TestPadApp.swift -o "$out/TestPad" || exit 1
-
-app_bin="$PWD/target/measure/fix-my-words-poc"
-stub_bin="$PWD/target/debug/examples/stub_openrouter"
-pad_bin="$out/TestPad"
 
 note "commit $(git rev-parse HEAD)$([ -z "$(git status --porcelain .)" ] || echo ' plus uncommitted changes')"
 touch "$out/started"
@@ -45,15 +61,32 @@ for mode in $modes; do
     status=3
     for try in 1 2 3 4 5; do
         log="$out/${mode}-try${try}.log"
-        "$out/app-driver" "$app_bin" "$stub_bin" "$pad_bin" "$out/logs" "$mode" > "$log" 2>&1
+        FMW_RUN_APP_SH="$script_path" "$driver_bin" "$app_bin" "$stub_bin" "$pad_bin" "$out/logs" "$mode" > "$log" 2>&1
         status=$?
-        [ $status -eq 3 ] || break
-        note "not run: $mode try $try ($(grep '^ABORT ' "$log" | tail -1))"
-        # Stop retrying immediately when the clipboard is concealed/unreadable or macOS prompts.
-        if grep -qE '^ABORT (the clipboard|macOS asked|no Accessibility|another build)' "$log"; then
-            break
-        fi
-        sleep 5
+        case $status in
+            129|130|143)
+                note "not run: $mode (interrupted, exit $status)"
+                exit "$status"
+                ;;
+            4)
+                note "FAIL: $mode (clipboard was NOT put back; stopping run without retry)"
+                exit 1
+                ;;
+            3)
+                if grep -q '^FAIL clipboard-restore:' "$log"; then
+                    note "FAIL: $mode (clipboard was NOT put back; stopping run without retry)"
+                    exit 1
+                fi
+                note "not run: $mode try $try ($(grep '^ABORT ' "$log" | tail -1))"
+                if grep -qE '^ABORT (the clipboard|macOS asked|no Accessibility|another build|a key is already saved)' "$log"; then
+                    break
+                fi
+                sleep 5
+                ;;
+            *)
+                break
+                ;;
+        esac
     done
 
     if [ $status -eq 0 ]; then
@@ -67,13 +100,15 @@ for mode in $modes; do
     fi
 done
 
-sleep 5
-crashes=$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -name 'fix-my-words-poc*' -newer "$out/started" 2>/dev/null)
-if [ -n "$crashes" ]; then
-    failed=1
-    note "UNEXPECTED: crash reports: $crashes"
-else
-    note "as expected: no crash report for fix-my-words-poc"
+if [ -z "${FMW_TEST_STANDIN_DRIVER:-}" ]; then
+    sleep 5
+    crashes=$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -name 'fix-my-words-poc*' -newer "$out/started" 2>/dev/null)
+    if [ -n "$crashes" ]; then
+        failed=1
+        note "UNEXPECTED: crash reports: $crashes"
+    else
+        note "as expected: no crash report for fix-my-words-poc"
+    fi
 fi
 
 note "done, $([ $failed -eq 0 ] && echo 'everything as expected' || echo 'NOT everything as expected')"

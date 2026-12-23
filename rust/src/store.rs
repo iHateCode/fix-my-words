@@ -133,11 +133,14 @@ impl Store {
         let Some(folder) = &self.folder else {
             return Found::Missing;
         };
-        match fs::read(folder.join(name)) {
+        let path = folder.join(name);
+        match fs::read(&path) {
             Ok(bytes) => String::from_utf8(bytes).map_or(Found::NotText, Found::Text),
-            // NotADirectory: a part of the path is a file, so there is no saved file.
+            // NotADirectory: a part of the path is a file, so there is no saved file. But if the name itself
+            // is there, it is a link to a place that is missing now, perhaps a disk that is not connected.
             Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                    && fs::symlink_metadata(&path).is_err() =>
             {
                 Found::Missing
             }

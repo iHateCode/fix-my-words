@@ -17,6 +17,28 @@ fn only_the_user_can_open_the_lock_file() {
     assert_eq!(lock.permissions().mode() & 0o777, 0o600);
 }
 
+/// Its disk may be back tomorrow, so the link is not written over.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_missing_place_is_not_a_missing_file() {
+    use fix_my_words_poc::store::{Found, Problem, Store};
+    let folder = std::env::temp_dir().join(format!("fmw-link-{}", std::process::id()));
+    let store = Store::open(Some(folder.clone())).expect("nobody else has the folder");
+    assert!(matches!(store.read("settings.json"), Found::Missing));
+    let link = folder.join("settings.json");
+    // The second one goes through a file as if it were a folder.
+    for place in [
+        folder.join("gone/settings.json"),
+        folder.join("lock/settings.json"),
+    ] {
+        std::os::unix::fs::symlink(&place, &link).unwrap();
+        let (read, problem) = store.load::<Preferences>();
+        assert_eq!(problem, Some(Problem::Unreadable), "{place:?}");
+        assert!(!read.keep_history);
+        std::fs::rename(&link, folder.join("moved")).unwrap();
+    }
+}
+
 // ---- The settings ----
 
 fn damaged(text: &str) -> Preferences {

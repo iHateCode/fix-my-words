@@ -39,10 +39,26 @@ fn a_copy_and_a_paste_work_through_the_desktop_interface() {
     assert!(state.clipboard == Contents::text("old"));
 }
 
+#[test]
+fn a_direct_read_is_counted_and_someone_can_copy_straight_after_a_text_read() {
+    let desktop = FakeDesktop::new();
+    assert!(desktop.state().direct_reads == 0);
+    assert!(desktop.read_direct(TARGET) == DirectRead::Text("teh cat".into()));
+    assert!(desktop.state().direct_reads == 1);
+
+    desktop.state().after_text_read = vec![Contents::text("newer")];
+    let before = desktop.clipboard_count();
+    assert!(desktop.clipboard_text() == Ok(Some("old".into())));
+    assert!(desktop.clipboard_count() == before + 1);
+    assert!(desktop.clipboard_text() == Ok(Some("newer".into())));
+    assert!(desktop.clipboard_count() == before + 1);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn an_answer_arrives_in_pieces_and_a_request_can_be_cancelled() {
     let ai = FakeAi::default();
-    ai.reply(&["the ", "cat"], Some(Ok(())));
+    let read_while_running: Vec<String> = "the |cat".split('|').map(String::from).collect();
+    ai.reply(&read_while_running, Some(Ok(())));
     ai.reply(&["the "], None);
     let key = ApiKey::new(" test-key ").unwrap();
     let model = Model {

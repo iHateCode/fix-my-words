@@ -3,23 +3,26 @@
 use std::cell::{Cell, RefCell};
 use std::process;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer};
+use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::controller::{self, Command, Screen, Setup};
 use crate::core::endpoint::{self, Server};
 use crate::core::openrouter::OpenRouter;
+use crate::core::resources;
 use crate::key_store::SystemKeyStore;
+use crate::settings::{self, Keep, Request, Settings};
+use crate::settings_window::SettingsScreen;
 use crate::types::*;
-use crate::ui::{AboutWindow, PanelKind, PanelWindow, SettingsWindow, Tray};
-use crate::{log, platform, view};
+use crate::ui::{AboutWindow, PanelKind, PanelWindow, SettingsTab, Tray};
+use crate::{log, platform, settings_file, view};
 
 /// The variable that names a stub server. Release builds ignore it.
 const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
@@ -28,7 +31,7 @@ const LARGEST: (f32, f32) = (840., 500.);
 
 struct App {
     panel: PanelWindow,
-    settings: SettingsWindow,
+    settings: Rc<SettingsScreen<SystemKeyStore>>,
     about: AboutWindow,
     commands: UnboundedSender<Command>,
     in_use: Arc<AtomicBool>,
@@ -287,7 +290,10 @@ impl App {
         // Not a Dismiss: that brings the other app forward, over what is about to open.
         self.hide();
         match button {
-            Button::OpenSettings => self.open_settings(),
+            Button::OpenSettings => {
+                self.settings.window().set_tab(SettingsTab::Ai); // the key or the model is at fault
+                self.open_settings();
+            }
             Button::OpenOpenRouter => open_address("https://openrouter.ai/settings/credits"),
             Button::OpenSystemSettings => open_address(
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
@@ -297,40 +303,8 @@ impl App {
     }
 
     fn open_settings(&self) {
-        self.settings.set_typed(SharedString::new());
-        self.settings.set_problem(SharedString::new());
-        self.show_key_state();
-        bring_up(&self.settings);
-    }
-
-    fn show_key_state(&self) {
-        let key = SystemKeyStore.read();
-        self.settings.set_has_key(matches!(key, Ok(Some(_))));
-        self.settings.set_key_unreadable(key.is_err());
-        if let Err(error) = key {
-            self.settings.set_problem(describe(error).into());
-        }
-    }
-
-    fn save_key(&self, typed: &str) {
-        let problem = match ApiKey::new(typed) {
-            None => "That is not a key. Paste it again, on one line.",
-            Some(key) => match SystemKeyStore.save(&key) {
-                Ok(()) => {
-                    self.settings.set_typed(SharedString::new());
-                    ""
-                }
-                Err(error) => describe(error),
-            },
-        };
-        self.settings.set_problem(problem.into());
-        self.show_key_state();
-    }
-
-    fn remove_key(&self) {
-        let problem = SystemKeyStore.remove().err().map_or("", describe);
-        self.settings.set_problem(problem.into());
-        self.show_key_state();
+        self.settings.open();
+        bring_up(self.settings.window());
     }
 
     fn quit(&self) {
@@ -359,13 +333,6 @@ fn title(button: Button) -> &'static str {
         Button::OpenOpenRouter => "Open OpenRouter",
         Button::OpenSystemSettings => "Open System Settings",
         Button::Retry => "Retry",
-    }
-}
-
-fn describe(error: KeyStoreError) -> &'static str {
-    match error {
-        KeyStoreError::Locked => "The system's key store is locked. Unlock it and try again.",
-        KeyStoreError::Failed => "The system's key store didn't answer. Nothing was changed.",
     }
 }
 
@@ -450,25 +417,47 @@ fn connect(app: &App, tray: &Tray) {
         app.send(Command::Dismiss { had_keyboard });
     }));
     app.panel.on_act(with(App::press_action));
-    app.settings.on_save(|typed| {
-        if let Some(app) = self::app() {
-            app.save_key(&typed);
-        }
-    });
-    app.settings.on_remove(with(App::remove_key));
     tray.on_open_settings(with(App::open_settings));
     tray.on_open_about(with(|app| bring_up(&app.about)));
     tray.on_quit(with(App::quit));
 }
 
+/// Runs a request from Settings on a thread of its own, away from the worker, which may be busy with a fix.
+fn ask_openrouter(server: &Server, request: Request) {
+    let failed = settings::no_answer(&request);
+    let server = server.clone();
+    let thread = std::thread::Builder::new().name("settings".into());
+    let started = thread.spawn(move || {
+        let answer = settings::ask(&server, request);
+        on_window_thread(|app| app.settings.answer(answer));
+    });
+    if started.is_err() {
+        on_window_thread(|app| app.settings.answer(failed));
+    }
+}
+
 /// Joins the screens, tray, shortcut and worker. Returns when the event loop ends.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     platform::init_backend()?;
+    let value = std::env::var(SERVER_VARIABLE).ok();
+    let server = endpoint::server(value.as_deref(), endpoint::OVERRIDE_ALLOWED);
+    let test_server = matches!(server, Server::Test(_));
+    let models = Arc::new(Mutex::new(resources::models()));
+    let keep = Keep {
+        file: settings_file::path(),
+        models: models.clone(),
+    };
+    let settings_server = server.clone();
+    let settings = SettingsScreen::new(
+        Settings::new(SystemKeyStore, test_server, keep),
+        move |request| ask_openrouter(&settings_server, request),
+        || open_address("https://openrouter.ai/keys"),
+    )?;
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let app = Rc::new(App {
         panel: platform::as_panel(PanelWindow::new)?,
-        settings: SettingsWindow::new()?,
+        settings,
         about: AboutWindow::new()?,
         commands,
         in_use: in_use.clone(),
@@ -494,14 +483,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let shortcut = register_shortcut();
     if shortcut.is_err() {
         log::event("shortcut_taken", &[]);
-        app.settings.set_shortcut_problem(
-            "The shortcut is already taken by another program, so it does nothing.".into(),
-        );
         app.open_settings();
+        app.settings.show_shortcut_problem(
+            "The shortcut is already taken by another program, so it does nothing.",
+        );
     }
 
-    let value = std::env::var(SERVER_VARIABLE).ok();
-    let server = endpoint::server(value.as_deref(), endpoint::OVERRIDE_ALLOWED);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -513,9 +500,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 ai: OpenRouter::new(&server),
                 keys: SystemKeyStore,
                 screen: WindowScreen,
-                test_server: matches!(server, Server::Test(_)),
+                test_server,
                 in_use,
                 retry_pause: Duration::from_secs(1),
+                models,
             };
             runtime.block_on(controller::run(setup, receiver));
         })?;

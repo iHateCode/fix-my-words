@@ -11,6 +11,14 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
+/// The answer of `/models`. One model has no thinking setting, one must think, and none has "none".
+#[allow(dead_code)]
+pub const MODELS_JSON: &str = r#"{"data":[
+{"id":"openai/gpt-6-luna","name":"OpenAI: GPT-6 Luna","reasoning":{"supported_efforts":["high","medium","low","none"]}},
+{"id":"google/gemini-3.8-flash","name":"Google: Gemini 3.8 Flash","reasoning":{"supported_efforts":["high","medium","low"],"mandatory":true}},
+{"id":"example/plain","name":"Example: Plain","reasoning":null}
+]}"#;
+
 const AI_STREAMS_JSON: &str = include_str!("../../shared/tests/ai-streams.json");
 
 #[allow(dead_code)] // read when included from tests/openrouter.rs
@@ -183,6 +191,7 @@ async fn handle_connection(
         .next()
         .unwrap_or("")
         .to_string();
+    let page = req.path.rsplit('/').next().unwrap_or("").to_string();
     let req_body = req.body.clone();
     requests.lock().unwrap().push(req);
 
@@ -197,6 +206,25 @@ async fn handle_connection(
         "redirect" => {
             let response = format!(
                 "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{port}/echo/api/v1/chat/completions\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(response.as_bytes()).await?;
+            stream.flush().await
+        }
+        // `/status-401/api/v1/key` answers 401, and so on; any other route answers 200.
+        other if matches!(page.as_str(), "key" | "models") => {
+            tokio::time::sleep(delay).await;
+            let status = other.strip_prefix("status-");
+            let status = status.and_then(|code| code.parse().ok()).unwrap_or(200);
+            let body = match (status, page.as_str()) {
+                (200, "models") if other == "broken" => "{\"data\":[{}]}",
+                (200, "models") => MODELS_JSON,
+                (200, _) => "{\"data\":{}}",
+                _ => "{\"error\":{\"message\":\"no\"}}",
+            };
+            let response = format!(
+                "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                status_reason(status),
+                body.len()
             );
             stream.write_all(response.as_bytes()).await?;
             stream.flush().await
@@ -224,7 +252,8 @@ async fn handle_connection(
         }
         other => {
             let Some(case) = cases.get(other) else {
-                let response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let response =
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                 stream.write_all(response.as_bytes()).await?;
                 return stream.flush().await;
             };
@@ -276,7 +305,9 @@ async fn read_http_request(reader: &mut BufReader<TcpStream>) -> std::io::Result
     if n == 0 {
         return Ok(None);
     }
-    let mut parts = request_line.trim_end_matches(['\r', '\n']).split_whitespace();
+    let mut parts = request_line
+        .trim_end_matches(['\r', '\n'])
+        .split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
 
@@ -333,12 +364,7 @@ async fn read_chunked_body(reader: &mut BufReader<TcpStream>) -> std::io::Result
         if reader.read_line(&mut size_line).await? == 0 {
             break;
         }
-        let hex = size_line
-            .trim()
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim();
+        let hex = size_line.trim().split(';').next().unwrap_or("").trim();
         let Ok(size) = usize::from_str_radix(hex, 16) else {
             break;
         };

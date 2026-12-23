@@ -259,11 +259,14 @@ impl Rig {
     }
 }
 
+/// What a test does in the middle of a send, as the window thread could.
+type Hook = Box<dyn Fn(Chord, &AtomicBool, &UnboundedSender<Command>) + Send>;
+
 struct Start {
     desktop: FakeDesktop,
     keys: FakeKeyStore,
     test_server: bool,
-    on_send: Box<dyn Fn(Chord, &AtomicBool, &UnboundedSender<Command>) + Send>,
+    on_send: Hook,
 }
 
 fn start() -> Start {

@@ -162,7 +162,7 @@ impl Desktop for Watched {
     fn clipboard_text(&self) -> Result<Option<String>, Busy> {
         self.fake.clipboard_text()
     }
-    fn set_clipboard_text(&self, text: &str) -> Result<(), Busy> {
+    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
         self.fake.set_clipboard_text(text)
     }
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {

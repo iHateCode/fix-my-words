@@ -561,6 +561,10 @@ fn a_refused_copy_is_not_waited_for() {
 enum Moment {
     TextRead,
     Forget,
+    /// Straight after the focus check with this number, counted from 1.
+    FocusCheck(usize),
+    /// As the keys are sent.
+    Send,
 }
 
 /// The fake desktop, with someone else writing to the clipboard at one kind of moment.
@@ -595,13 +599,18 @@ impl Desktop for Meddled {
         self.fake.bring_to_front(target)
     }
     fn is_focused(&self, target: Target) -> bool {
-        self.fake.is_focused(target)
+        let focused = self.fake.is_focused(target);
+        let check = self.fake.state().focus_checks;
+        self.meddle(Moment::FocusCheck(check));
+        focused
     }
     fn modifiers_down(&self) -> bool {
         self.fake.modifiers_down()
     }
     fn send(&self, chord: Chord) -> Sent {
-        self.fake.send(chord)
+        let sent = self.fake.send(chord);
+        self.meddle(Moment::Send);
+        sent
     }
     fn clipboard_count(&self) -> u64 {
         self.fake.clipboard_count()
@@ -614,7 +623,7 @@ impl Desktop for Meddled {
         self.meddle(Moment::TextRead);
         text
     }
-    fn set_clipboard_text(&self, text: &str) -> Result<(), Busy> {
+    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
         self.fake.set_clipboard_text(text)
     }
     fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {
@@ -658,4 +667,114 @@ fn a_count_that_moves_again_on_the_second_look_leaves_the_clipboard_alone() {
     assert!(selected(&read, "teh cat") && read.clipboard_back);
     assert!(clipboard_is(&fake, &Contents::text("teh cat")));
     assert!(fake.state().forgotten.is_empty());
+}
+
+// ---- A write by someone else between our steps ----
+
+#[test]
+fn a_write_after_the_save_and_before_our_copy_stops_the_read() {
+    let fake = copy_only();
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::FocusCheck(1),
+        writes: "newer",
+    };
+    let read = read_selection(&desktop, TARGET);
+    assert!(matches!(read.result, ReadResult::ClipboardUnsafe));
+    assert!(read.clipboard_back);
+    assert!(sent(&fake).is_empty());
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
+}
+
+#[test]
+fn other_text_written_before_our_paste_stays_and_refuses_it() {
+    let fake = FakeDesktop::new();
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::FocusCheck(2),
+        writes: "newer",
+    };
+    assert_eq!(
+        paste(&desktop, TARGET, NEW),
+        refused(NotPasted::ClipboardUnsafe)
+    );
+    assert!(sent(&fake).is_empty());
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
+}
+
+/// A clipboard tool may write our text again: that moves the count, and the paste goes on.
+#[test]
+fn our_own_text_written_again_before_our_paste_is_still_pasted() {
+    let fake = FakeDesktop::new();
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::FocusCheck(2),
+        writes: NEW,
+    };
+    assert_eq!(paste(&desktop, TARGET, NEW), done(PasteResult::Pasted));
+    assert!(sent(&fake) == [Chord::Paste]);
+    assert!(fake.state().pasted == [Some(NEW.to_string())]);
+    assert!(clipboard_is(&fake, &Contents::text("old")));
+}
+
+#[test]
+fn a_different_image_written_straight_after_our_read_stays() {
+    let fake = copy_only();
+    let newer = Contents::of("public.png", &[8]);
+    fake.state().after_copy = vec![(ms(40), Contents::of("public.png", &[7]))];
+    fake.state().after_text_read = vec![newer.clone()];
+    let read = read_selection(&fake, TARGET);
+    assert!(matches!(
+        read.result,
+        ReadResult::NothingSelected { unanswered: None }
+    ));
+    assert!(read.clipboard_back);
+    assert!(clipboard_is(&fake, &newer));
+    assert!(fake.state().forgotten.is_empty(), "it is not our copy");
+}
+
+#[test]
+fn a_write_before_a_failed_second_focus_check_stays() {
+    let fake = FakeDesktop::new();
+    fake.state().focus_lost_at_check = Some(2);
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::FocusCheck(2),
+        writes: "newer",
+    };
+    assert_eq!(
+        paste(&desktop, TARGET, NEW),
+        refused(NotPasted::TargetChanged)
+    );
+    assert!(sent(&fake).is_empty());
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
+}
+
+#[test]
+fn a_write_before_the_system_refuses_our_paste_keys_stays() {
+    let fake = FakeDesktop::new();
+    fake.state().paste_keys = Sent::None;
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::Send,
+        writes: "newer",
+    };
+    assert_eq!(
+        paste(&desktop, TARGET, NEW),
+        refused(NotPasted::KeysRefused)
+    );
+    assert!(sent(&fake) == [Chord::Paste]);
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
+}
+
+/// `clipboard_back` stays true: nothing of the person's was lost.
+#[test]
+fn an_overtaken_write_of_our_text_leaves_the_newer_content() {
+    let fake = FakeDesktop::new();
+    fake.state().set_text = SetText::Overtaken;
+    let outcome = paste(&fake, TARGET, NEW);
+    assert!(matches!(outcome.result, PasteResult::Refused(_)));
+    assert!(outcome.clipboard_back);
+    assert!(sent(&fake).is_empty());
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
 }

@@ -41,6 +41,8 @@ pub enum SetText {
     Fails,
     /// Busy, but the old contents are already gone and the count has moved.
     FailsPartWay,
+    /// Someone else writes "newer" while we are writing, so our text is not set.
+    Overtaken,
 }
 
 #[derive(Clone)]
@@ -258,17 +260,21 @@ impl Desktop for FakeDesktop {
         answer
     }
 
-    fn set_clipboard_text(&self, text: &str) -> Result<(), Busy> {
+    fn set_clipboard_text(&self, text: &str) -> Result<(), SetTextError> {
         let mut state = self.state();
         match state.set_text {
             SetText::Works => {
                 state.write(Contents::text(text));
                 Ok(())
             }
-            SetText::Fails => Err(Busy),
+            SetText::Fails => Err(SetTextError::Busy),
             SetText::FailsPartWay => {
                 state.write(Contents::default());
-                Err(Busy)
+                Err(SetTextError::Busy)
+            }
+            SetText::Overtaken => {
+                state.write(Contents::text("newer"));
+                Err(SetTextError::Overtaken)
             }
         }
     }

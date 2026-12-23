@@ -1182,3 +1182,167 @@ async fn a_late_copy_that_cannot_be_put_back_is_said() {
         .await;
     }
 }
+
+// ---- A panel that lost the keyboard ----
+
+fn brought(rig: &Rig) -> usize {
+    rig.desktop.state().brought_to_front.len()
+}
+
+/// An `accept` outside a review does nothing, so once it is handled every earlier command is done.
+async fn all_handled(rig: &Rig) {
+    rig.accept();
+    rig.flag_is_cleared().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn dismiss_without_the_keyboard_brings_no_window_forward() {
+    with(start(), async |rig| {
+        rig.ok("the cat");
+        rig.press(false);
+        rig.review(0).await;
+        rig.flag_is_cleared().await;
+        rig.desktop.state().front = Some(Target(2));
+        let before = brought(rig);
+        let from = rig.events();
+        rig.send(Command::Dismiss {
+            had_keyboard: false,
+        });
+        rig.closed(from).await;
+        all_handled(rig).await;
+        assert!(brought(rig) == before);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn copy_without_the_keyboard_brings_no_window_forward() {
+    with(start(), async |rig| {
+        rig.ok("the cat");
+        rig.press(false);
+        rig.review(0).await;
+        rig.flag_is_cleared().await;
+        rig.desktop.state().front = Some(Target(2));
+        let before = brought(rig);
+        let from = rig.events();
+        rig.send(Command::Copy {
+            had_keyboard: false,
+        });
+        rig.closed(from).await;
+        all_handled(rig).await;
+        assert!(rig.clipboard() == Some("the cat".into()));
+        assert!(brought(rig) == before);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn copy_without_the_keyboard_after_a_refused_paste_brings_no_window_forward() {
+    with(start(), async |rig| {
+        rig.ok("the cat");
+        rig.press(false);
+        rig.review(0).await;
+        rig.flag_is_cleared().await;
+        {
+            let mut desktop = rig.desktop.state();
+            desktop.focus_lost_at_check = Some(desktop.focus_checks + 1);
+        }
+        let from = rig.events();
+        rig.accept();
+        rig.shows(from, "not pasted", |state| {
+            matches!(state, PanelState::NotPasted { .. })
+        })
+        .await;
+        rig.flag_is_cleared().await;
+        // The paste itself brought the window forward, so count from here.
+        let before = brought(rig);
+        let from = rig.events();
+        rig.send(Command::Copy {
+            had_keyboard: false,
+        });
+        rig.closed(from).await;
+        all_handled(rig).await;
+        assert!(rig.clipboard() == Some("the cat".into()));
+        assert!(brought(rig) == before);
+    })
+    .await;
+}
+
+// ---- Retry without a key ----
+
+#[tokio::test(flavor = "current_thread")]
+async fn retry_without_a_key_hides_the_panel_and_opens_settings() {
+    for error in [None, Some(KeyStoreError::Locked)] {
+        with(start(), async |rig| {
+            for _ in 0..3 {
+                rig.fail(AiError::RateLimited);
+            }
+            rig.press(false);
+            rig.message(0, "OpenRouter didn't answer.").await;
+            rig.flag_is_cleared().await;
+            {
+                let mut keys = rig.keys.state();
+                keys.error = error;
+                if error.is_none() {
+                    keys.key = None;
+                }
+            }
+            let from = rig.events();
+            rig.send(Command::Retry);
+            rig.until("Settings", |events| {
+                events[from..]
+                    .iter()
+                    .any(|s| matches!(s.event, Event::OpenSettings))
+            })
+            .await;
+            all_handled(rig).await;
+            assert!(rig.requests() == 3, "{error:?}");
+            let events = rig.screen.events.lock().unwrap();
+            assert!(events[from..].iter().any(|s| closes(&s.event)), "{error:?}");
+            assert!(
+                events[from..]
+                    .iter()
+                    .all(|s| closes(&s.event) || matches!(s.event, Event::OpenSettings)),
+                "{error:?}"
+            );
+        })
+        .await;
+    }
+}
+
+// ---- A lost clipboard when the new press goes no further ----
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_late_copy_lost_on_a_press_that_reads_nothing_is_still_said() {
+    for no_key in [false, true] {
+        let start = start();
+        copy_only(&start, 1500);
+        with(start, async |rig| {
+            late_copy(rig).await;
+            rig.desktop.state().cannot_put_back = true;
+            if no_key {
+                rig.keys.state().key = None;
+            } else {
+                rig.desktop.state().front = None;
+            }
+            let from = rig.events();
+            rig.press(true);
+            rig.flag_is_cleared().await;
+            all_handled(rig).await;
+            // The last word on the panel: a later hide would take the line away again.
+            let events = rig.screen.events.lock().unwrap();
+            let last = events[from..]
+                .iter()
+                .rev()
+                .find(|s| matches!(s.event, Event::Show { .. } | Event::Hide));
+            assert!(
+                matches!(
+                    last.map(|s| &s.event),
+                    Some(Event::Show { update, .. }) if update.clipboard_lost
+                ),
+                "no key: {no_key}"
+            );
+        })
+        .await;
+    }
+}

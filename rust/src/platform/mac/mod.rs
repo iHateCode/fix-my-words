@@ -2,11 +2,13 @@
 //! app, and the modifier keys, go to the window thread; a hung app can hold up the worker, never the window.
 
 mod clipboard;
+mod files;
 mod icon;
 mod keys;
 mod text;
 mod window;
 
+pub use files::*;
 pub use icon::*;
 pub use window::*;
 

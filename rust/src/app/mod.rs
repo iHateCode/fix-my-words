@@ -1,5 +1,6 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
+mod commands;
 pub mod keyboard;
 mod notice;
 mod panel;

@@ -76,6 +76,11 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
         }
     }
 
+    /// `then` also runs each time the window is closed, after the AI tab has been told.
+    pub fn on_closed(&self, then: impl Fn() + 'static) {
+        todo!()
+    }
+
     pub fn show_shortcut_problem(&self, problem: &str) {
         self.window.set_shortcut_problem(problem.into());
         self.window.set_tab(SettingsTab::General);

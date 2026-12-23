@@ -2,8 +2,9 @@ import { ScrollView } from "std-widgets.slint";
 import { Label, Look, StatusLine } from "../form.slint";
 import { GeneralPage } from "general.slint";
 import { AiPage, ModelRows, RemoveQuestion } from "ai.slint";
+import { CommandsQuestion } from "commands.slint";
 
-export enum SettingsTab { general, ai }
+export enum SettingsTab { general, ai, commands }
 
 struct TabInfo { tab: SettingsTab, label: string, icon: image }
 
@@ -79,6 +80,25 @@ export component SettingsWindow inherits Window {
     in property <string> models-problem;
     in-out property <bool> asking;
 
+    // Commands. The rows show the names, "Untitled" for an empty one.
+    in property <[string]> command-names;
+    in property <int> command-selected: -1;     // -1: "Select a command"
+    // The selected command.
+    in-out property <string> command-name;
+    in-out property <string> command-instruction;
+    in property <string> command-count;         // "83 / 4,000"
+    in-out property <bool> command-instantly;
+    in property <bool> command-built-in;        // shows "Reset to default"
+    in property <bool> commands-enabled: true;  // false: only the rows and "Export…" work
+    in property <string> commands-stopped;      // why saving has stopped, or empty
+    in property <string> commands-not-saved;    // "Couldn't save your commands.", or empty
+    in property <bool> commands-has-files;      // false hides "Import…" and "Export…"
+    in property <bool> commands-picking;        // a file dialog is open
+    in property <CommandsQuestion> commands-question;
+    in property <string> commands-question-title;
+    in property <string> commands-question-message;
+    in property <string> commands-alert;        // empty: no alert
+
     callback test-saved();
     callback remove();
     callback key-edited(string);
@@ -90,6 +110,27 @@ export component SettingsWindow inherits Window {
     callback model-edited(bool, string);
     callback model-picked(bool, int);
     callback effort-picked(bool, int);
+
+    // Commands. Rows count from 0.
+    callback command-picked(int);
+    callback command-add();
+    callback command-delete();
+    callback command-moved(int, int);           // the row, and the gap it was dropped into
+    callback command-stepped(bool);             // Option+Down: true, Option+Up: false
+    callback command-name-edited(string);
+    callback command-instruction-edited(string);
+    callback command-instantly-toggled(bool);
+    callback command-reset();
+    callback command-field-left();              // Name or Instruction lost the keyboard
+    callback commands-left();                   // another tab was chosen
+    callback commands-reset-all();              // "Reset all…"
+    callback commands-reset-confirmed();        // "Reset all" on the question
+    callback commands-import();                 // "Import…"
+    callback commands-choose-file();            // "Choose File…"
+    callback commands-export-first();           // "Export First…"
+    callback commands-cancel();                 // "Cancel" on either question
+    callback commands-export();                 // "Export…"
+    callback commands-alert-closed();           // "OK"
 
     // To add a tab: a line here, a value in SettingsTab, and an `if` in the page below.
     property <[TabInfo]> tabs: [

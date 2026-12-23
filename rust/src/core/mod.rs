@@ -1,5 +1,4 @@
-#![allow(unused, dead_code)]
-//! Stub. Piece 1 writes this file and removes the line above.
+//! Core proofreading logic: shared prompts, cleanup, word diff, OpenRouter client, and retry session.
 
 pub mod diff;
 pub mod endpoint;

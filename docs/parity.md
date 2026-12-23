@@ -129,15 +129,15 @@ How to read the table:
 | 7.1 | Settings has three tabs, General, AI and Commands, in a window that does not block the app. | **Differs.** Two tabs, General (with the key and models) and Commands, in a dialog that must be closed before the app's other windows can be used. Not stated. | **none** |
 | 7.2 | Each setting is saved as it is changed. | **Differs.** One Save button for the General tab. On purpose. | **none** |
 | 7.3 | The key is kept in the login Keychain, on this Mac only. | Same idea: Windows Credential Manager, this PC only (`CredentialStore.cs`). | manual 2 (Windows only) |
-| 7.4 | Key flow: paste, Save, then Test key, which works only on a saved key. | Same. | MUI (test20); manual 2 |
-| 7.5 | Test key reports inline, for example "Key works". | **Differs.** A message box, for example "The key works." Not stated. | MUI (test20); W (`CatalogueTests`, request only) |
-| 7.6 | There is no way to remove the key in the app. | **Differs.** Remove key, with a confirmation. On purpose. | **none** |
+| 7.4 | Key flow: paste, then Add key (Replace key when one is saved), which tests the key first; a key OpenRouter rejects is not saved. Test key works on the pasted key and on the saved one, which shows its last four characters. | **Differs.** Paste, Save, then Test key, which works only on a saved key. Not stated. | MUI (test20); manual 2 |
+| 7.5 | The key test reports inline, for example "Key works". | **Differs.** A message box, for example "The key works." Not stated. | MUI (test20); W (`CatalogueTests`, request only) |
+| 7.6 | Remove deletes the saved key, with a confirmation. | Same (Remove key). | **none** |
 | 7.7 | The model list is fetched only after a key is saved. | Same. | manual 2 (Windows only) |
 | 7.8 | Models are picked from a menu of model names. | **Differs.** An editable box of model ids; empty means the default. Not stated. | MUI (test20); W (`CatalogueTests`) |
 | 7.9 | Thinking levels offered are the ones the model supports; "Off" is hidden when thinking cannot be turned off. | Same (`OpenRouterCatalogue.cs`). **Differs:** labels, for example "Xhigh" against "Extra high". Not stated. | MUI (test20); W |
 | 7.10 | If the model list cannot load, every thinking level is offered and the saved level is kept. | Same, in `ThinkingOptions.For` (`OpenRouterCatalogue.cs`) and `SettingsForm.cs`. | W (`CatalogueTests`: `ThinkingOptionsKeepsSavedLevelWhenCatalogueIsEmpty`) (Windows only) |
 | 7.11 | Settings are kept in the system's preferences store, unencrypted. | **Differs.** `settings.json`, encrypted for the user; a damaged file keeps history off until saved again. On purpose (ADR 0005). | W (`StoreTests`) |
-| 7.12 | Settings has no "get a key" link or first-run note. | **Differs.** Windows only: "Get a key at openrouter.ai/keys" and "Nothing is sent until you save a key." (`SettingsForm.cs`). | **none** |
+| 7.12 | The AI tab links to openrouter.ai/keys and says the key is stored in the Keychain. | **Differs.** Windows links to it too, and adds "Nothing is sent until you save a key." (`SettingsForm.cs`). | **none** |
 | 7.13 | For a saved model the list does not know, the thinking choice includes "Not sent". | Same, in `ThinkingOptions.For` (`OpenRouterCatalogue.cs`) and `SettingsForm.cs`. | W (`CatalogueTests`: `ThinkingOptionsForUnknownModelOffersNotSentAndKeepsCustomSavedLevel`) (Windows only) |
 
 ## 8. Commands, import and export

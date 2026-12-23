@@ -88,11 +88,11 @@ extension FixFlowTests {
         openMenuItem("Settings…")
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tabs["AI"].firstMatch.click()
+        settings.toolbars.buttons["AI"].firstMatch.click()
         XCTAssertTrue(settings.popUpButtons["settings.primary.model"].waitForExistence(timeout: 10), "the model list didn't load")
         pause(0.8)
         attach("settings-ai", settings.screenshot().image)
-        settings.tabs["Commands"].firstMatch.click()
+        settings.toolbars.buttons["Commands"].firstMatch.click()
         let proofread = settings.descendants(matching: .any)["commands.list"].staticTexts["Proofread"].firstMatch
         if proofread.waitForExistence(timeout: 5) { proofread.click() }
         XCTAssertTrue(settings.descendants(matching: .any)["commands.instruction"].waitForExistence(timeout: 5))

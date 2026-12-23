@@ -1,18 +1,28 @@
+import AppKit
 import SwiftUI
 import KeyboardShortcuts
 import FixMyWordsCore
 
-struct SettingsView: View {
-    let coordinator: AppCoordinator
-
-    var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") { GeneralSettingsView(coordinator: coordinator) }
-            Tab("AI", systemImage: "sparkles") { AISettingsView(keychain: coordinator.keychain) }
-            Tab("Commands", systemImage: "list.bullet") { CommandsSettingsView(coordinator: coordinator) }
-        }
-        .frame(width: 620, height: 480)
+/// The Settings tabs, as icons in the window's toolbar. SwiftUI only draws them that way inside a `Settings` scene;
+/// in our own window a `TabView` falls back to a boxed tab control pressed against the title bar.
+@MainActor
+func makeSettingsTabs(coordinator: AppCoordinator, size: NSSize) -> NSTabViewController {
+    let tabs = NSTabViewController()
+    tabs.tabStyle = .toolbar
+    tabs.canPropagateSelectedChildViewControllerTitle = false   // keep the window's own title
+    func add(_ label: String, _ symbol: String, _ view: some View) {
+        let host = NSHostingController(rootView: view)
+        host.sizingOptions = []     // the window sets the size, so it stays resizable and doesn't jump between tabs
+        host.view.setFrameSize(size)
+        let item = NSTabViewItem(viewController: host)
+        item.label = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        tabs.addTabViewItem(item)
     }
+    add("General", "gearshape", GeneralSettingsView(coordinator: coordinator))
+    add("AI", "sparkles", AISettingsView(keychain: coordinator.keychain))
+    add("Commands", "list.bullet", CommandsSettingsView(coordinator: coordinator))
+    return tabs
 }
 
 /// Every recorder refuses a shortcut already used by the main hotkey or by another command.

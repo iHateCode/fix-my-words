@@ -144,7 +144,7 @@ final class FixFlowTests: XCTestCase {
         openMenuItem("Settings…")
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tabs["Commands"].firstMatch.click()
+        settings.toolbars.buttons["Commands"].firstMatch.click()
         settings.buttons["commands.add"].click()
         let name = settings.textFields["commands.name"]
         name.click()
@@ -171,7 +171,7 @@ final class FixFlowTests: XCTestCase {
         openMenuItem("Settings…")
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tabs["Commands"].firstMatch.click()
+        settings.toolbars.buttons["Commands"].firstMatch.click()
         settings.buttons["Import…"].click()
         let chooseFile = app.dialogs.buttons["Choose File…"]                 // the "replaces your commands" warning
         XCTAssertTrue(chooseFile.waitForExistence(timeout: 5))
@@ -253,7 +253,7 @@ final class FixFlowTests: XCTestCase {
         openMenuItem("Settings…")
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tabs["AI"].firstMatch.click()
+        settings.toolbars.buttons["AI"].firstMatch.click()
         settings.buttons["settings.testKey"].click()
         XCTAssertTrue(settings.staticTexts["Key works"].waitForExistence(timeout: 10))
 
@@ -274,6 +274,58 @@ final class FixFlowTests: XCTestCase {
         waitFor { self.stub.requests.count == 1 }
         XCTAssertEqual(stub.requests.first?.model, deep)
         XCTAssertEqual(stub.requests.first?.effort, "high")
+    }
+
+    // MARK: 25: adding, testing, replacing and removing the key
+
+    func test25_keyAddTestReplaceRemove() throws {
+        try start(script: Self.fixTheir)                    // saves StubOpenRouter.validKey
+        openMenuItem("Settings…")
+        let settings = app.windows["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.toolbars.buttons["AI"].firstMatch.click()
+        let field = settings.secureTextFields["settings.key"]
+        let testNew = settings.buttons["settings.testNewKey"], use = settings.buttons["settings.saveKey"]
+        let saved = settings.staticTexts["settings.savedKey"]
+        func typeKey(_ key: String) {
+            field.click()
+            field.typeKey("a", modifierFlags: .command)
+            field.typeText(key)
+        }
+        // AppKit puts an element's words in its value, title or label, depending on the control.
+        func words(_ element: XCUIElement) -> [String] { [element.value as? String ?? "", element.title, element.label] }
+        func savedEnds(_ ending: String) -> Bool { saved.exists && words(saved).contains { $0.hasSuffix(ending) } }
+
+        XCTAssertTrue(savedEnds("test"))
+        XCTAssertTrue(words(use).contains("Replace key"))
+        XCTAssertFalse(testNew.isEnabled, "nothing to test yet")
+
+        // A rejected key can't be used, whether it is tested first or not, and the saved one stays.
+        typeKey("sk-or-wrong-1111")
+        testNew.click()
+        let refused = settings.staticTexts["OpenRouter didn't accept this key. Your saved key hasn't changed."]
+        XCTAssertTrue(refused.waitForExistence(timeout: 10))
+        XCTAssertFalse(use.isEnabled, "a rejected key must not be usable")
+        typeKey("sk-or-wrong-2222")
+        XCTAssertTrue(use.isEnabled, "a changed key can be tried again")
+        use.click()
+        XCTAssertTrue(refused.waitForExistence(timeout: 10))
+        XCTAssertTrue(savedEnds("test"))
+
+        // Testing a good key doesn't save it; Replace key does.
+        typeKey(StubOpenRouter.validKey + "-b71c")
+        testNew.click()
+        XCTAssertTrue(settings.staticTexts["This key works. Click Replace key to use it."].waitForExistence(timeout: 10))
+        XCTAssertTrue(savedEnds("test"))
+        use.click()
+        waitFor { savedEnds("b71c") }
+
+        settings.buttons["settings.removeKey"].click()
+        let confirm = settings.sheets.buttons["Remove key"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.click()
+        waitFor { !saved.exists }
+        XCTAssertTrue(words(use).contains("Add key"))
     }
 
     // MARK: 21: the close button
@@ -512,12 +564,13 @@ final class FixFlowTests: XCTestCase {
         openMenuItem("Settings…")
         let settings = app.windows["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tabs["AI"].firstMatch.click()
+        settings.toolbars.buttons["AI"].firstMatch.click()
         let field = settings.secureTextFields["settings.key"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.click()
         field.typeText(StubOpenRouter.validKey)
         settings.buttons["settings.saveKey"].click()
+        XCTAssertTrue(settings.staticTexts["Key works"].waitForExistence(timeout: 10))
         settings.buttons[XCUIIdentifierCloseWindow].click()
     }
 

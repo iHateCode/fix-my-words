@@ -13,6 +13,8 @@ export component SettingsWindow inherits Window {
     callback remove();
 
     title: "Fix My Words Settings";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../assets/window-icon.png");
     preferred-width: 440px;
 
     VerticalLayout {

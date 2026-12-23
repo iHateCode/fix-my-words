@@ -17,6 +17,27 @@ fn only_the_user_can_open_the_lock_file() {
     assert_eq!(lock.permissions().mode() & 0o777, 0o600);
 }
 
+#[test]
+fn a_folder_that_a_quitting_copy_still_has_is_waited_for() {
+    use fix_my_words_poc::store::Store;
+    use std::time::{Duration, Instant};
+    let folder = std::env::temp_dir().join(format!("fmw-wait-{}", std::process::id()));
+    let open = |patience| Store::open_within(Some(folder.clone()), patience);
+    let first = open(Duration::ZERO).expect("nobody else has the folder");
+
+    let start = Instant::now();
+    assert!(open(Duration::from_millis(200)).is_err(), "still in use");
+    assert!(start.elapsed() >= Duration::from_millis(200));
+
+    let quitting = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(first);
+    });
+    assert!(open(Duration::from_secs(30)).is_ok());
+    assert!(start.elapsed() < Duration::from_secs(20), "it waited on");
+    quitting.join().unwrap();
+}
+
 /// Its disk may be back tomorrow, so the link is not written over.
 #[cfg(unix)]
 #[test]

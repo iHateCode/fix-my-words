@@ -4,7 +4,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::core::document::{Document, Parsed};
 
@@ -104,6 +104,19 @@ impl Store {
             Some(Err(TryLockError::Error(_))) | None => None,
         };
         Ok(Store { folder, lock })
+    }
+
+    /// `open`, tried again for as long as `patience`: a copy that is quitting may still have the folder.
+    pub fn open_within(folder: Option<PathBuf>, patience: Duration) -> Result<Store, InUse> {
+        let start = Instant::now();
+        loop {
+            match Store::open(folder.clone()) {
+                Err(InUse) if start.elapsed() < patience => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                done => return done,
+            }
+        }
     }
 
     fn lock(folder: &Path) -> Result<File, TryLockError> {

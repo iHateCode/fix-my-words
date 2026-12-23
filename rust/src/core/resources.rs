@@ -1,24 +1,10 @@
-//! Compiled-in shared prompts, command instructions, error table, and default models.
+//! Compiled-in shared prompts, error table, and default models.
 
-use serde::Deserialize;
-
+use crate::core::commands;
 use crate::types::{Model, Models};
 
 const SYSTEM_PROMPT_RAW: &str = include_str!("../../../shared/system-prompt.txt");
-const COMMANDS_JSON: &str = include_str!("../../../shared/commands.json");
 pub(crate) const ERRORS_JSON: &str = include_str!("../../../shared/errors.json");
-
-#[derive(Deserialize)]
-struct CommandsFile {
-    commands: Vec<CommandEntry>,
-}
-
-#[derive(Deserialize)]
-struct CommandEntry {
-    instruction: String,
-    #[serde(rename = "builtInID")]
-    built_in_id: Option<String>,
-}
 
 /// System prompt from `shared/system-prompt.txt` with Windows line endings normalised to `\n`.
 pub fn system_prompt() -> String {
@@ -27,12 +13,9 @@ pub fn system_prompt() -> String {
 
 /// Instruction for the built-in Proofread command from `shared/commands.json`.
 pub fn proofread_instruction() -> String {
-    let parsed: CommandsFile =
-        serde_json::from_str(COMMANDS_JSON).expect("commands.json is not valid JSON");
-    parsed
-        .commands
+    commands::built_in()
         .into_iter()
-        .find(|c| c.built_in_id.as_deref() == Some("proofread"))
+        .find(|command| command.built_in_id.as_deref() == Some("proofread"))
         .expect("commands.json has no proofread command")
         .instruction
 }

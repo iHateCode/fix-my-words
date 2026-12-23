@@ -1,6 +1,7 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
 pub mod keyboard;
+mod notice;
 mod panel;
 mod shortcuts;
 mod tray;
@@ -215,13 +216,27 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let value = std::env::var(SERVER_VARIABLE).ok();
     let server = endpoint::server(value.as_deref(), endpoint::OVERRIDE_ALLOWED);
     let test_server = matches!(server, Server::Test(_));
-    let folder = store::folder(None, false);
+    // A name that is not text counts as set, and is no full path, so it never leads to the person's own folder.
+    let folder = std::env::var_os(store::FOLDER_VARIABLE)
+        .map(|folder| folder.into_string().unwrap_or_default());
+    let folder = store::folder(folder.as_deref(), endpoint::OVERRIDE_ALLOWED);
     let Ok(store) = Store::open(folder) else {
-        todo!("say that the app is already running")
+        notice::show(
+            "Fix My Words is already running, so this copy will close.",
+            || {
+                let _ = slint::quit_event_loop();
+            },
+        )?;
+        slint::run_event_loop_until_quit()?;
+        notice::drop_open();
+        return Ok(());
     };
+    let store = Arc::new(store);
+    let preferences = Arc::new(Kept::open(store.clone()));
+    let problem = notice::problem(&preferences, &store);
     let models = Arc::new(Mutex::new(resources::models()));
     let keep = Keep {
-        preferences: Arc::new(Kept::open(Arc::new(store))),
+        preferences,
         models: models.clone(),
     };
     let settings_server = server.clone();
@@ -284,9 +299,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             runtime.block_on(controller::run(setup, receiver));
         })?;
 
+    // Last, so that it is in front.
+    if problem.is_some_and(|text| notice::show(&text, || {}).is_err()) {
+        log::event("notice_not_shown", &[]);
+    }
+
     slint::run_event_loop_until_quit()?;
     // Not joined: after the 10 s limit the worker may still be stuck.
     drop(worker);
+    notice::drop_open();
     APP.with(|slot| slot.borrow_mut().take());
     Ok(())
 }

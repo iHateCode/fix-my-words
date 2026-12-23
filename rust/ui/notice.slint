@@ -1,0 +1,44 @@
+import { FormButton, Label, Look } from "form.slint";
+
+// One message with one button. Made when there is something to say, and dropped when it closes.
+export component NoticeWindow inherits Window {
+    in property <string> text;
+    callback ok();
+
+    title: "Fix My Words";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../assets/window-icon.png");
+    background: Look.window;
+    default-font-size: 13px;
+    preferred-width: 420px;
+    min-width: 320px;
+
+    init => { button.focus(); }
+
+    keys := FocusScope {
+        // Cmd+W on the Mac: Slint calls the Command key Control.
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape || ((event.text == "w" || event.text == "W") && event.modifiers.control) {
+                root.ok();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 16px;
+            Label {
+                text: root.text;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                button := FormButton {
+                    text: "OK";
+                    primary: true;
+                    clicked => { root.ok(); }
+                }
+            }
+        }
+    }
+}

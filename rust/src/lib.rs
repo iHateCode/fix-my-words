@@ -7,7 +7,6 @@ pub mod key_store;
 pub mod log;
 pub mod platform;
 pub mod settings;
-pub mod settings_file;
 pub mod settings_window;
 pub mod store;
 pub mod text_flow;

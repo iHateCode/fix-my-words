@@ -1,5 +1,7 @@
 //! What a saved file holds. `store` reads and writes it.
 
+use serde_json::Value;
+
 /// What a file's text gave. The value can always be used.
 pub enum Parsed<T> {
     Good(T),
@@ -25,4 +27,9 @@ pub trait Document: Clone + Default {
     }
     fn parse(text: &str) -> Parsed<Self>;
     fn text(&self) -> String;
+}
+
+/// A file's `version`, if it is a whole number. This build knows only 1.
+pub(crate) fn whole(version: &Value) -> Option<f64> {
+    version.as_f64().filter(|number| number.fract() == 0.0)
 }

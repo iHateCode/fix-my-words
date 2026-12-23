@@ -69,6 +69,11 @@ export component RemoveQuestion {
                 root.no();
                 return accept;
             }
+            // Tab goes between the two buttons: the page behind must not be reached.
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                if cancel.has-focus { remove.focus(); } else { cancel.focus(); }
+                return accept;
+            }
             reject
         }
         card := Rectangle {
@@ -101,7 +106,7 @@ export component RemoveQuestion {
                         text: "Cancel";
                         clicked => { root.no(); }
                     }
-                    FormButton {
+                    remove := FormButton {
                         text: "Remove key";
                         danger: true;
                         clicked => { root.yes(); }

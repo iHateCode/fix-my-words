@@ -14,6 +14,7 @@ pub struct SettingsScreen<K> {
     settings: RefCell<Settings<K>>,
     /// Starts a request without waiting. Its answer comes to `answer`.
     ask: Box<dyn Fn(Request)>,
+    closed: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 impl<K: KeyStore + 'static> SettingsScreen<K> {
@@ -51,6 +52,7 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
             window,
             settings: RefCell::new(settings),
             ask: Box::new(ask),
+            closed: RefCell::new(None),
         });
         screen.connect();
         screen.fill();
@@ -74,6 +76,11 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
         if !matches!(self.settings.borrow().saved(), SavedKey::Ending(_)) {
             self.window.set_tab(SettingsTab::Ai);
         }
+    }
+
+    /// `then` also runs each time the window is closed, after the AI tab has been told.
+    pub fn on_closed(&self, then: impl Fn() + 'static) {
+        *self.closed.borrow_mut() = Some(Box::new(then));
     }
 
     pub fn show_shortcut_problem(&self, problem: &str) {
@@ -116,8 +123,14 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
             settings.close();
             None
         });
+        let screen = Rc::downgrade(self);
         window.window().on_close_requested(move || {
             step(());
+            if let Some(screen) = screen.upgrade()
+                && let Some(then) = screen.closed.borrow().as_ref()
+            {
+                then();
+            }
             CloseRequestResponse::HideWindow
         });
         window.on_key_edited(on(self, |settings, text: SharedString| {

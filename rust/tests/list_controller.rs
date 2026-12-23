@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use fix_my_words_poc::controller::{Command, KeepNothing, Keeper, Library, Screen, Setup, run};
 use fix_my_words_poc::core::commands::{CommandId, CommandList, FixCommand};
+use fix_my_words_poc::core::document::{Document, Parsed};
 use fix_my_words_poc::core::resources;
 use fix_my_words_poc::platform::Desktop;
 use fix_my_words_poc::store::{Kept, Store};
@@ -1533,4 +1534,36 @@ async fn a_dismissal_or_a_copy_that_failed_is_not_kept() {
         })
         .await;
     }
+}
+
+/// Two commands with one id, as a copied block in `commands.json` gives: each row still runs its own.
+#[tokio::test(flavor = "current_thread")]
+async fn the_second_of_two_equal_ids_in_the_file_runs_itself() {
+    let id = "AAAAAAAA-0000-4000-8000-000000000001";
+    let command = |name: &str, instruction: &str| {
+        serde_json::json!({
+            "id": id, "name": name, "instruction": instruction, "applyInstantly": false,
+        })
+    };
+    let commands = [command("First", "FIRST"), command("Second\nline", "SECOND")];
+    let file = serde_json::json!({ "version": 1, "commands": commands }).to_string();
+    let Parsed::Good(list) = CommandList::parse(&file) else {
+        panic!("a repeated id is not damage");
+    };
+    assert!(list.0[0].id.to_string() == id && list.0[1].id.to_string() != id);
+    let second = list.0[1].id;
+    let mut start = start();
+    start.commands = list.0;
+    with(start, async |rig| {
+        rig.ok("the cat");
+        rig.press(None);
+        rig.list(0).await;
+        let from = rig.events();
+        rig.send(Command::Pick(second));
+        let review = rig.review(from).await;
+        // The title is one line; the name in the file keeps its break.
+        assert!(review.title == "Second line");
+        assert!(rig.instruction(0) == "SECOND");
+    })
+    .await;
 }

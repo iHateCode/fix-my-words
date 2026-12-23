@@ -1228,6 +1228,7 @@ name = "fix-my-words-poc"
 version = "0.0.0"
 dependencies = [
  "apple-native-keyring-store",
+ "block2 0.6.2",
  "global-hotkey",
  "i-slint-backend-testing",
  "i-slint-backend-winit",

@@ -1,5 +1,6 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
+mod commands;
 pub mod keyboard;
 mod notice;
 mod panel;
@@ -7,6 +8,7 @@ mod shortcuts;
 mod tray;
 
 use std::cell::{Cell, RefCell};
+use std::path::Path;
 use std::process;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +19,7 @@ use slint::{ComponentHandle, Timer};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use self::keyboard::KeptKeyboard;
+use crate::commands_window::CommandsScreen;
 use crate::controller::{self, Command, KeepNothing, Screen, Setup};
 use crate::core::commands::CommandList;
 use crate::core::endpoint::{self, Server};
@@ -38,6 +41,7 @@ struct App {
     panel: PanelWindow,
     list: Rc<ListScreen>,
     settings: Rc<SettingsScreen<SystemKeyStore>>,
+    commands_tab: Rc<CommandsScreen>,
     about: AboutWindow,
     commands: UnboundedSender<Command>,
     in_use: Arc<AtomicBool>,
@@ -146,6 +150,7 @@ impl App {
     }
 
     fn quit(&self) {
+        self.commands_tab.save_now(); // now, should the app be ended before its loop is
         let command = Command::Quit {
             had_keyboard: self.had_keyboard(),
         };
@@ -260,8 +265,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Vec<_>>()
         .join("\n");
     let models = Arc::new(Mutex::new(resources::models()));
+    let folder = store.folder().map(Path::to_path_buf);
     let keep = Keep {
-        preferences,
+        preferences: preferences.clone(),
         models: models.clone(),
     };
     let settings_server = server.clone();
@@ -270,6 +276,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         move |request| ask_openrouter(&settings_server, request),
         || open_address("https://openrouter.ai/keys"),
     )?;
+    let commands_tab = commands::connect(
+        settings.window(),
+        commands_file.clone(),
+        preferences,
+        folder,
+    );
+    let tab = commands_tab.clone();
+    settings.on_closed(move || tab.close());
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let panel = platform::as_panel(PanelWindow::new)?;
@@ -282,6 +296,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         panel,
         list,
         settings,
+        commands_tab,
         about: AboutWindow::new()?,
         commands,
         in_use: in_use.clone(),
@@ -340,6 +355,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     slint::run_event_loop_until_quit()?;
     // Not joined: after the 10 s limit the worker may still be stuck.
+    // Again, for what was typed while the worker finished.
+    app.commands_tab.save_now();
     drop(worker);
     notice::drop_open();
     APP.with(|slot| slot.borrow_mut().take());

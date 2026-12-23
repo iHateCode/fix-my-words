@@ -387,9 +387,7 @@ fn bring_up(window: &impl ComponentHandle) {
     if window.show().is_err() {
         return log::event("window_show_failed", &[]);
     }
-    window
-        .window()
-        .with_winit_window(|window| window.focus_window());
+    platform::focus_window(window.window());
 }
 
 /// A plain filled disc with a tick, drawn here so that the program carries no picture file.

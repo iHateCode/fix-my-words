@@ -2,7 +2,7 @@
 //! history switch in Settings. None of this needs a window. The fixes are the person's own texts: they
 //! never go into a log or an error.
 
-use std::io;
+use std::io::{self, BufWriter, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -14,10 +14,7 @@ use crate::log;
 use crate::platform::Desktop;
 use crate::store::{self, Found, Kept, Problem, Store};
 
-/// False where no history is kept: today's Windows app encrypts this file, and this build cannot. There the
-/// switch and the menu item are hidden, `add` writes nothing and `entries` is empty. The settings are not
-/// changed by this.
-pub const AVAILABLE: bool = !cfg!(target_os = "windows");
+pub use crate::core::history::AVAILABLE;
 
 /// "Couldn't delete all your saved fixes."
 pub const NOT_DELETED: &str = "Couldn't delete all your saved fixes.";
@@ -79,7 +76,11 @@ impl History {
             result: result.into(),
         };
         entries.0.insert(0, entry);
-        let written = self.store.write(Entries::FILE, &entries.text());
+        let written = self.store.write_with(Entries::FILE, |file| {
+            let mut out = BufWriter::new(file);
+            entries.write_to(&mut out)?;
+            out.flush()
+        });
         if written.is_err() {
             log::event("history_not_written", &[]);
         }
@@ -94,12 +95,15 @@ impl History {
         }
     }
 
-    /// Deletes set-aside history copies older than 30 days, then reads the file once by the table of
+    /// Deletes a left-over `history.new` and set-aside history copies older than 30 days, then reads the file once by the table of
     /// `Store::load`. A good file is not rewritten, even if it holds old fixes. Where `AVAILABLE` is false
     /// it touches nothing.
     pub fn open(store: Arc<Store>, preferences: Arc<Kept<Preferences>>) -> History {
         let mut problem = None;
         if AVAILABLE {
+            if store.delete_half_written(Entries::FILE).is_err() {
+                log::event("history_half_written_not_deleted", &[]);
+            }
             if store.delete_old_copies(Entries::FILE, RETENTION).is_err() {
                 log::event("history_old_copies_not_deleted", &[]);
             }
@@ -132,7 +136,7 @@ impl History {
         self.read(&mut self.lock())
     }
 
-    /// Something of the history is on disk that the person may want gone: a fix that `entries` gives, a
+    /// Something of the history is on disk that the person may want gone: a stored fix of any age, a
     /// file that cannot be read, a half-written file or a set-aside copy.
     pub fn holds_fixes(&self) -> bool {
         let _lock = self.lock();
@@ -144,7 +148,7 @@ impl History {
             Found::Missing => false,
             Found::NotText | Found::Unreadable => true,
             Found::Text(text) => match Entries::parse(&text) {
-                Parsed::Good(entries) => !recent(entries, now()).0.is_empty(),
+                Parsed::Good(entries) => !entries.0.is_empty(),
                 Parsed::Damaged(_) | Parsed::Newer(_) => true,
             },
         };

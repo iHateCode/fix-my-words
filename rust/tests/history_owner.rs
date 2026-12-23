@@ -405,7 +405,7 @@ fn something_that_may_be_deleted_is_a_recent_fix_an_unreadable_file_or_a_copy() 
         FILE,
         versioned(&[made(MONTH + 60, "n", "old", "r")]).as_bytes(),
     );
-    assert!(!rig.history.holds_fixes());
+    assert!(rig.history.holds_fixes());
     put(
         &rig.folder,
         FILE,

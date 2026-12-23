@@ -243,6 +243,34 @@ fn one_test_at_a_time_and_opening_the_window_does_not_disturb_it() {
 }
 
 #[test]
+fn choosing_settings_again_during_a_test_reads_no_key() {
+    let mut rig = rig(Some(OLD));
+    rig.settings.open();
+    rig.settings.type_key(NEW);
+    rig.settings.use_draft();
+    let reads = rig.keys.state().reads;
+    assert_eq!(rig.settings.open_again(), None);
+    assert_eq!(rig.keys.state().reads, reads);
+    assert_eq!(rig.settings.typed(), NEW);
+    rig.checked(Ok(()));
+    assert_eq!(rig.stored().as_deref(), Some(NEW));
+}
+
+#[test]
+fn a_key_refused_after_the_window_is_opened_again_stays_in_the_box() {
+    let mut rig = rig(Some(OLD));
+    rig.settings.open();
+    rig.settings.type_key(NEW);
+    rig.settings.use_draft();
+    rig.settings.close();
+    rig.settings.open();
+    rig.checked(Err(AiError::Unauthorized));
+    assert_eq!(rig.settings.typed(), NEW);
+    assert!(!rig.draft().0);
+    assert_eq!(rig.stored().as_deref(), Some(OLD));
+}
+
+#[test]
 fn opening_the_window_again_clears_the_box_and_the_old_message() {
     let mut rig = rig(Some(OLD));
     rig.settings.open();

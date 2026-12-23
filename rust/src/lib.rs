@@ -5,6 +5,8 @@ pub mod commands_tab;
 pub mod commands_window;
 pub mod controller;
 pub mod core;
+pub mod history;
+pub mod history_window;
 pub mod key_store;
 pub mod list;
 pub mod log;

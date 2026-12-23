@@ -1,0 +1,26 @@
+// The History window: made when it opens, dropped when it closes.
+
+export struct HistoryRow {
+    name: string,       // the command's name
+    time: string,       // the system's short date and time
+    original: string,
+    result: string,
+}
+
+export component HistoryWindow inherits Window {
+    in property <[HistoryRow]> rows;        // the fixes that match, newest first
+    in-out property <string> search;        // the box says "Search history"
+    in property <string> empty-line;        // "No fixes yet" or "No matches"; empty while there are rows
+    in property <string> problem;           // why the history is not saved, above the list; or empty
+
+    callback search-edited(string);
+    callback copy-original(int);            // counts in `rows`, from 0
+    callback copy-result(int);
+    callback close-wanted();                // Cmd+W or Esc
+
+    title: "History";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../assets/window-icon.png");
+    min-width: 520px;
+    min-height: 380px;
+}

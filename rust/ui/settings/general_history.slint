@@ -1,0 +1,8 @@
+// The history part of the General tab: the switch "Keep a history of fixes (30 days)", the note on clipboard
+// managers and "Clear history…". Its question and its message are cards over the whole window.
+
+export component GeneralHistory {
+    in property <bool> on;
+    callback toggled(bool);
+    callback clear();
+}

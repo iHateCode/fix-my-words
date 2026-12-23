@@ -62,6 +62,12 @@ export component SettingsWindow inherits Window {
     // General
     in property <string> shortcut;
     in property <string> shortcut-problem;
+    in property <bool> history-shown;               // false hides the history part
+    in property <bool> history-on;
+    in property <string> history-question-title;    // empty: no question
+    in property <string> history-question-yes;      // the button that deletes
+    in property <string> history-question-no;
+    in property <string> history-alert;             // empty: no message
 
     // AI. An empty `saved-key` means that none is saved.
     in property <string> saved-key;
@@ -98,6 +104,12 @@ export component SettingsWindow inherits Window {
     in property <string> commands-question-title;
     in property <string> commands-question-message;
     in property <string> commands-alert;        // empty: no alert
+
+    callback history-toggled(bool);
+    callback history-clear();                       // "Clear history…"
+    callback history-confirmed();                   // the question's yes
+    callback history-cancelled();                   // the question's no, or Esc
+    callback history-alert-closed();                // "OK"
 
     callback test-saved();
     callback remove();
@@ -217,6 +229,10 @@ export component SettingsWindow inherits Window {
                 if root.tab == SettingsTab.general: general-page := GeneralPage {
                     shortcut: root.shortcut;
                     shortcut-problem: root.shortcut-problem;
+                    history-shown: root.history-shown;
+                    history-on: root.history-on;
+                    history-toggled(on) => { root.history-toggled(on); }
+                    history-clear => { root.history-clear(); }
                 }
                 if root.tab == SettingsTab.ai: ai-page := AiPage {
                     saved-key: root.saved-key;

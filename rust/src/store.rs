@@ -202,6 +202,23 @@ impl Store {
         Err(ErrorKind::AlreadyExists.into())
     }
 
+    /// Deletes the file, its half-written `.new` file and every set-aside copy, with or without the lock.
+    /// Goes on after a failure and gives it. Nothing there is not a failure.
+    pub fn delete_all(&self, _name: &str) -> io::Result<()> {
+        todo!()
+    }
+
+    /// Deletes the set-aside copies whose name says that they were set aside more than `older_than` ago.
+    /// The file itself and other names stay.
+    pub fn delete_old_copies(&self, _name: &str, _older_than: Duration) -> io::Result<()> {
+        todo!()
+    }
+
+    /// A half-written `.new` file or a set-aside copy of this file is there.
+    pub fn has_copies(&self, _name: &str) -> bool {
+        todo!()
+    }
+
     /// A damaged file is repaired: the copy first, then the write over it. A stop between the two leaves
     /// the damaged file in place, and the next start does both again.
     pub fn load<T: Document>(&self) -> (T, Option<Problem>) {

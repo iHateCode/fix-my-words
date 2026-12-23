@@ -97,3 +97,8 @@ fn on_window_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     .ok()?;
     answered.recv_timeout(WINDOW_THREAD_LIMIT).ok()
 }
+
+/// A date for the person, from seconds since 2001-01-01 UTC: the system's day, month, hour and minute.
+pub fn short_date(_seconds: f64) -> String {
+    todo!()
+}

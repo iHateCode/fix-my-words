@@ -96,3 +96,8 @@ impl Desktop for WindowsDesktop {
         std::thread::sleep(time);
     }
 }
+
+/// A date for the person, from seconds since 2001-01-01 UTC: a plain "23 Dec 19:16", in local time.
+pub fn short_date(_seconds: f64) -> String {
+    todo!()
+}

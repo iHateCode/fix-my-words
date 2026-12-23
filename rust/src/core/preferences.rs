@@ -22,6 +22,10 @@ pub struct Preferences {
     pub unknown: serde_json::Map<String, Value>,
 }
 
+/// The second sentence of the settings' message while history is off: `note()` gives it when
+/// `keep_history` is false, and nothing when it is true.
+pub const HISTORY_OFF_NOTE: &str = "History is off until you switch it on.";
+
 /// Today's shortcut, in the text form of `global_hotkey::HotKey`.
 const MAIN_SHORTCUT: &str = if cfg!(target_os = "macos") {
     "shift+meta+KeyW"

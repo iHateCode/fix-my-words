@@ -31,16 +31,20 @@ impl Drop for PanelCreateGuard {
 }
 
 pub fn init_backend() -> Result<(), slint::PlatformError> {
-    slint::BackendSelector::new()
-        .with_winit_window_attributes_hook(|attributes| {
+    let config = std::env::var("SLINT_BACKEND").unwrap_or_default();
+    let mut selector =
+        slint::BackendSelector::new().with_winit_window_attributes_hook(|attributes| {
             let is_panel = CREATING_PANEL.with(Cell::get);
             if is_panel {
                 attributes.with_skip_taskbar(true)
             } else {
                 attributes
             }
-        })
-        .select()
+        });
+    if let Some(renderer) = crate::platform::renderer_in(&config.to_lowercase())? {
+        selector = selector.renderer_name(renderer.into());
+    }
+    selector.select()
 }
 
 /// Runs `create` so that the window it makes is the floating panel. Window thread.

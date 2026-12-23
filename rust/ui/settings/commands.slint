@@ -457,6 +457,7 @@ export component CommandsCard {
                     width: card.width - 36px;
                     font-weight: 700;
                     wrap: word-wrap;
+                    accessible-role: none;      // the card already says it
                 }
                 if root.message != "": Label {
                     text: root.message;

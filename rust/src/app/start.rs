@@ -143,7 +143,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::cell::Cell;
     use std::path::Path;
 
@@ -153,7 +153,7 @@ mod tests {
 
     /// Only the permission changes.
     #[derive(Default)]
-    struct Made {
+    pub(in crate::app) struct Made {
         granted: Cell<bool>,
     }
 

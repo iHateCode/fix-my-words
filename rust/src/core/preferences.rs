@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::core::catalogue::{self, Choices};
 use crate::core::commands::CommandId;
 use crate::core::document::{Document, Parsed, whole};
+use crate::history;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Preferences {
@@ -21,6 +22,10 @@ pub struct Preferences {
     /// Names that this build does not know. They are written back as they were.
     pub unknown: serde_json::Map<String, Value>,
 }
+
+/// The second sentence of the settings' message while history is off: `note()` gives it when
+/// `keep_history` is false, and nothing when it is true.
+pub const HISTORY_OFF_NOTE: &str = "History is off until you switch it on.";
 
 /// Today's shortcut, in the text form of `global_hotkey::HotKey`.
 const MAIN_SHORTCUT: &str = if cfg!(target_os = "macos") {
@@ -51,6 +56,11 @@ impl Document for Preferences {
             keep_history: false,
             ..Preferences::default()
         }
+    }
+
+    /// Where no history is kept, the switch is hidden, so nothing is said about it.
+    fn note(&self) -> Option<&'static str> {
+        (!self.keep_history && history::AVAILABLE).then_some(HISTORY_OFF_NOTE)
     }
 
     fn parse(text: &str) -> Parsed<Preferences> {

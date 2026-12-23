@@ -1,6 +1,7 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
 mod commands;
+mod history;
 pub mod keyboard;
 mod notice;
 mod panel;
@@ -21,11 +22,13 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use self::keyboard::KeptKeyboard;
 use crate::commands_window::CommandsScreen;
-use crate::controller::{self, Command, KeepNothing, Screen, Setup};
+use crate::controller::{self, Command, Screen, Setup};
 use crate::core::commands::CommandList;
 use crate::core::endpoint::{self, Server};
 use crate::core::openrouter::OpenRouter;
 use crate::core::resources;
+use crate::history::{History, HistorySwitch};
+use crate::history_window::SwitchScreen;
 use crate::key_store::SystemKeyStore;
 use crate::list::ListScreen;
 use crate::settings::{self, Keep, Request, Settings};
@@ -45,6 +48,9 @@ struct App {
     commands_tab: Rc<CommandsScreen>,
     about: AboutWindow,
     start: start::Start,
+    history: Arc<History>,
+    history_switch: Rc<SwitchScreen>,
+    history_window: RefCell<Option<history::Open>>,
     commands: UnboundedSender<Command>,
     in_use: Arc<AtomicBool>,
     /// Where the panel is, while it shows.
@@ -148,6 +154,7 @@ impl App {
 
     fn open_settings(&self) {
         self.start.refresh();
+        self.history_switch.refresh();
         self.settings.open();
         bring_up(self.settings.window());
     }
@@ -220,6 +227,18 @@ fn connect(app: &App) {
     app.panel.on_resized(with(App::fit));
 }
 
+/// Closing Settings closes both pages that have something to forget. `on_closed` holds only one closure.
+fn close_together(
+    settings: &SettingsScreen<SystemKeyStore>,
+    tab: Rc<CommandsScreen>,
+    switch: Rc<SwitchScreen>,
+) {
+    settings.on_closed(move || {
+        tab.close();
+        switch.close();
+    });
+}
+
 /// Runs a request from Settings on a thread of its own, away from the worker, which may be busy with a fix.
 fn ask_openrouter(server: &Server, request: Request) {
     let failed = settings::no_answer(&request);
@@ -261,9 +280,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let preferences = Arc::new(Kept::open(store.clone()));
     let commands_file = Arc::new(Kept::<CommandList>::open(store.clone()));
+    let history = Arc::new(History::open(store.clone(), preferences.clone()));
     let problems = [
         notice::problem(&preferences, &store),
         notice::problem(&commands_file, &store),
+        history.sentence(),
     ];
     let problem = problems
         .into_iter()
@@ -285,11 +306,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let commands_tab = commands::connect(
         settings.window(),
         commands_file.clone(),
-        preferences,
+        preferences.clone(),
         folder,
     );
-    let tab = commands_tab.clone();
-    settings.on_closed(move || tab.close());
+    let history_switch = SwitchScreen::new(
+        settings.window(),
+        HistorySwitch::new(history.clone(), preferences),
+    );
+    close_together(&settings, commands_tab.clone(), history_switch.clone());
+    history.on_changed(|| on_window_thread(App::refresh_history));
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let panel = platform::as_panel(PanelWindow::new)?;
@@ -313,6 +338,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         list,
         settings,
         commands_tab,
+        history: history.clone(),
+        history_switch,
+        history_window: RefCell::new(None),
         about,
         start,
         commands,
@@ -363,7 +391,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 retry_pause: Duration::from_secs(1),
                 models,
                 library: Box::new(commands_file),
-                keeper: Box::new(KeepNothing),
+                keeper: Box::new(history),
             };
             runtime.block_on(controller::run(setup, receiver));
         })?;

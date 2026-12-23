@@ -2,7 +2,8 @@ use crate::log;
 use crate::types::*;
 use std::time::Duration;
 
-/// Everything the shared code needs from the system. Called only from the worker thread.
+/// Everything the shared code needs from the system. Called only from the worker thread, except that
+/// `history::copy_kept` calls `set_clipboard_text` from the window thread, under the clipboard flag.
 /// A call that cannot get an answer in time gives the careful answer noted beside it.
 pub trait Desktop: Send {
     fn front_target(&self) -> Option<Target>; // None

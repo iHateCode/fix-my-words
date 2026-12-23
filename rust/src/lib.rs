@@ -6,6 +6,8 @@ pub mod commands_window;
 pub mod controller;
 pub mod core;
 pub mod diagnostics;
+pub mod history;
+pub mod history_window;
 pub mod key_store;
 pub mod list;
 pub mod log;

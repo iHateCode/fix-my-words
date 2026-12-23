@@ -1,10 +1,15 @@
 import { Label, Row, Section, Separator, StatusText } from "../form.slint";
 import { GeneralLogin } from "general_login.slint";
 import { Support } from "support.slint";
+import { GeneralHistory } from "general_history.slint";
 
 export component GeneralPage inherits Section {
     in property <string> shortcut;
     in property <string> shortcut-problem;
+    in property <bool> history-shown;
+    in property <bool> history-on;
+    callback history-toggled(bool);
+    callback history-clear();
 
     inset: 0px;
     Row {
@@ -20,4 +25,9 @@ export component GeneralPage inherits Section {
         StatusText { status: { testing: false, ok: false, text: root.shortcut-problem }; }
     }
     if Support.login-shown: GeneralLogin { }
+    if root.history-shown: GeneralHistory {
+        on: root.history-on;
+        toggled(on) => { root.history-toggled(on); }
+        clear => { root.history-clear(); }
+    }
 }

@@ -337,3 +337,34 @@ fn every_focus_ring_has_the_size_of_its_control() {
         assert!(size.width > 20. && size.height == 24., "{size:?}");
     }
 }
+
+#[test]
+fn no_key_reaches_the_page_behind_the_remove_question() {
+    for tabs in 1..=10 {
+        // A thread each, for a new window.
+        let case = move || {
+            let rig = open(Some(OLD));
+            let window = rig.screen.window();
+            window.set_tab(SettingsTab::Ai);
+            window.set_asking(true);
+            let asked = rig.asked.borrow().len();
+            let key = |key: Key| {
+                let text: SharedString = key.into();
+                let window = window.window();
+                window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            };
+            // The card is made, and takes the keys, on the first event.
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+            for _ in 0..tabs {
+                key(Key::Tab);
+            }
+            key(Key::Space);
+            assert!(!window.get_asking(), "{tabs}: a button of the card");
+            assert!(window.get_tab() == SettingsTab::Ai, "{tabs}");
+            assert_eq!(rig.asked.borrow().len(), asked, "{tabs}");
+        };
+        let ran = std::thread::spawn(case).join();
+        assert!(ran.is_ok(), "{tabs}");
+    }
+}

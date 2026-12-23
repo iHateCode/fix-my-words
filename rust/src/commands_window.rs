@@ -13,7 +13,7 @@ use crate::commands_tab::{
     CommandsTab, EXPORT_NAME, FileDialogs, OPEN_MESSAGE, Question, Request, SAVE_DELAY, SaveTimer,
     count_line,
 };
-use crate::core::commands::CommandList;
+use crate::core::commands::{CommandList, FixCommand, built_in, shown_name};
 use crate::core::preferences::Preferences;
 use crate::store::Kept;
 use crate::ui::{CommandDrag, CommandsQuestion, SettingsWindow};
@@ -224,7 +224,7 @@ impl CommandsScreen {
         for (row, command) in list.iter().enumerate() {
             let name: SharedString = match command.name.as_str() {
                 "" => "Untitled".into(),
-                name => name.into(),
+                name => shown_name(name).into(),
             };
             match self.names.row_data(row) {
                 None => self.names.push(name),
@@ -238,7 +238,7 @@ impl CommandsScreen {
         let selected = tab.selected().and_then(|row| Some((row, list.get(row)?)));
         window.set_command_selected(selected.map_or(-1, |(row, _)| row as i32));
         let command = selected.map(|(_, command)| command);
-        let name = command.map_or("", |command| &command.name);
+        let name = command.map_or(String::new(), |command| shown_name(&command.name));
         let instruction = command.map_or("", |command| &command.instruction);
         // Only a different text is set: setting one moves the cursor and forgets undo.
         if window.get_command_name() != name {
@@ -249,9 +249,13 @@ impl CommandsScreen {
         }
         window.set_command_count(count_line(instruction).into());
         window.set_command_instantly(command.is_some_and(|command| command.apply_instantly));
-        window.set_command_built_in(command.is_some_and(|command| command.built_in_id.is_some()));
+        // Only where "Reset to default" has something to give back.
+        window.set_command_built_in(command.is_some_and(|command| {
+            let same = |built_in: &FixCommand| built_in.built_in_id == command.built_in_id;
+            command.built_in_id.is_some() && built_in().iter().any(same)
+        }));
         let stopped = tab.stopped();
-        window.set_commands_enabled(stopped.is_none());
+        window.set_commands_enabled(tab.can_change());
         window.set_commands_stopped(stopped.unwrap_or_default().into());
         let not_saved = if tab.not_saved() {
             "Couldn't save your commands."

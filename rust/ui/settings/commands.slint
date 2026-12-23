@@ -422,12 +422,29 @@ export component CommandsCard {
     callback cancelled();
     public function take-keys() { keys.focus(); }
 
+    // Tab and Shift+Tab go round the card's own buttons: the page behind must not be reached.
+    function step(back: bool) {
+        if back {
+            if no-button.has-focus && root.other != "" { other-button.focus(); }
+            else if no-button.has-focus || other-button.has-focus || root.no == "" { yes-button.focus(); }
+            else { no-button.focus(); }
+        } else {
+            if yes-button.has-focus && root.other != "" { other-button.focus(); }
+            else if (yes-button.has-focus || other-button.has-focus) && root.no != "" { no-button.focus(); }
+            else { yes-button.focus(); }
+        }
+    }
+
     Rectangle { background: #00000050; }
     TouchArea { }       // nothing behind it can be clicked
     keys := FocusScope {
         capture-key-pressed(event) => {
             if event.text == Key.Escape {
                 root.cancelled();
+                return accept;
+            }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                root.step(event.text == Key.Backtab || event.modifiers.shift);
                 return accept;
             }
             reject
@@ -467,20 +484,32 @@ export component CommandsCard {
                 }
                 VerticalLayout {
                     padding-top: 6px;
-                    spacing: 6px;
-                    FormButton {
+                    yes-button := FormButton {
                         text: root.yes;
                         primary: !root.yes-danger;
                         danger: root.yes-danger;
                         clicked => { root.accepted(); }
                     }
-                    if root.other != "": FormButton {
-                        text: root.other;
-                        clicked => { root.other-chosen(); }
+                    // Always made, so that `step` can name them; without words they take no room.
+                    Rectangle {
+                        height: root.other != "" ? 30px : 0px;
+                        visible: root.other != "";
+                        other-button := FormButton {
+                            y: 6px;
+                            width: 100%;
+                            text: root.other;
+                            clicked => { root.other-chosen(); }
+                        }
                     }
-                    if root.no != "": FormButton {
-                        text: root.no;
-                        clicked => { root.cancelled(); }
+                    Rectangle {
+                        height: root.no != "" ? 30px : 0px;
+                        visible: root.no != "";
+                        no-button := FormButton {
+                            y: 6px;
+                            width: 100%;
+                            text: root.no;
+                            clicked => { root.cancelled(); }
+                        }
                     }
                 }
             }

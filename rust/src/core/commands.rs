@@ -1,6 +1,7 @@
 //! The commands: the built-in ones, the person's own, and the file that holds them. The rules are those
 //! of `CommandStore.swift`.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde_json::{Value, json};
@@ -61,13 +62,33 @@ impl Default for CommandList {
     }
 }
 
-/// The commands in a file. None: one of them, or the list, does not have the right shape.
+/// The commands in a file. None: one of them, or the list, does not have the right shape. A repeated id,
+/// as a copied block in a file has, is replaced by a new one, so that each row runs its own command; the
+/// first keeps the id, and so its shortcut.
 fn read_commands(file: &Value) -> Option<Vec<FixCommand>> {
-    file.get("commands")?
+    let mut commands: Vec<FixCommand> = file
+        .get("commands")?
         .as_array()?
         .iter()
         .map(read_command)
-        .collect()
+        .collect::<Option<_>>()?;
+    let mut ids = HashSet::new();
+    for command in &mut commands {
+        if !ids.insert(command.id) {
+            command.id = CommandId(uuid::Uuid::new_v4());
+        }
+    }
+    Some(commands)
+}
+
+/// A name for one line of the screen: each line break is a space. The file keeps the name as it is.
+pub fn shown_name(name: &str) -> String {
+    name.replace("\r\n", " ").replace(
+        [
+            '\n', '\r', '\u{B}', '\u{C}', '\u{85}', '\u{2028}', '\u{2029}',
+        ],
+        " ",
+    )
 }
 
 fn read_command(command: &Value) -> Option<FixCommand> {

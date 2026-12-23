@@ -76,7 +76,7 @@ impl ListScreen {
         *self.rows.borrow_mut() = matching.iter().map(|(_, command)| command.id).collect();
         let rows = matching.iter().map(|(number, command)| CommandRow {
             number: number.map_or(String::new(), |n| n.to_string()).into(),
-            name: command.name.as_str().into(),
+            name: commands::shown_name(&command.name).into(),
         });
         panel.set_rows(ModelRc::new(VecModel::from_iter(rows)));
         panel.invoke_choose(0);

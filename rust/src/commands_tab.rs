@@ -107,8 +107,9 @@ impl Question {
 }
 
 /// The Commands tab. Every change counts at once for the next shortcut press. All but typing is saved at
-/// once. While `stopped` is some, only `select`, `export`, `saved_to`, `close` and `dismiss_alert` do
-/// anything.
+/// once. While `stopped` is some, and while an import is under way (from "Choose File…" or "Export
+/// First…" until the last dialog is answered), only `select`, `export`, `saved_to`, `opened`, `close` and
+/// `dismiss_alert` do anything.
 ///
 /// A command that a delete, reset or import removes loses its shortcut in the settings, and only after
 /// the commands were saved without it. If that save fails, the shortcut stays.
@@ -296,8 +297,7 @@ impl CommandsTab {
         if list[row].built_in_id.is_none() {
             return;
         }
-        // Only this row, should a file have given two commands one id.
-        list[row] = commands::reset_one(&list[row..=row], list[row].id).remove(0);
+        list = commands::reset_one(&list, list[row].id);
         self.replace(list);
     }
 
@@ -416,8 +416,14 @@ impl CommandsTab {
 
     // ---- Within ----
 
-    fn can_change(&self) -> bool {
-        self.stopped().is_none()
+    /// False when saving has stopped, and while an import is under way: the file, once picked, would replace
+    /// an edit made meanwhile, and "Export First…" would not hold it.
+    pub(crate) fn can_change(&self) -> bool {
+        let importing = matches!(
+            self.picking,
+            Some(Picking::Open | Picking::ExportThenImport)
+        );
+        self.stopped().is_none() && !importing
     }
 
     /// Changes the selected command in memory, where the next shortcut press finds it, and starts the wait.
@@ -473,6 +479,8 @@ impl CommandsTab {
     }
 }
 
+const NAME_IN_SENTENCE: usize = 60;
+
 const NOT_A_COMMANDS_FILE: &str =
     "This isn't a Fix My Words commands file, so nothing was imported.";
 
@@ -501,11 +509,23 @@ fn read_import(path: &Path) -> Result<Vec<FixCommand>, String> {
         ),
         CommandFileError::Empty => "This file has no commands, so nothing was imported.".into(),
         CommandFileError::InvalidCommand(name) => {
-            let name = if name.is_empty() { "Untitled" } else { &name };
+            let name = if name.is_empty() {
+                "Untitled".into()
+            } else {
+                short(&commands::shown_name(&name))
+            };
             format!("The command “{name}” has an instruction over 4,000 characters, so nothing was imported.")
         }
         CommandFileError::Unreadable => NOT_A_COMMANDS_FILE.into(),
     })
+}
+
+/// At most `NAME_IN_SENTENCE` characters, so that a long name cannot push "OK" off the window.
+fn short(name: &str) -> String {
+    match name.grapheme_indices(true).nth(NAME_IN_SENTENCE) {
+        Some((end, _)) => format!("{}…", &name[..end]),
+        None => name.into(),
+    }
 }
 
 /// A new file beside the target, then over it, so that a file already there is whole or replaced.

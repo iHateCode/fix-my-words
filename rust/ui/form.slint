@@ -73,6 +73,7 @@ export component FormButton {
     in property <bool> enabled: true;
     in property <bool> primary;
     in property <bool> danger;
+    out property <bool> has-focus: keys.has-focus;
     callback clicked();
 
     height: 24px;

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::core::commands::{CommandId, CommandList, FixCommand};
+use crate::core::commands::{CommandId, CommandList, FixCommand, shown_name};
 use crate::core::{endpoint, failure, session};
 use crate::platform::Desktop;
 use crate::store::Kept;
@@ -223,7 +223,7 @@ enum Shown {
 impl Open {
     fn title(&self) -> String {
         match &self.command {
-            Some(command) => command.name.clone(),
+            Some(command) => shown_name(&command.name),
             None => "Fix My Words".into(),
         }
     }

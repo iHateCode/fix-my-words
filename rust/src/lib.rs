@@ -1,0 +1,16 @@
+//! Fix My Words in Rust, a proof of concept: one app for Mac and Windows.
+
+pub mod app;
+pub mod controller;
+pub mod core;
+pub mod key_store;
+pub mod log;
+pub mod platform;
+pub mod text_flow;
+pub mod types;
+pub mod view;
+
+/// The windows and the tray, generated from `ui/app.slint`.
+pub mod ui {
+    slint::include_modules!();
+}

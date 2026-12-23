@@ -14,7 +14,7 @@ if [ "$(shasum -a 256 < patches/winit-0.30.13-panel.patch)" != "$(cat vendor/win
     echo "vendor/winit was not made from the current patch: move it away and run scripts/fetch-winit.sh" >&2
     exit 1
 fi
-cargo build --release --locked || exit 1
+cargo build --release --locked --example panel_test || exit 1
 swiftc -O test/driver.swift -o "$out/driver" || exit 1
 note "commit $(git rev-parse HEAD)$([ -z "$(git status --porcelain .)" ] || echo ' plus uncommitted changes')"
 touch "$out/started"
@@ -23,7 +23,7 @@ touch "$out/started"
 run() {
     for try in 1 2 3 4 5; do
         log="$out/$2-$3-$4-$try.log"
-        "$out/driver" "$PWD/target/release/panel-poc" "$2" "$3" "$4" > "$log" 2>&1
+        "$out/driver" "$PWD/target/release/examples/panel_test" "$2" "$3" "$4" > "$log" 2>&1
         status=$?
         [ $status -eq 3 ] || break
         note "not run: $2 $3 $4 try $try was cut short"
@@ -49,12 +49,12 @@ run 0 panel software fullscreen
 run 1 ordinary software fullscreen "5 key reaches the panel"                  # control: also appears over full screen, but takes no keys
 
 sleep 10    # macOS writes a crash report a few seconds after the crash
-crashes=$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -name 'panel-poc*' -newer "$out/started" 2>/dev/null)
+crashes=$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -name 'panel_test*' -newer "$out/started" 2>/dev/null)
 if [ -n "$crashes" ]; then
     failed=1
     note "UNEXPECTED: crash reports: $crashes"
 else
-    note "as expected: no crash report for panel-poc"
+    note "as expected: no crash report for panel_test"
 fi
 note "done, $([ $failed -eq 0 ] && echo 'everything as expected' || echo 'NOT everything as expected')"
 exit $failed

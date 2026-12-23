@@ -29,7 +29,7 @@ slint-build = "=1.19.1"
 
 [dev-dependencies]
 i-slint-core = "=1.19.1"      # tests/view.rs reads the visible text back
-tokio = { version = "=1.55.0", features = ["net", "io-util"] }   # examples/stub_openrouter.rs
+tokio = { version = "=1.55.0", features = ["net", "io-util", "test-util"] }   # examples/stub_openrouter.rs; tests of time limits
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }

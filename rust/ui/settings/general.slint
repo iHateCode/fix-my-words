@@ -1,0 +1,20 @@
+import { Label, Row, Section, Separator, StatusText } from "../form.slint";
+
+export component GeneralPage inherits Section {
+    in property <string> shortcut;
+    in property <string> shortcut-problem;
+
+    inset: 0px;
+    Row {
+        label: "Fix the selected text:";
+        Label {
+            text: root.shortcut;
+            horizontal-alignment: right;
+        }
+    }
+    if root.shortcut-problem != "": Separator { }
+    if root.shortcut-problem != "": VerticalLayout {
+        padding: 10px;
+        StatusText { status: { testing: false, ok: false, text: root.shortcut-problem }; }
+    }
+}

@@ -1,0 +1,286 @@
+//! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
+
+mod panel;
+mod shortcuts;
+mod tray;
+
+use std::cell::{Cell, RefCell};
+use std::process;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use slint::{ComponentHandle, Timer};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+
+use crate::controller::{self, Command, Screen, Setup};
+use crate::core::endpoint::{self, Server};
+use crate::core::openrouter::OpenRouter;
+use crate::core::resources;
+use crate::key_store::SystemKeyStore;
+use crate::settings::{self, Keep, Request, Settings};
+use crate::settings_window::SettingsScreen;
+use crate::types::*;
+use crate::ui::{AboutWindow, PanelWindow, SettingsTab};
+use crate::{log, platform, settings_file};
+
+/// The variable that names a stub server. Release builds ignore it.
+const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
+
+struct App {
+    panel: PanelWindow,
+    settings: Rc<SettingsScreen<SystemKeyStore>>,
+    about: AboutWindow,
+    commands: UnboundedSender<Command>,
+    in_use: Arc<AtomicBool>,
+    /// Where the panel is, while it shows.
+    at: RefCell<Option<Rect>>,
+    /// What the panel is placed against.
+    anchor: Cell<Rect>,
+    /// False once the showing panel has been without the keyboard.
+    kept_keyboard: AtomicBool,
+    action: RefCell<Option<Button>>,
+    close_timer: Timer,
+    settle_timer: Timer,
+    quit_timer: Timer,
+}
+
+thread_local! {
+    static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+}
+
+fn app() -> Option<Rc<App>> {
+    APP.with(|app| app.borrow().clone())
+}
+
+/// Runs `act` on the window thread. It does not wait.
+fn on_window_thread(act: impl FnOnce(&App) + Send + 'static) {
+    // This fails only once the event loop has ended, when there is nothing left to show.
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = app() {
+            act(&app);
+        }
+    });
+}
+
+struct WindowScreen;
+
+impl Screen for WindowScreen {
+    fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
+        on_window_thread(move |app| app.show(update, anchor, take_keyboard));
+    }
+    fn hide(&self) {
+        on_window_thread(App::hide);
+    }
+    fn open_settings(&self) {
+        on_window_thread(App::open_settings);
+    }
+    fn quit(&self) {
+        let _ = slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        });
+    }
+}
+
+impl App {
+    fn send(&self, command: Command) {
+        // Fails only if the worker has died. Quit then ends the loop itself.
+        let _ = self.commands.send(command);
+    }
+
+    /// Queues a command that uses the clipboard. A press while it is in use is dropped.
+    fn send_exclusive(&self, command: Command) {
+        if !self.in_use.swap(true, Ordering::SeqCst) {
+            // An old message's timer must not close what this press opens.
+            if matches!(command, Command::Shortcut { .. }) {
+                self.close_timer.stop();
+            }
+            self.send(command);
+        }
+    }
+
+    fn press_action(&self) {
+        let Some(button) = *self.action.borrow() else {
+            return;
+        };
+        if button == Button::Retry {
+            return self.send(Command::Retry);
+        }
+        // Not a Dismiss: that brings the other app forward, over what is about to open.
+        self.hide();
+        match button {
+            Button::OpenSettings => {
+                self.settings.window().set_tab(SettingsTab::Ai); // the key or the model is at fault
+                self.open_settings();
+            }
+            Button::OpenOpenRouter => open_address("https://openrouter.ai/settings/credits"),
+            Button::OpenSystemSettings => open_address(
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+            ),
+            Button::Retry => {}
+        }
+    }
+
+    fn open_settings(&self) {
+        self.settings.open();
+        bring_up(self.settings.window());
+    }
+
+    fn quit(&self) {
+        let command = Command::Quit {
+            had_keyboard: self.had_keyboard(),
+        };
+        if self.commands.send(command).is_err() {
+            let _ = slint::quit_event_loop();
+            return;
+        }
+        // In case the worker is stuck. A read or a paste takes far less.
+        self.quit_timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_secs(10),
+            || {
+                log::event("quit_timed_out", &[]);
+                let _ = slint::quit_event_loop();
+            },
+        );
+    }
+}
+
+/// Opens a fixed address with the system's own handler.
+fn open_address(address: &'static str) {
+    let mut command = if cfg!(target_os = "macos") {
+        process::Command::new("/usr/bin/open")
+    } else {
+        let mut command = process::Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    if command.arg(address).spawn().is_err() {
+        log::event("open_address_failed", &[]);
+    }
+}
+
+fn bring_up(window: &impl ComponentHandle) {
+    if window.show().is_err() {
+        return log::event("window_show_failed", &[]);
+    }
+    platform::focus_window(window.window());
+}
+
+// The callbacks look the app up again, so that no component holds itself alive.
+fn with(act: fn(&App)) -> impl FnMut() + 'static {
+    move || {
+        if let Some(app) = self::app() {
+            act(&app);
+        }
+    }
+}
+
+fn connect(app: &App) {
+    app.panel.on_replace(with(|app| {
+        let had_keyboard = app.had_keyboard();
+        app.send_exclusive(Command::Accept { had_keyboard });
+    }));
+    app.panel.on_copy(with(|app| {
+        let had_keyboard = app.had_keyboard();
+        app.send(Command::Copy { had_keyboard });
+    }));
+    app.panel.on_dismiss(with(|app| {
+        let had_keyboard = app.had_keyboard();
+        app.send(Command::Dismiss { had_keyboard });
+    }));
+    app.panel.on_act(with(App::press_action));
+}
+
+/// Runs a request from Settings on a thread of its own, away from the worker, which may be busy with a fix.
+fn ask_openrouter(server: &Server, request: Request) {
+    let failed = settings::no_answer(&request);
+    let server = server.clone();
+    let thread = std::thread::Builder::new().name("settings".into());
+    let started = thread.spawn(move || {
+        let answer = settings::ask(&server, request);
+        on_window_thread(|app| app.settings.answer(answer));
+    });
+    if started.is_err() {
+        on_window_thread(|app| app.settings.answer(failed));
+    }
+}
+
+/// Joins the screens, tray, shortcut and worker. Returns when the event loop ends.
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    platform::init_backend()?;
+    let value = std::env::var(SERVER_VARIABLE).ok();
+    let server = endpoint::server(value.as_deref(), endpoint::OVERRIDE_ALLOWED);
+    let test_server = matches!(server, Server::Test(_));
+    let models = Arc::new(Mutex::new(resources::models()));
+    let keep = Keep {
+        file: settings_file::path(),
+        models: models.clone(),
+    };
+    let settings_server = server.clone();
+    let settings = SettingsScreen::new(
+        Settings::new(SystemKeyStore, test_server, keep),
+        move |request| ask_openrouter(&settings_server, request),
+        || open_address("https://openrouter.ai/keys"),
+    )?;
+    let (commands, receiver) = unbounded_channel();
+    let in_use = Arc::new(AtomicBool::new(false));
+    let app = Rc::new(App {
+        panel: platform::as_panel(PanelWindow::new)?,
+        settings,
+        about: AboutWindow::new()?,
+        commands,
+        in_use: in_use.clone(),
+        at: RefCell::new(None),
+        anchor: Cell::new(Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        }),
+        kept_keyboard: AtomicBool::new(false),
+        action: RefCell::new(None),
+        close_timer: Timer::default(),
+        settle_timer: Timer::default(),
+        quit_timer: Timer::default(),
+    });
+    let _tray = tray::show()?;
+    connect(&app);
+    APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+
+    // Kept until the end: dropping it gives the shortcut back.
+    let shortcut = shortcuts::register_shortcut();
+    if shortcut.is_err() {
+        log::event("shortcut_taken", &[]);
+        app.open_settings();
+        app.settings.show_shortcut_problem(
+            "The shortcut is already taken by another program, so it does nothing.",
+        );
+    }
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let worker = std::thread::Builder::new()
+        .name("worker".into())
+        .spawn(move || {
+            let setup = Setup {
+                desktop: platform::desktop(),
+                ai: OpenRouter::new(&server),
+                keys: SystemKeyStore,
+                screen: WindowScreen,
+                test_server,
+                in_use,
+                retry_pause: Duration::from_secs(1),
+                models,
+            };
+            runtime.block_on(controller::run(setup, receiver));
+        })?;
+
+    slint::run_event_loop_until_quit()?;
+    // Not joined: after the 10 s limit the worker may still be stuck.
+    drop(worker);
+    APP.with(|slot| slot.borrow_mut().take());
+    Ok(())
+}

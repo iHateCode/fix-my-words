@@ -17,6 +17,49 @@ fn only_the_user_can_open_the_lock_file() {
     assert_eq!(lock.permissions().mode() & 0o777, 0o600);
 }
 
+#[test]
+fn a_folder_that_a_quitting_copy_still_has_is_waited_for() {
+    use fix_my_words_poc::store::Store;
+    use std::time::{Duration, Instant};
+    let folder = std::env::temp_dir().join(format!("fmw-wait-{}", std::process::id()));
+    let open = |patience| Store::open_within(Some(folder.clone()), patience);
+    let first = open(Duration::ZERO).expect("nobody else has the folder");
+
+    let start = Instant::now();
+    assert!(open(Duration::from_millis(200)).is_err(), "still in use");
+    assert!(start.elapsed() >= Duration::from_millis(200));
+
+    let quitting = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(first);
+    });
+    assert!(open(Duration::from_secs(30)).is_ok());
+    assert!(start.elapsed() < Duration::from_secs(20), "it waited on");
+    quitting.join().unwrap();
+}
+
+/// Its disk may be back tomorrow, so the link is not written over.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_missing_place_is_not_a_missing_file() {
+    use fix_my_words_poc::store::{Found, Problem, Store};
+    let folder = std::env::temp_dir().join(format!("fmw-link-{}", std::process::id()));
+    let store = Store::open(Some(folder.clone())).expect("nobody else has the folder");
+    assert!(matches!(store.read("settings.json"), Found::Missing));
+    let link = folder.join("settings.json");
+    // The second one goes through a file as if it were a folder.
+    for place in [
+        folder.join("gone/settings.json"),
+        folder.join("lock/settings.json"),
+    ] {
+        std::os::unix::fs::symlink(&place, &link).unwrap();
+        let (read, problem) = store.load::<Preferences>();
+        assert_eq!(problem, Some(Problem::Unreadable), "{place:?}");
+        assert!(!read.keep_history);
+        std::fs::rename(&link, folder.join("moved")).unwrap();
+    }
+}
+
 // ---- The settings ----
 
 fn damaged(text: &str) -> Preferences {
@@ -77,6 +120,14 @@ fn a_strange_version_is_damage_and_a_higher_one_is_newer() {
             panic!("not newer: {version}");
         };
         assert!(!read.keep_history, "the file does not say that it is on");
+    }
+}
+
+/// This app writes the two together, so the switch's name was damaged, and it may have said "off".
+#[test]
+fn a_file_with_a_version_but_no_history_switch_is_damaged() {
+    for text in [r#"{"version":1}"#, r#"{"version":1,"jeepHistory":false}"#] {
+        assert!(!damaged(text).keep_history, "{text}");
     }
 }
 

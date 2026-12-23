@@ -4,7 +4,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::core::document::{Document, Parsed};
 
@@ -106,6 +106,19 @@ impl Store {
         Ok(Store { folder, lock })
     }
 
+    /// `open`, tried again for as long as `patience`: a copy that is quitting may still have the folder.
+    pub fn open_within(folder: Option<PathBuf>, patience: Duration) -> Result<Store, InUse> {
+        let start = Instant::now();
+        loop {
+            match Store::open(folder.clone()) {
+                Err(InUse) if start.elapsed() < patience => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                done => return done,
+            }
+        }
+    }
+
     fn lock(folder: &Path) -> Result<File, TryLockError> {
         let mut create = DirBuilder::new();
         create.recursive(true);
@@ -133,11 +146,14 @@ impl Store {
         let Some(folder) = &self.folder else {
             return Found::Missing;
         };
-        match fs::read(folder.join(name)) {
+        let path = folder.join(name);
+        match fs::read(&path) {
             Ok(bytes) => String::from_utf8(bytes).map_or(Found::NotText, Found::Text),
-            // NotADirectory: a part of the path is a file, so there is no saved file.
+            // NotADirectory: a part of the path is a file, so there is no saved file. But if the name itself
+            // is there, it is a link to a place that is missing now, perhaps a disk that is not connected.
             Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                    && fs::symlink_metadata(&path).is_err() =>
             {
                 Found::Missing
             }

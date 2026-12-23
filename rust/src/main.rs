@@ -16,7 +16,7 @@ use slint::winit_030::winit::platform::macos::{
     ActivationPolicy, EventLoopBuilderExtMacOS, WindowAttributesExtMacOS,
 };
 use slint::winit_030::{WinitWindowAccessor, winit};
-use slint::{ComponentHandle, LogicalSize};
+use slint::{ComponentHandle, LogicalSize, SetRenderingNotifierError};
 
 slint::slint! {
     #[edition = "1.19"]
@@ -101,11 +101,22 @@ fn show(panel: &Panel, kind: Kind) {
                     | NSWindowCollectionBehavior::FullScreenAuxiliary,
             );
         }
-        if kind == Kind::OrdinaryActivating {
+        if kind != Kind::Ordinary {
+            // Slint's show() does nothing to a panel that is already open, so ask for the keyboard here.
+            // The winit patch keeps this from activating the application when the window is a panel.
             window.focus_window();
         }
     });
     report("shown");
+}
+
+/// Slint may quietly fall back to its software renderer, which is the only one of the two built in
+/// here that refuses a rendering notifier.
+fn renderer_in_use(panel: &Panel) -> &'static str {
+    match panel.window().set_rendering_notifier(|_, _| {}) {
+        Err(SetRenderingNotifierError::Unsupported) => "software",
+        _ => "femtovg",
+    }
 }
 
 fn report_state(panel: &Panel) {
@@ -115,7 +126,8 @@ fn report_state(panel: &Panel) {
     };
     let app = NSApplication::sharedApplication(objc2::MainThreadMarker::from(&*ns));
     report(&format!(
-        "state class={} mask={:#x} level={} key={} visible={} app-active={} size={}x{}",
+        "state renderer={} class={} mask={:#x} level={} key={} visible={} app-active={} size={}x{}",
+        renderer_in_use(panel),
         ns.class().name().to_string_lossy(),
         ns.styleMask().0,
         ns.level(),

@@ -1,6 +1,6 @@
 // Drives panel-poc against a TextEdit document this script creates, and prints one PASS or FAIL per check.
 //   swiftc -O test/driver.swift -o <temp folder>/driver
-//   <driver> <panel-poc binary> <kind> <software|femtovg> <keys|cycles|fullscreen|memory>
+//   <driver> <panel-poc binary> <kind> <software|femtovg> <keys|reopen|cycles|fullscreen|memory>
 // Needs Accessibility permission for the terminal that runs it. It takes over the keyboard for a few
 // seconds, only on an unlocked Mac after 20 seconds without input. If a person touches the keyboard or
 // mouse, or the screen locks, it prints ABORT: treat that run as not run, neither a pass nor a fail.
@@ -8,8 +8,8 @@ import AppKit
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let args = CommandLine.arguments
-guard args.count == 5, ["keys", "cycles", "fullscreen", "memory"].contains(args[4]) else {
-    print("usage: driver <binary> <kind> <renderer> <keys|cycles|fullscreen|memory>"); exit(2)
+guard args.count == 5, ["keys", "reopen", "cycles", "fullscreen", "memory"].contains(args[4]) else {
+    print("usage: driver <binary> <kind> <renderer> <keys|reopen|cycles|fullscreen|memory>"); exit(2)
 }
 let (binary, kind, renderer, mode) = (args[1], args[2], args[3], args[4])
 let original = "alpha bravo charlie delta"
@@ -61,6 +61,19 @@ func ask() -> String {
     tell("state")
     until(1000) { lines().dropFirst(count).contains { $0.contains(" state ") } }
     return lines().dropFirst(count).last { $0.contains(" state ") } ?? "no answer"
+}
+/// The value of one `name=value` in a `state` line.
+func value(_ name: String, in state: String) -> String {
+    state.split(separator: " ").first { $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) } ?? "missing"
+}
+/// Whether the style mask has the non-activating bit, and which renderer Slint is really using.
+func checkState(_ step: String) {
+    let state = ask()
+    print("INFO \(state)")
+    let mask = Int(value("mask", in: state).dropFirst(2), radix: 16) ?? 0
+    let bit = Int(NSWindow.StyleMask.nonactivatingPanel.rawValue)
+    check("\(step) window has the non-activating style", mask & bit != 0, "mask=\(value("mask", in: state))")
+    check("\(step) Slint uses the renderer asked for", value("renderer", in: state) == renderer, value("renderer", in: state))
 }
 func keysSeen(since count: Int) -> [String] {
     lines().dropFirst(count).compactMap { line in line.range(of: " key ").map { String(line[$0.upperBound...]) } }
@@ -188,12 +201,48 @@ func guardInput() {
 let source = CGEventSource(stateID: .privateState)
 let codes: [Character: CGKeyCode] = ["a": 0, "b": 11, "z": 6, "x": 7, "y": 16, "1": 18, "5": 23, "9": 25, "c": 8, "p": 35]
 let (returnKey, escKey, commandKey): (CGKeyCode, CGKeyCode, CGKeyCode) = (36, 53, 55)
-func hold(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
-    if down { guardInput() }
-    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
-    event.flags = flags
-    event.post(tap: .cgSessionEventTap)
-    pause(25)
+/// Holds the modifiers, presses the key and lets go, as a person does. Slint learns that Command is down
+/// from the Command key's own event, and a modifier left down would turn a later click into a Control-click.
+/// Nothing between the first key down and the last key up can stop the driver, so none can be left held.
+/// Returns the time just before the key itself went down.
+@discardableResult func chord(_ modifiers: [(CGKeyCode, CGEventFlags)], _ code: CGKeyCode, gap: UInt32) -> UInt64 {
+    guardInput()
+    var flags: CGEventFlags = []
+    var steps: [(CGKeyCode, Bool, CGEventFlags)] = []
+    for (key, flag) in modifiers { flags.insert(flag); steps.append((key, true, flags)) }
+    steps += [(code, true, flags), (code, false, flags)]
+    for (key, flag) in modifiers.reversed() { flags.remove(flag); steps.append((key, false, flags)) }
+    let events = steps.map { key, down, flags in
+        let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)!
+        event.flags = flags
+        return event
+    }
+    var sent: UInt64 = 0
+    for (index, event) in events.enumerated() {
+        if index == modifiers.count { sent = nowUs() }
+        event.post(tap: .cgSessionEventTap)
+        pause(gap)
+    }
+    return sent
+}
+func modifiersHeld() -> Bool {
+    !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: [.maskControl, .maskAlternate, .maskCommand, .maskShift])
+}
+/// Clicks a point, only if `owner` has the window on top there, and puts the pointer back.
+func click(_ point: CGPoint, ownedBy owner: pid_t) {
+    guardInput()
+    var hit: AXUIElement?, found: pid_t = 0
+    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+    if let hit { AXUIElementGetPid(hit, &found) }
+    guard found == owner else { stop("another window is over the place to click") }
+    let old = CGEvent(source: nil)!.location
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
+        event.flags = []
+        event.post(tap: .cgSessionEventTap)
+        pause(30)
+    }
+    CGWarpMouseCursorPosition(old)
 }
 @discardableResult func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> UInt64 {
     guardInput()
@@ -208,14 +257,7 @@ func hold(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
 }
 /// Presses the shortcut. Returns the microseconds until the window server lists the panel on screen.
 func openPanel() -> UInt64? {
-    guardInput()
-    let sent = nowUs()
-    let flags: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
-    for down in [true, false] {
-        let event = CGEvent(keyboardEventSource: source, virtualKey: codes["p"]!, keyDown: down)!
-        event.flags = flags
-        event.post(tap: .cgSessionEventTap)
-    }
+    let sent = chord([(59, .maskControl), (58, .maskAlternate), (commandKey, .maskCommand)], codes["p"]!, gap: 0)
     guard until(2000, { panelOnScreen() != nil }) else { return nil }
     return nowUs() - sent
 }
@@ -263,6 +305,8 @@ if mode == "memory" {
     press(escKey)
     sleep(3)
     footprint("hidden again")
+    let used = value("renderer", in: ask())
+    check("Slint uses the renderer asked for", used == renderer, used)
 } else if mode == "fullscreen" {
     AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanTrue)
     pause(2500)
@@ -308,7 +352,7 @@ if mode == "memory" {
     print("INFO before opening:\(ask())")
     guard openPanel() != nil else { stop("the panel did not open") }
     pause(150)
-    print("INFO \(ask())")
+    checkState("1")
     stillActive("1 TextEdit active, selection kept")
     let isPanel = kind == "panel"
     let clipboard = NSPasteboard.general.changeCount
@@ -318,10 +362,7 @@ if mode == "memory" {
     var expected = ["a", "b", "z", "1", "5", "9", "Return"]
     // Cmd+C goes out only when the panel is the one expected to get it, so a control run cannot touch the clipboard.
     if isPanel {
-        // Slint learns that Command is down from the Command key's own event, so press it as a person does.
-        hold(commandKey, true, .maskCommand)
-        press(codes["c"]!, .maskCommand)
-        hold(commandKey, false, [])
+        chord([(commandKey, .maskCommand)], codes["c"]!, gap: 25)
         expected.append("Cmd+c")
     }
     pause(100)
@@ -332,12 +373,38 @@ if mode == "memory" {
         mark = lines().count
         press(escKey)
         check("2 Esc reaches the panel", keysSeen(since: mark) == ["Esc"] && until(500) { panelOnScreen() == nil }, "\(keysSeen(since: mark)), panel off screen")
+        check("2 no modifier key is left held", !modifiersHeld(), "session modifier flags")
         // 3
         stillActive("3 TextEdit still active after Esc")
         for key in "xyz" { press(codes[key]!) }
         pause(100)
         check("3 typing goes to TextEdit without a click", text() == "alpha xyz charlie delta", "\"\(text())\"")
     }
+} else if mode == "reopen" {
+    // 7: the shortcut on an open panel that has lost the keyboard to the document
+    var corner = CGPoint(x: 60, y: 480), size = CGSize(width: 500, height: 300)
+    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &corner)!)
+    AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+    guard openPanel() != nil else { stop("the panel did not open") }
+    pause(150)
+    checkState("7")
+    click(CGPoint(x: corner.x + 250, y: corner.y + 200), ownedBy: textEdit.processIdentifier)
+    pause(150)
+    let lost = ask()
+    check("7 a click in the document takes the keyboard from the panel", value("key", in: lost) == "false" && panelOnScreen() != nil, "key=\(value("key", in: lost)), panel still on screen: \(panelOnScreen() != nil)")
+    resetText()
+    press(codes["x"]!)
+    until(1000) { text() != original }
+    check("7 typing then goes to the document", text() == "alpha x charlie delta", "\"\(text())\"")
+    resetText()
+    let mark = lines().count
+    _ = openPanel()
+    pause(150)
+    stillActive("7 TextEdit still active after the second shortcut")
+    press(codes["b"]!)
+    until(1000) { text() != original }      // long enough for a key that goes to the document to show there
+    check("7 the second shortcut gives the panel the keyboard", keysSeen(since: mark) == ["b"], "\(keysSeen(since: mark))")
+    check("7 document unchanged", text() == original, "\"\(text())\"")
 } else {
     // 4: cycles
     var mark = 0
@@ -364,20 +431,13 @@ if mode == "memory" {
     let before = panelOnScreen()?.size ?? .zero
     tell("grow")
     let grew = until(1000) { (panelOnScreen()?.height ?? 0) > before.height + 100 }
-    print("INFO \(ask())")
+    checkState("4 after resize:")
     check("4 panel resized while open", grew, "\(before) to \(panelOnScreen()?.size ?? .zero)")
     mark = lines().count
     press(codes["b"]!)
     stillActive("4 TextEdit still active after resize")
     if let bounds = panelOnScreen() {
-        guardInput()
-        let old = CGEvent(source: nil)!.location
-        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: bounds.midX, y: bounds.midY), mouseButton: .left)!
-                .post(tap: .cgSessionEventTap)
-            pause(30)
-        }
-        CGWarpMouseCursorPosition(old)
+        click(CGPoint(x: bounds.midX, y: bounds.midY), ownedBy: app.processIdentifier)
     }
     stillActive("4 TextEdit still active after a click on the panel")
     press(codes["z"]!)

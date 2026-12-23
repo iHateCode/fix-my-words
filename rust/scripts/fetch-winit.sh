@@ -13,5 +13,6 @@ curl -fsSL -o "$tmp/winit.crate" "https://static.crates.io/crates/winit/winit-$v
 echo "$sha256  $tmp/winit.crate" | shasum -a 256 -c -
 tar -xzf "$tmp/winit.crate" -C "$tmp"
 patch -f -d "$tmp/winit-$version" -p1 < "patches/winit-$version-panel.patch"
+shasum -a 256 < "patches/winit-$version-panel.patch" > "$tmp/winit-$version/.panel-patch-sha256"
 mkdir -p vendor
 mv "$tmp/winit-$version" vendor/winit

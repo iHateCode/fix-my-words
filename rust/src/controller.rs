@@ -1,8 +1,8 @@
 //! Joins reading, fixing and pasting. It runs on the worker thread, over the three traits, and asks the
 //! window thread for what it needs through `Screen`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -45,6 +45,8 @@ pub struct Setup<A, K, S> {
     /// The "clipboard in use" flag. The window thread sets it; only this side clears it.
     pub in_use: Arc<AtomicBool>,
     pub retry_pause: Duration,
+    /// The models chosen in Settings. Read when a fix starts.
+    pub models: Arc<Mutex<Models>>,
 }
 
 /// Returns after `Quit`, or when the sender is dropped.
@@ -167,7 +169,12 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             key: Some(key),
             selection,
             instruction: resources::proofread_instruction(),
-            models: resources::models(),
+            models: self
+                .setup
+                .models
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             quiet_retry,
             retry_pause: self.setup.retry_pause,
         }

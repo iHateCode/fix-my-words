@@ -8,8 +8,8 @@ use tokio::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::core::endpoint::Server;
-use crate::core::{prompt, resources};
-use crate::types::{Ai, AiError, Ask};
+use crate::core::{catalogue, prompt, resources};
+use crate::types::{Ai, AiError, ApiKey, Ask};
 
 /// The only address a real key is ever sent to.
 pub const OPENROUTER_BASE: &str = "https://openrouter.ai/api/v1";
@@ -21,9 +21,12 @@ const MAX_ERROR_BODY: usize = 8_192;
 const MAX_REASON_CHARS: usize = 200;
 /// Longest line that is kept while waiting for its end.
 const MAX_LINE: usize = 1024 * 1024;
+/// The model list is about half a megabyte today.
+const MAX_MODEL_LIST: usize = 16 * 1024 * 1024;
 
 pub struct OpenRouter {
     client: reqwest::Client,
+    base: reqwest::Url,
     endpoint: reqwest::Url,
 }
 
@@ -44,8 +47,41 @@ impl OpenRouter {
         };
 
         let client = builder.build().expect("HTTP client configuration is valid");
-        let endpoint = completions_url(&base);
-        OpenRouter { client, endpoint }
+        let endpoint = url(&base, &["chat", "completions"]);
+        OpenRouter {
+            client,
+            base,
+            endpoint,
+        }
+    }
+
+    /// Asks OpenRouter about a key. `GET /key` answers 200 for one that works.
+    pub async fn check_key(&self, key: &ApiKey) -> Result<(), AiError> {
+        let request = self
+            .client
+            .get(url(&self.base, &["key"]))
+            .header(AUTHORIZATION, bearer(key)?);
+        get(request, Instant::now() + TOTAL_TIMEOUT).await?;
+        Ok(())
+    }
+
+    /// The model list. It is public, so no key goes with the request.
+    pub async fn models(&self) -> Result<Vec<catalogue::Model>, AiError> {
+        let deadline = Instant::now() + TOTAL_TIMEOUT;
+        let request = self.client.get(url(&self.base, &["models"]));
+        let mut response = get(request, deadline).await?;
+        let mut data = Vec::new();
+        while let Some(chunk) = with_timeout(deadline, TOTAL_TIMEOUT, response.chunk())
+            .await?
+            .map_err(map_reqwest_error)?
+        {
+            if data.len() + chunk.len() > MAX_MODEL_LIST {
+                return Err(AiError::BadResponse);
+            }
+            data.extend_from_slice(&chunk);
+        }
+        let text = std::str::from_utf8(&data).map_err(|_| AiError::BadResponse)?;
+        catalogue::parse_models(text).map_err(|_| AiError::BadResponse)
     }
 }
 
@@ -58,10 +94,7 @@ impl Ai for OpenRouter {
             return Err(AiError::NoKey);
         }
 
-        let mut auth = HeaderValue::from_str(&format!("Bearer {}", key.expose()))
-            .map_err(|_| AiError::Unauthorized)?;
-        auth.set_sensitive(true);
-
+        let auth = bearer(key)?;
         let body = serde_json::to_vec(&ChatRequest {
             model: &ask.model.id,
             messages: [
@@ -138,16 +171,36 @@ async fn error_message(
         .and_then(|parsed| parsed.error.message))
 }
 
-fn completions_url(base: &reqwest::Url) -> reqwest::Url {
-    let mut url = base.clone();
-    {
-        let mut segments = url
-            .path_segments_mut()
-            .expect("HTTP(S) URL always supports path segments");
-        segments.pop_if_empty();
-        segments.push("chat");
-        segments.push("completions");
+fn bearer(key: &ApiKey) -> Result<HeaderValue, AiError> {
+    let mut auth = HeaderValue::from_str(&format!("Bearer {}", key.expose()))
+        .map_err(|_| AiError::Unauthorized)?;
+    auth.set_sensitive(true);
+    Ok(auth)
+}
+
+/// Sends a request that needs no reading of an error's words: any status but 200 is an error.
+async fn get(
+    request: reqwest::RequestBuilder,
+    deadline: Instant,
+) -> Result<reqwest::Response, AiError> {
+    let response = with_timeout(deadline, TOTAL_TIMEOUT, request.send())
+        .await?
+        .map_err(map_reqwest_error)?;
+    match response.status().as_u16() {
+        200 => Ok(response),
+        401 => Err(AiError::Unauthorized),
+        402 => Err(AiError::OutOfCredit),
+        429 => Err(AiError::RateLimited),
+        other => Err(AiError::Server(other)),
     }
+}
+
+fn url(base: &reqwest::Url, path: &[&str]) -> reqwest::Url {
+    let mut url = base.clone();
+    url.path_segments_mut()
+        .expect("HTTP(S) URL always supports path segments")
+        .pop_if_empty()
+        .extend(path);
     url
 }
 

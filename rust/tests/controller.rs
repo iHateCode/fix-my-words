@@ -297,6 +297,7 @@ struct Start {
     keys: FakeKeyStore,
     test_server: bool,
     on_send: Hook,
+    models: Arc<Mutex<Models>>,
 }
 
 fn start() -> Start {
@@ -307,6 +308,7 @@ fn start() -> Start {
         keys,
         test_server: false,
         on_send: Box::new(|_, _, _| {}),
+        models: Arc::new(Mutex::new(resources::models())),
     }
 }
 
@@ -341,6 +343,7 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
         test_server: start.test_server,
         in_use: in_use.clone(),
         retry_pause: Duration::ZERO,
+        models: start.models.clone(),
     };
     let rig = Rig {
         desktop: start.desktop,
@@ -819,6 +822,33 @@ async fn retry_tries_the_main_model_once_and_then_the_backup() {
         assert!(state.requests.len() == 5);
         assert!(state.requests[3].model == models.primary);
         assert!(state.requests[4].model == models.backup);
+    })
+    .await;
+}
+
+/// Chosen after the app started, so each fix must look again.
+#[tokio::test(flavor = "current_thread")]
+async fn the_next_fix_uses_the_models_chosen_in_settings() {
+    let start = start();
+    let models = start.models.clone();
+    with(start, async |rig| {
+        let chosen = |id: &str, effort: Option<&str>| Model {
+            id: id.into(),
+            effort: effort.map(Into::into),
+        };
+        *models.lock().unwrap() = Models {
+            primary: chosen("a/main", Some("high")),
+            backup: chosen("b/backup", None),
+        };
+        for _ in 0..2 {
+            rig.fail(AiError::RateLimited);
+        }
+        rig.ok("the cat");
+        rig.press(false);
+        rig.review(0).await;
+        let state = rig.ai.state();
+        assert!(state.requests[0].model == chosen("a/main", Some("high")));
+        assert!(state.requests.last().unwrap().model == chosen("b/backup", None));
     })
     .await;
 }

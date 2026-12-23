@@ -28,6 +28,7 @@ unicode-segmentation = "=1.14.0"
 slint-build = "=1.19.1"
 
 [dev-dependencies]
+i-slint-backend-testing = "=1.19.1"      # tests/settings_window.rs presses the buttons
 i-slint-core = "=1.19.1"      # tests/view.rs reads the visible text back
 tokio = { version = "=1.55.0", features = ["net", "io-util", "test-util"] }   # examples/stub_openrouter.rs; tests of time limits
 

@@ -1,5 +1,6 @@
 //! Core proofreading logic: shared prompts, cleanup, word diff, OpenRouter client, and retry session.
 
+pub mod catalogue;
 pub mod diff;
 pub mod endpoint;
 pub mod failure;

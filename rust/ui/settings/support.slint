@@ -1,0 +1,15 @@
+// What the General tab shows of "Start at login" and the diagnostics. src/start_window.rs fills it.
+export global Support {
+    in property <bool> login-shown;            // false: no "Start at login" row
+    in property <bool> login-on;               // the switch labelled "Start at login"
+    in property <bool> login-needs-approval;   // shows "Allow Fix My Words in System Settings → General → Login Items."
+    in property <string> login-error;          // empty: none
+    callback login-toggled(bool);
+
+    in property <bool> diagnostics-shown;      // false: no diagnostics part
+    in property <bool> log-folder-shown;       // false: no "Open log folder"
+    // Shows "Diagnostics copied. They hold no key, text or history."
+    in property <bool> diagnostics-copied;
+    callback copy-diagnostics();               // the button "Copy diagnostics"
+    callback open-log-folder();                // the button "Open log folder"
+}

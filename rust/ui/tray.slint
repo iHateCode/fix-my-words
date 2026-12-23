@@ -31,6 +31,8 @@ export component AboutWindow inherits Window {
     // The title bar on Windows. A Mac window shows none.
     icon: @image-url("../assets/window-icon.png");
     preferred-width: 340px;
+    // The app's version. The window shows it and the app's licence, MIT, beside Slint's credit.
+    in property <string> version;
 
     VerticalLayout {
         padding: 16px;

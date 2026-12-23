@@ -1,0 +1,11 @@
+// The first-start window that explains the Mac's permission: `PermissionView` of the Mac app. Made only when
+// the permission is missing, and dropped when it closes. Cmd+W and Esc close it.
+export component PermissionWindow inherits Window {
+    // The button "Open System Settings", also pressed by Return.
+    callback open-system-settings();
+    // Esc or Cmd+W.
+    callback dismissed();
+
+    title: "Fix My Words";
+    preferred-width: 440px;
+}

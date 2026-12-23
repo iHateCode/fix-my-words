@@ -5,11 +5,13 @@ mod clipboard;
 mod files;
 mod icon;
 mod keys;
+mod start;
 mod text;
 mod window;
 
 pub use files::*;
 pub use icon::*;
+pub use start::*;
 pub use window::*;
 
 use std::sync::mpsc;

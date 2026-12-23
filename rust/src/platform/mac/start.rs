@@ -31,6 +31,13 @@ impl System for MacSystem {
         // SAFETY: a plain question about this process.
         unsafe { AXIsProcessTrusted() }
     }
+    fn bundle_name(&self) -> Option<String> {
+        running_bundle()?
+            .objectForInfoDictionaryKey(ns_string!("CFBundleName"))?
+            .downcast::<NSString>()
+            .ok()
+            .map(|name| name.to_string())
+    }
     fn ask_for_permission(&self) {
         // SAFETY: a constant that the system sets before any of our code runs.
         let prompt = unsafe { kAXTrustedCheckOptionPrompt };
@@ -95,11 +102,18 @@ impl System for MacSystem {
 /// `SMAppService.mainApp`. None outside an `.app` bundle, so that a build run from the terminal never
 /// becomes a login item, and on a macOS without the class.
 fn main_app_service() -> Option<Retained<AnyObject>> {
-    let path = NSBundle::mainBundle().bundlePath().to_string();
-    if !path.ends_with(".app") {
-        return None;
-    }
+    running_bundle()?;
     let class = AnyClass::get(c"SMAppService")?;
     // SAFETY: a class method that returns an object.
     unsafe { msg_send![class, mainAppService] }
+}
+
+/// The `.app` bundle that this program runs from. None for a build run from the terminal.
+fn running_bundle() -> Option<Retained<NSBundle>> {
+    let bundle = NSBundle::mainBundle();
+    bundle
+        .bundlePath()
+        .to_string()
+        .ends_with(".app")
+        .then_some(bundle)
 }

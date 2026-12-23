@@ -22,6 +22,10 @@ pub enum LoginItem {
 pub trait System {
     /// May the app read and paste in other apps? Asks macOS each time and shows nothing. Windows: true.
     fn may_read_other_apps(&self) -> bool;
+    /// The name of the running `.app` bundle, which System Settings lists. None outside a bundle.
+    fn bundle_name(&self) -> Option<String> {
+        None
+    }
     /// macOS's own question, which also adds the app to the list in System Settings.
     fn ask_for_permission(&self);
     /// Opens System Settings at Privacy & Security, Accessibility.
@@ -38,6 +42,13 @@ pub trait System {
     fn copy_text(&self, text: &str) -> bool;
     /// Shows the folder in the file manager. False: it failed.
     fn open_folder(&self, folder: &Path) -> bool;
+}
+
+/// The name by which the permission window says macOS lists this app.
+pub fn shown_name(bundle_name: Option<&str>) -> &str {
+    bundle_name
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Fix My Words")
 }
 
 /// What the app must do next about the permission window.

@@ -7,6 +7,8 @@ export component PermissionWindow inherits Window {
     callback open-system-settings();
     // Esc or Cmd+W.
     callback dismissed();
+    // The name under which macOS lists the running app.
+    in property <string> app-name: "Fix My Words";
 
     title: "Fix My Words";
     // The title bar on Windows. A Mac window shows none.
@@ -45,7 +47,7 @@ export component PermissionWindow inherits Window {
                 wrap: word-wrap;
             }
             Label {
-                text: "Turn on Fix My Words in System Settings → Privacy & Security → Accessibility. This window closes by itself once it's on.";
+                text: "Turn on " + root.app-name + " in System Settings → Privacy & Security → Accessibility. This window closes by itself once it's on.";
                 color: Look.faint;
                 wrap: word-wrap;
             }

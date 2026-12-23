@@ -294,6 +294,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let in_use = Arc::new(AtomicBool::new(false));
     let panel = platform::as_panel(PanelWindow::new)?;
     let start = start::Start::new(
+        platform::start_system().into(),
         settings.window(),
         store.folder().map(Path::to_path_buf),
         models.clone(),

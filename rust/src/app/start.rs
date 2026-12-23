@@ -11,11 +11,11 @@ use slint::{CloseRequestResponse, ComponentHandle, PlatformError, Timer};
 use super::{App, app, bring_up};
 use crate::diagnostics::{self, Facts};
 use crate::key_store::SystemKeyStore;
-use crate::start::{CHECK_EVERY, PermissionGate, Step, System, open_system_settings};
+use crate::log;
+use crate::start::{CHECK_EVERY, PermissionGate, Step, System, open_system_settings, shown_name};
 use crate::start_window::SupportScreen;
 use crate::types::{KeyStore, Models};
 use crate::ui::{PermissionWindow, SettingsWindow};
-use crate::{log, platform};
 
 pub(super) struct Start {
     system: Rc<dyn System>,
@@ -31,13 +31,13 @@ pub(super) fn key_stored() -> bool {
 
 impl Start {
     pub(super) fn new(
+        system: Rc<dyn System>,
         settings: &SettingsWindow,
         folder: Option<PathBuf>,
         models: Arc<Mutex<Models>>,
         test_server: bool,
         in_use: Arc<AtomicBool>,
     ) -> Start {
-        let system: Rc<dyn System> = platform::start_system().into();
         let os = system.clone();
         let support = SupportScreen::new(settings, system.clone(), folder, in_use, move || {
             let models = models
@@ -76,6 +76,7 @@ impl Start {
 
     fn show(&self) -> Result<(), PlatformError> {
         let window = PermissionWindow::new()?;
+        window.set_app_name(shown_name(self.system.bundle_name().as_deref()).into());
         window.on_open_system_settings(|| {
             if let Some(app) = app() {
                 open_system_settings(&*app.start.system);
@@ -90,28 +91,45 @@ impl Start {
         *self.window.borrow_mut() = Some(window);
         self.check
             .start(slint::TimerMode::Repeated, CHECK_EVERY, || {
-                let Some(app) = app() else { return };
-                let granted = app.start.system.may_read_other_apps();
-                let step = app.start.gate.borrow_mut().tick(granted);
-                if step == Step::ClosePermission {
+                if app().is_some_and(|app| app.start.granted_now()) {
                     close_later();
                 }
             });
         Ok(())
+    }
+
+    /// At the app's start. Shows the window if the permission is missing; Settings waits for it to close.
+    fn ask(&self, key_missing: bool) {
+        let granted = self.system.may_read_other_apps();
+        let step = self.gate.borrow_mut().start(granted, key_missing);
+        if step == Step::ShowPermission && self.show().is_err() {
+            log::event("permission_window_not_shown", &[]);
+        }
+    }
+
+    /// True once: the open window must close.
+    fn granted_now(&self) -> bool {
+        let granted = self.system.may_read_other_apps();
+        self.gate.borrow_mut().tick(granted) == Step::ClosePermission
+    }
+
+    /// Closes and drops the window and stops the looking. `OpenSettings` if Settings must open now.
+    fn close(&self) -> Step {
+        let Some(window) = self.window.borrow_mut().take() else {
+            return Step::Nothing;
+        };
+        self.check.stop();
+        let _ = window.hide();
+        self.gate.borrow_mut().closed()
     }
 }
 
 /// Later, because the window cannot be dropped inside its own callback.
 fn close_later() {
     let _ = slint::invoke_from_event_loop(|| {
-        let Some(app) = app() else { return };
-        let Some(window) = app.start.window.borrow_mut().take() else {
-            return;
-        };
-        app.start.check.stop();
-        let _ = window.hide();
-        let step = app.start.gate.borrow_mut().closed();
-        if step == Step::OpenSettings {
+        if let Some(app) = app()
+            && app.start.close() == Step::OpenSettings
+        {
             app.open_settings();
         }
     });
@@ -120,10 +138,76 @@ fn close_later() {
 impl App {
     /// At the app's start.
     pub(super) fn ask_for_permission(&self, key_missing: bool) {
-        let granted = self.start.system.may_read_other_apps();
-        let step = self.start.gate.borrow_mut().start(granted, key_missing);
-        if step == Step::ShowPermission && self.start.show().is_err() {
-            log::event("permission_window_not_shown", &[]);
+        self.start.ask(key_missing);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::path::Path;
+
+    use super::*;
+    use crate::core::resources;
+    use crate::start::LoginItem;
+
+    /// Only the permission changes.
+    #[derive(Default)]
+    struct Made {
+        granted: Cell<bool>,
+    }
+
+    impl System for Made {
+        fn may_read_other_apps(&self) -> bool {
+            self.granted.get()
         }
+        fn ask_for_permission(&self) {}
+        fn open_permission_page(&self) {}
+        fn login_item(&self) -> LoginItem {
+            LoginItem::Off
+        }
+        fn set_login_item(&self, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn os_version(&self) -> String {
+            String::new()
+        }
+        fn can_share_diagnostics(&self) -> bool {
+            false
+        }
+        fn copy_text(&self, _: &str) -> bool {
+            false
+        }
+        fn open_folder(&self, _: &Path) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn the_permission_window_comes_first_then_settings_and_the_looking_stops() {
+        i_slint_backend_testing::init_no_event_loop();
+        let system = Rc::new(Made::default());
+        let settings = SettingsWindow::new().unwrap();
+        let start = Start::new(
+            system.clone(),
+            &settings,
+            None,
+            Arc::new(Mutex::new(resources::models())),
+            true,
+            Arc::default(),
+        );
+
+        start.ask(true);
+        assert!(start.window.borrow().is_some());
+        assert!(start.check.running());
+        assert!(!start.granted_now());
+
+        system.granted.set(true);
+        assert!(start.granted_now());
+        assert!(!start.granted_now());
+        assert_eq!(start.close(), Step::OpenSettings);
+        assert!(start.window.borrow().is_none());
+        assert!(!start.check.running());
+        assert_eq!(start.close(), Step::Nothing);
     }
 }

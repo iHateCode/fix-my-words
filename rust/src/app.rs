@@ -450,7 +450,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let app = Rc::new(App {
-        panel: PanelWindow::new()?,
+        panel: platform::as_panel(PanelWindow::new)?,
         settings: SettingsWindow::new()?,
         about: AboutWindow::new()?,
         commands,

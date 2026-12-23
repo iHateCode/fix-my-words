@@ -59,11 +59,15 @@ pub(super) struct Boxes {
 // thread that owns this value does.
 unsafe impl Send for Boxes {}
 
+/// The app did not answer in time. That is not the same as "there is no such thing".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct NoAnswer;
+
 #[derive(Clone)]
 struct TextBox {
     pid: i32,
     chromium: bool,
-    element: Option<CFRetained<AXUIElement>>,
+    element: Result<Option<CFRetained<AXUIElement>>, NoAnswer>,
     window: Option<i64>,
     title: Option<String>, // can hold private text: never logged
 }
@@ -82,10 +86,10 @@ impl Boxes {
         }
         let limit = Limit::start();
         let mut found = focus(&limit, app.pid);
-        if found.element.is_none() {
+        if !matches!(found.element, Ok(Some(_))) {
             // SAFETY: a plain call on an element made here.
             let element = unsafe { AXUIElement::new_application(app.pid) };
-            limit.attribute(&element, "AXRole");
+            let _ = limit.attribute(&element, "AXRole");
             sleep(NUDGE);
             found = focus(&limit, app.pid);
         }
@@ -121,16 +125,19 @@ impl Boxes {
 
     pub(super) fn read(&self, target: Target) -> DirectRead {
         let Some(TextBox {
-            chromium,
-            element: Some(element),
-            ..
+            chromium, element, ..
         }) = self.get(target)
         else {
             return DirectRead::Unavailable;
         };
+        let element = match element {
+            Ok(Some(element)) => element,
+            Ok(None) => return DirectRead::Unavailable,
+            Err(NoAnswer) => return DirectRead::Password, // it may be one, so it is treated as one
+        };
         let limit = Limit::start();
         // Before anything else, so a password box in a Chromium app is not copied either.
-        if limit.string(&element, "AXSubrole").as_deref() == Some("AXSecureTextField") {
+        if may_be_password(limit.string(&element, "AXSubrole")) {
             return DirectRead::Password;
         }
         if chromium {
@@ -145,7 +152,10 @@ impl Boxes {
     pub(super) fn anchor(&self, target: Target) -> Rect {
         self.get(target)
             .filter(|found| !found.chromium)
-            .and_then(|found| selection_bounds(&Limit::start(), found.element.as_deref()?))
+            .and_then(|found| {
+                let element = found.element.ok()??;
+                selection_bounds(&Limit::start(), &element)
+            })
             .unwrap_or_else(pointer)
     }
 
@@ -177,10 +187,13 @@ impl Boxes {
         let Some(wanted) = self.get(target) else {
             return false;
         };
-        let Some(Some(app)) = on_window_thread(front_app) else {
-            return false;
+        let pid = wanted.pid;
+        let in_front = || {
+            on_window_thread(move || front_app().is_some_and(|app| app.pid == pid)) == Some(true)
         };
-        app.pid == wanted.pid && focus(&Limit::start(), app.pid).is_same(&wanted)
+        // The app names its own box even when it is no longer in front, and can take its time about it.
+        // So which app is in front is asked again, last.
+        in_front() && focus(&Limit::start(), pid).is_same(&wanted) && in_front()
     }
 
     fn is_chromium(&self, app: &FrontApp) -> bool {
@@ -205,13 +218,16 @@ impl Boxes {
 }
 
 impl TextBox {
-    /// The same element, or else the same window and title. If neither can be checked, it is not.
+    /// The same element, or else the same window and title. If neither can be checked, it is not. Window and
+    /// title are for apps that have no box to name, not for one that was too slow to name it.
     fn is_same(&self, other: &TextBox) -> bool {
         if self.pid != other.pid {
             return false;
         }
-        if let (Some(a), Some(b)) = (&self.element, &other.element) {
-            return a == b;
+        match (&self.element, &other.element) {
+            (Err(NoAnswer), _) | (_, Err(NoAnswer)) => return false,
+            (Ok(Some(a)), Ok(Some(b))) => return a == b,
+            _ => {}
         }
         self.window.is_some()
             && self.title.is_some()
@@ -237,13 +253,13 @@ fn front_app() -> Option<FrontApp> {
 fn focus(limit: &Limit, pid: i32) -> TextBox {
     // SAFETY: a plain call. An app that has gone gives an element that answers nothing.
     let app = unsafe { AXUIElement::new_application(pid) };
-    let window = limit.element(&app, "AXFocusedWindow");
+    let window = limit.element(&app, "AXFocusedWindow").ok().flatten();
     TextBox {
         pid,
         chromium: false,
         element: limit.element(&app, "AXFocusedUIElement"),
         window: front_window(pid),
-        title: window.and_then(|window| limit.string(&window, "AXTitle")),
+        title: window.and_then(|window| limit.string(&window, "AXTitle").ok()?),
     }
 }
 
@@ -267,13 +283,20 @@ fn front_window(pid: i32) -> Option<i64> {
 
 /// The selected text, or else the whole text cut to the selected range.
 fn selected_text(limit: &Limit, element: &AXUIElement) -> Option<String> {
-    if let Some(text) = limit.string(element, "AXSelectedText")
+    if let Ok(Some(text)) = limit.string(element, "AXSelectedText")
         && !text.is_empty()
     {
         return Some(text);
     }
     let range = selected_range(limit, element)?;
-    cut(&limit.string(element, "AXValue")?, range)
+    cut(&limit.string(element, "AXValue").ok()??, range)
+}
+
+fn may_be_password(subrole: Result<Option<String>, NoAnswer>) -> bool {
+    match subrole {
+        Ok(subrole) => subrole.as_deref() == Some("AXSecureTextField"),
+        Err(NoAnswer) => true,
+    }
 }
 
 /// Accessibility counts in UTF-16 units. None if the range does not fit the text.
@@ -285,7 +308,7 @@ fn cut(text: &str, range: CFRange) -> Option<String> {
 }
 
 fn selected_range(limit: &Limit, element: &AXUIElement) -> Option<CFRange> {
-    let value = limit.attribute(element, "AXSelectedTextRange")?;
+    let value = limit.attribute(element, "AXSelectedTextRange").ok()??;
     let mut range = CFRange {
         location: 0,
         length: 0,
@@ -305,16 +328,18 @@ fn selection_bounds(limit: &Limit, element: &AXUIElement) -> Option<Rect> {
     let mut range = selected_range(limit, element)?;
     // SAFETY: the pointer is to a CFRange, as the type says, and it is copied during the call.
     let range = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast()) }?;
-    let value = limit.ask(|answer| {
-        // SAFETY: `answer` is valid for one pointer, and the attribute takes a range.
-        unsafe {
-            element.copy_parameterized_attribute_value(
-                &CFString::from_static_str("AXBoundsForRange"),
-                &range,
-                answer,
-            )
-        }
-    })?;
+    let value = limit
+        .ask(|answer| {
+            // SAFETY: `answer` is valid for one pointer, and the attribute takes a range.
+            unsafe {
+                element.copy_parameterized_attribute_value(
+                    &CFString::from_static_str("AXBoundsForRange"),
+                    &range,
+                    answer,
+                )
+            }
+        })
+        .ok()??;
     let mut bounds = CGRect::ZERO;
     let place = NonNull::from(&mut bounds).cast();
     // SAFETY: `place` points at a CGRect, the type that is asked for; any other type gives false.
@@ -323,11 +348,21 @@ fn selection_bounds(limit: &Limit, element: &AXUIElement) -> Option<Rect> {
             .downcast_ref::<AXValue>()?
             .value(AXValueType::CGRect, place)
     };
-    (found && (bounds.size.width > 0. || bounds.size.height > 0.)).then(|| Rect {
-        x: bounds.origin.x.round() as i32,
-        y: bounds.origin.y.round() as i32,
-        width: bounds.size.width.round() as i32,
-        height: bounds.size.height.round() as i32,
+    if found { on_a_screen(bounds) } else { None }
+}
+
+/// None for an empty rectangle, and for one that no screen could hold: some apps give endless ones.
+fn on_a_screen(bounds: CGRect) -> Option<Rect> {
+    let (x, y) = (bounds.origin.x, bounds.origin.y);
+    let (width, height) = (bounds.size.width, bounds.size.height);
+    let sensible = [x, y, width, height]
+        .iter()
+        .all(|number| number.abs() < 100_000.); // false for "not a number" too
+    (sensible && width >= 0. && height >= 0. && width + height > 0.).then(|| Rect {
+        x: x.round() as i32,
+        y: y.round() as i32,
+        width: width.round() as i32,
+        height: height.round() as i32,
     })
 }
 
@@ -352,36 +387,47 @@ impl Limit {
     fn ask(
         &self,
         question: impl FnOnce(NonNull<*const CFType>) -> AXError,
-    ) -> Option<CFRetained<CFType>> {
+    ) -> Result<Option<CFRetained<CFType>>, NoAnswer> {
         if Instant::now() >= self.0 {
-            return None;
+            return Err(NoAnswer);
         }
         let mut answer: *const CFType = std::ptr::null();
-        if question(NonNull::from(&mut answer)) != AXError::Success {
-            return None;
+        match question(NonNull::from(&mut answer)) {
+            AXError::Success => {}
+            AXError::CannotComplete => return Err(NoAnswer), // also what a time-out gives
+            _ => return Ok(None),
         }
         // SAFETY: on success the answer is an object that the caller must release.
-        NonNull::new(answer.cast_mut()).map(|answer| unsafe { CFRetained::from_raw(answer) })
+        Ok(NonNull::new(answer.cast_mut()).map(|answer| unsafe { CFRetained::from_raw(answer) }))
     }
 
-    fn attribute(&self, element: &AXUIElement, name: &'static str) -> Option<CFRetained<CFType>> {
+    fn attribute(
+        &self,
+        element: &AXUIElement,
+        name: &'static str,
+    ) -> Result<Option<CFRetained<CFType>>, NoAnswer> {
         // SAFETY: `answer` is valid for one pointer.
         self.ask(|answer| unsafe {
             element.copy_attribute_value(&CFString::from_static_str(name), answer)
         })
     }
 
-    fn string(&self, element: &AXUIElement, name: &'static str) -> Option<String> {
+    fn string(
+        &self,
+        element: &AXUIElement,
+        name: &'static str,
+    ) -> Result<Option<String>, NoAnswer> {
         let value = self.attribute(element, name)?;
-        Some(value.downcast_ref::<CFString>()?.to_string())
+        Ok(value.and_then(|value| Some(value.downcast_ref::<CFString>()?.to_string())))
     }
 
     fn element(
         &self,
         element: &AXUIElement,
         name: &'static str,
-    ) -> Option<CFRetained<AXUIElement>> {
-        self.attribute(element, name)?.downcast().ok()
+    ) -> Result<Option<CFRetained<AXUIElement>>, NoAnswer> {
+        let value = self.attribute(element, name)?;
+        Ok(value.and_then(|value| value.downcast().ok()))
     }
 }
 
@@ -405,7 +451,7 @@ mod tests {
             pid,
             chromium: false,
             // SAFETY: a plain call. Two elements for one process are equal, without asking it anything.
-            element: element.map(|of| unsafe { AXUIElement::new_application(of) }),
+            element: Ok(element.map(|of| unsafe { AXUIElement::new_application(of) })),
             window,
             title: title.map(String::from),
         };
@@ -418,5 +464,42 @@ mod tests {
         assert!(!known.is_same(&make(1, None, Some(5), Some("b"))));
         let unknown = make(1, None, None, None);
         assert!(!unknown.is_same(&unknown.clone()));
+
+        // Too slow to name the box, while the window and title match.
+        let slow = TextBox {
+            element: Err(NoAnswer),
+            ..make(1, None, Some(5), Some("a"))
+        };
+        assert!(!known.is_same(&slow) && !slow.is_same(&known) && !slow.is_same(&slow));
+    }
+
+    #[test]
+    fn a_question_after_the_limit_or_without_an_answer_is_not_a_no() {
+        let limit = Limit::start();
+        assert!(limit.ask(|_| AXError::CannotComplete) == Err(NoAnswer));
+        assert!(limit.ask(|_| AXError::NoValue) == Ok(None));
+        let over = Limit(Instant::now());
+        assert!(over.ask(|_| AXError::NoValue) == Err(NoAnswer));
+    }
+
+    #[test]
+    fn a_box_that_does_not_say_what_it_is_may_be_a_password_box() {
+        assert!(may_be_password(Err(NoAnswer)));
+        assert!(may_be_password(Ok(Some("AXSecureTextField".into()))));
+        assert!(!may_be_password(Ok(None)) && !may_be_password(Ok(Some("AXSearchField".into()))));
+    }
+
+    #[test]
+    fn a_rectangle_that_no_screen_could_hold_is_refused() {
+        let rect = |x, y, width, height| {
+            let mut rect = CGRect::ZERO;
+            (rect.origin.x, rect.origin.y) = (x, y);
+            (rect.size.width, rect.size.height) = (width, height);
+            on_a_screen(rect).is_some()
+        };
+        assert!(rect(-1500., 20., 0., 14.)); // a caret on a screen to the left
+        assert!(!rect(1., 1., 0., 0.) && !rect(1., 1., -5., 9.));
+        assert!(!rect(f64::INFINITY, 1., 5., 5.) && !rect(1., f64::NAN, 5., 5.));
+        assert!(!rect(1., 1., f64::MAX, 5.));
     }
 }

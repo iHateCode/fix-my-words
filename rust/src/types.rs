@@ -222,6 +222,13 @@ pub enum Saved {
 /// The clipboard stayed locked after 10 tries, 30 ms apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Busy;
+/// Why our text was not put on the clipboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SetTextError {
+    Busy,
+    /// Someone else wrote while we were writing. Their content stays.
+    Overtaken,
+}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Chord {
     Copy,

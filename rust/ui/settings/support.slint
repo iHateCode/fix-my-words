@@ -1,5 +1,7 @@
 // What the General tab shows of "Start at login" and the diagnostics. src/start_window.rs fills it.
 export global Support {
+    // The name under which macOS lists the running app.
+    in property <string> app-name: "Fix My Words";
     in property <bool> login-shown;            // false: no "Start at login" row
     in property <bool> login-on;               // the switch labelled "Start at login"
     in property <bool> login-needs-approval;   // shows "Allow Fix My Words in System Settings → General → Login Items."

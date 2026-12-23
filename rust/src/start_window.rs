@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use slint::ComponentHandle;
 
 use crate::log;
-use crate::start::{LoginRow, LoginSwitch, System};
+use crate::start::{LoginRow, LoginSwitch, System, shown_name};
 use crate::ui::{SettingsWindow, Support};
 
 /// Fills the `Support` global of one Settings window and answers its callbacks.
@@ -73,6 +73,7 @@ impl SupportScreen {
             return;
         };
         let support = window.global::<Support>();
+        support.set_app_name(shown_name(self.system.bundle_name().as_deref()).into());
         let shown = self.system.can_share_diagnostics();
         support.set_diagnostics_shown(shown);
         support.set_log_folder_shown(shown && self.log_folder.is_some());

@@ -152,6 +152,7 @@ fn main() {
             ("general-error", LoginItem::Off, true),
             ("general-no-login", LoginItem::NotAvailable, false),
             ("general-copied", LoginItem::Off, false),
+            ("general-all", LoginItem::NeedsApproval, false),
             ("commands-picking", LoginItem::Off, false),
         ] {
             let keep = Keep {
@@ -175,6 +176,8 @@ fn main() {
                 String::new,
             );
             settings.set_tab(SettingsTab::General);
+            settings.set_history_shown(true);
+            settings.set_history_on(true);
             if fails {
                 settings.global::<Support>().invoke_login_toggled(true);
             }
@@ -187,7 +190,15 @@ fn main() {
                 settings.set_commands_picking(true);
             }
             settings.show().unwrap();
-            draw(settings.window(), &surface, (620, 576), scheme, &path(name));
+            // The window as it opens scrolls; `general-all` is tall enough to show the whole tab.
+            let height = if name == "general-all" { 720 } else { 576 };
+            draw(
+                settings.window(),
+                &surface,
+                (620, height),
+                scheme,
+                &path(name),
+            );
             settings.hide().unwrap();
         }
     }

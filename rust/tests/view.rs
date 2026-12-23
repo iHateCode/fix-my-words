@@ -54,6 +54,16 @@ fn parses(spans: &[DiffSpan]) {
     assert!(picture != plain, "drawn without any mark: {text:?}");
 }
 
+/// A change with something to see must be marked, so it may not fall back to plain text.
+fn drawn(spans: &[DiffSpan]) {
+    let visible = |s: &DiffSpan| s.kind != DiffKind::Same && !s.text.trim().is_empty();
+    if spans.iter().any(visible) {
+        parses(spans);
+    } else {
+        draws(spans);
+    }
+}
+
 fn json(path: &str) -> Value {
     let path = format!("{}/../{path}", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(&path).expect(&path)).expect(&path)
@@ -80,7 +90,7 @@ fn the_shared_word_diff_cases_are_drawn() {
     let cases = suite["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 16);
     for case in cases {
-        draws(&spans(&case["expected"]));
+        drawn(&spans(&case["expected"]));
     }
 }
 
@@ -90,7 +100,7 @@ fn the_500_swift_answers_are_drawn() {
     let cases = suite["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 500);
     for case in cases {
-        draws(&spans(&case["spans"]));
+        drawn(&spans(&case["spans"]));
     }
 }
 
@@ -169,7 +179,7 @@ fn marks_work_beside_spaces_punctuation_and_line_breaks() {
         [(Removed, "\n"), (Added, " ")],
     ] {
         let changes: Vec<DiffSpan> = changes.iter().map(|(k, t)| span(*k, t)).collect();
-        draws(&changes);
+        drawn(&changes);
     }
 }
 

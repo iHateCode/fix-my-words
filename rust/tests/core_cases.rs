@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use fix_my_words_poc::core::endpoint::{self, OVERRIDE_ALLOWED, STUB_KEY, Server};
+use fix_my_words_poc::core::openrouter::OPENROUTER_BASE;
 use fix_my_words_poc::core::{diff, failure, prompt, resources, session};
 use fix_my_words_poc::types::*;
 use serde_json::Value;
@@ -101,6 +102,26 @@ fn every_swift_answer_is_equally_short_and_at_least_440_are_identical() {
         exact += usize::from(got == swift);
     }
     assert!(exact >= 440, "only {exact} of 500 match");
+}
+
+/// Over 2,000 edits the changed middle is shown as one removed and one added span.
+#[test]
+fn over_2000_edits_the_changes_are_no_longer_matched_word_by_word() {
+    let words = |letter: &str, count: usize| {
+        let words: Vec<String> = (0..count).map(|n| format!("{letter}{n}")).collect();
+        words.join(" ")
+    };
+    // Every word differs and every space stays, so there are two edits for each word.
+    let (old, new) = (words("a", 1000), words("b", 1000));
+    assert!(diff::spans(&old, &new).len() > 1000, "2,000 edits");
+    let (old, new) = (words("a", 1001), words("b", 1001));
+    let got = diff::spans(&old, &new);
+    let whole = |kind, text| DiffSpan { kind, text };
+    assert!(
+        got == [whole(DiffKind::Removed, old), whole(DiffKind::Added, new)],
+        "2,002 edits gave {} spans",
+        got.len()
+    );
 }
 
 // ---- clean-up.json ----
@@ -432,6 +453,12 @@ fn only_http_to_this_computer_is_taken_as_a_test_server() {
 fn the_override_is_allowed_only_in_debug_builds() {
     assert_eq!(OVERRIDE_ALLOWED, cfg!(debug_assertions));
     assert_eq!(STUB_KEY, "sk-or-stub");
+}
+
+/// The real key goes here and nowhere else.
+#[test]
+fn the_real_address_is_openrouter_over_https() {
+    assert_eq!(OPENROUTER_BASE, "https://openrouter.ai/api/v1");
 }
 
 // ---- The messages ----

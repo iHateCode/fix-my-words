@@ -11,6 +11,7 @@ use fix_my_words_poc::core::resources;
 use fix_my_words_poc::platform::Desktop;
 use fix_my_words_poc::types::*;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 #[allow(dead_code)] // each test file uses a different part of the fakes
@@ -40,12 +41,19 @@ struct Seen {
     direct_reads: usize,
     copies: usize,
     pasted: usize,
+    now: Duration,
+    /// How many times the window in front had been asked for.
+    noted: usize,
 }
+
+/// One entry for each time the window in front was asked for: the clock, and the direct reads done.
+type Noted = Arc<Mutex<Vec<(Duration, usize)>>>;
 
 #[derive(Clone)]
 struct Recorder {
     events: Arc<Mutex<Vec<Seen>>>,
     desktop: FakeDesktop,
+    noted: Noted,
 }
 
 impl Recorder {
@@ -56,6 +64,8 @@ impl Recorder {
             direct_reads: state.direct_reads,
             copies: state.sent.iter().filter(|c| **c == Chord::Copy).count(),
             pasted: state.pasted.len(),
+            now: state.now,
+            noted: self.noted.lock().unwrap().len(),
         };
         drop(state);
         self.events.lock().unwrap().push(seen);
@@ -97,10 +107,28 @@ type OnSend = Box<dyn Fn(Chord) + Send>;
 struct Watched {
     fake: FakeDesktop,
     on_send: OnSend,
+    noted: Noted,
+}
+
+/// The fake AI behind a gate, so that a test can make an answer arrive late.
+struct Gated {
+    fake: FakeAi,
+    gate: Arc<Semaphore>,
+}
+
+impl Ai for Gated {
+    async fn fix(&self, ask: Ask<'_>, on_piece: &mut dyn FnMut(&str)) -> Result<(), AiError> {
+        drop(self.gate.acquire().await);
+        self.fake.fix(ask, on_piece).await
+    }
 }
 
 impl Desktop for Watched {
     fn front_target(&self) -> Option<Target> {
+        let state = self.fake.state();
+        let seen = (state.now, state.direct_reads);
+        drop(state);
+        self.noted.lock().unwrap().push(seen);
         self.fake.front_target()
     }
     fn access(&self, target: Target) -> Access {
@@ -160,6 +188,8 @@ struct Rig {
     screen: Recorder,
     in_use: Arc<AtomicBool>,
     commands: UnboundedSender<Command>,
+    /// Holds answers back once its permits are taken away.
+    gate: Arc<Semaphore>,
 }
 
 impl Rig {
@@ -285,9 +315,12 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let ai = FakeAi::default();
+    let noted = Noted::default();
+    let gate = Arc::new(Semaphore::new(Semaphore::MAX_PERMITS));
     let screen = Recorder {
         events: Arc::default(),
         desktop: start.desktop.clone(),
+        noted: noted.clone(),
     };
     let on_send = {
         let (in_use, commands, hook) = (in_use.clone(), commands.clone(), start.on_send);
@@ -297,8 +330,12 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
         desktop: Box::new(Watched {
             fake: start.desktop.clone(),
             on_send,
+            noted,
         }),
-        ai: ai.clone(),
+        ai: Gated {
+            fake: ai.clone(),
+            gate: gate.clone(),
+        },
         keys: start.keys.clone(),
         screen: screen.clone(),
         test_server: start.test_server,
@@ -312,6 +349,7 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
         screen,
         in_use,
         commands,
+        gate,
     };
     let driver = async {
         script(&rig).await;
@@ -495,20 +533,36 @@ async fn a_test_server_gets_the_stub_key_and_the_key_store_is_never_opened() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn the_flag_is_cleared_when_the_key_store_fails_or_nothing_is_in_front() {
-    let locked = start();
-    locked.keys.state().error = Some(KeyStoreError::Locked);
-    let no_app = start();
-    no_app.desktop.state().front = None;
-    for start in [locked, no_app] {
-        with(start, async |rig| {
-            rig.press(false);
-            rig.flag_is_cleared().await;
-            assert!(rig.requests() == 0);
-            assert!(rig.desktop.state().sent.is_empty());
+async fn a_locked_key_store_is_treated_like_no_saved_key() {
+    let start = start();
+    start.keys.state().error = Some(KeyStoreError::Locked);
+    with(start, async |rig| {
+        rig.press(false);
+        rig.until("Settings", |events| {
+            events
+                .iter()
+                .any(|s| matches!(s.event, Event::OpenSettings))
         })
         .await;
-    }
+        rig.flag_is_cleared().await;
+        assert!(rig.desktop.state().direct_reads == 0);
+        assert!(rig.desktop.state().sent.is_empty());
+        assert!(rig.requests() == 0);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_flag_is_cleared_when_nothing_is_in_front() {
+    let start = start();
+    start.desktop.state().front = None;
+    with(start, async |rig| {
+        rig.press(false);
+        rig.flag_is_cleared().await;
+        assert!(rig.requests() == 0);
+        assert!(rig.desktop.state().sent.is_empty());
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -969,4 +1023,162 @@ async fn the_shared_session_cases_that_paste() {
         .await;
     }
     assert!(ran == 2);
+}
+
+// ---- The right window ----
+
+/// Another window is in front by the time of the second command.
+#[tokio::test(flavor = "current_thread")]
+async fn accept_and_dismiss_go_to_the_window_that_was_read() {
+    for accept in [true, false] {
+        with(start(), async |rig| {
+            rig.ok("the cat");
+            rig.press(false);
+            rig.review(0).await;
+            rig.flag_is_cleared().await;
+            rig.desktop.state().front = Some(Target(2));
+            let from = rig.events();
+            if accept {
+                rig.accept();
+            } else {
+                rig.send(Command::Dismiss { had_keyboard: true });
+            }
+            rig.closed(from).await;
+            rig.accept();
+            rig.flag_is_cleared().await;
+            let brought = rig.desktop.state().brought_to_front.clone();
+            assert!(!brought.is_empty() && brought.iter().all(|t| *t == TARGET));
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn accept_after_a_refused_paste_sends_nothing() {
+    with(start(), async |rig| {
+        rig.ok("the cat");
+        rig.press(false);
+        rig.review(0).await;
+        rig.flag_is_cleared().await;
+        {
+            let mut desktop = rig.desktop.state();
+            desktop.focus_lost_at_check = Some(desktop.focus_checks + 1);
+        }
+        rig.accept();
+        rig.flag_is_cleared().await;
+        rig.desktop.state().focus_lost_at_check = None;
+        rig.accept();
+        rig.flag_is_cleared().await;
+        assert!(rig.desktop.state().sent.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_second_press_hides_then_pauses_then_notes_the_window_then_reads() {
+    with(start(), async |rig| {
+        rig.ok("the cat");
+        rig.press(false);
+        rig.review(0).await;
+        rig.flag_is_cleared().await;
+        let from = rig.events();
+        let before = rig.screen.noted.lock().unwrap().len();
+        rig.ok("the cat");
+        rig.press(true);
+        rig.review(from).await;
+
+        let events = rig.screen.events.lock().unwrap();
+        let hidden = events[from..].iter().find(|s| closes(&s.event)).unwrap();
+        assert!(hidden.noted == before, "noted before the panel was hidden");
+        let (at, direct_reads) = rig.screen.noted.lock().unwrap()[before];
+        assert!(at >= hidden.now + Duration::from_millis(50), "no pause");
+        assert!(direct_reads == 1, "read before the window was noted");
+    })
+    .await;
+}
+
+// ---- The test server, after Retry ----
+
+#[tokio::test(flavor = "current_thread")]
+async fn retry_on_a_test_server_still_uses_the_stub_key() {
+    let mut start = start();
+    start.test_server = true;
+    with(start, async |rig| {
+        for _ in 0..3 {
+            rig.fail(AiError::RateLimited);
+        }
+        rig.press(false);
+        rig.message(0, "OpenRouter didn't answer.").await;
+        rig.ok("the cat");
+        rig.send(Command::Retry);
+        rig.review(0).await;
+        assert!(rig.keys.state().reads == 0);
+        let state = rig.ai.state();
+        assert!(state.requests.len() == 4);
+        assert!(state.requests.iter().all(|r| r.key.expose() == STUB_KEY));
+    })
+    .await;
+}
+
+// ---- Late answers and late copies ----
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_answer_that_arrives_after_dismiss_is_ignored() {
+    with(start(), async |rig| {
+        let permits = rig.gate.forget_permits(Semaphore::MAX_PERMITS);
+        rig.ok("the cat");
+        rig.press(false);
+        rig.shows(0, "working", |state| {
+            matches!(state, PanelState::Working { .. })
+        })
+        .await;
+        let from = rig.events();
+        rig.send(Command::Dismiss { had_keyboard: true });
+        rig.closed(from).await;
+        rig.gate.add_permits(permits);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let events = rig.screen.events.lock().unwrap();
+        assert!(events[from..].iter().all(|s| closes(&s.event)));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_new_press_leaves_a_change_made_without_our_keyboard() {
+    let start = start();
+    copy_only(&start, 1500);
+    with(start, async |rig| {
+        late_copy(rig).await;
+        rig.desktop.state().direct = DirectRead::Text("teh dog".into());
+        rig.ok("the dog");
+        rig.press(false);
+        rig.review(0).await;
+        assert!(rig.clipboard() == Some("teh cat".into()));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_late_copy_that_cannot_be_put_back_is_said() {
+    for command in [
+        Command::MessageClosed { had_keyboard: true },
+        Command::Dismiss { had_keyboard: true },
+    ] {
+        let start = start();
+        copy_only(&start, 1500);
+        with(start, async |rig| {
+            late_copy(rig).await;
+            rig.desktop.state().cannot_put_back = true;
+            let from = rig.events();
+            rig.send(command);
+            rig.until("the lost clipboard", |events| {
+                events[from..].iter().any(|s| {
+                    matches!(&s.event, Event::Show { update, .. }
+                        if update.clipboard_lost && update.state == PanelState::Closed)
+                })
+            })
+            .await;
+        })
+        .await;
+    }
 }

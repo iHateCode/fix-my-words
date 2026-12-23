@@ -231,13 +231,75 @@ async fn the_echo_route_fixes_teh() {
     assert_eq!(pieces.concat(), "the cat");
 }
 
+/// The clock is paused once the request has arrived, so it jumps ahead to the limit. Paused any
+/// sooner, it could jump past the limit while still connecting.
 #[tokio::test(flavor = "current_thread")]
-async fn dropping_the_request_cancels_it_while_no_answer_comes() {
+async fn silence_ends_after_20_seconds() {
     let stub = stub::start(0, Duration::ZERO);
     let base = stub.base("silent");
-    let silent = tokio::time::timeout(Duration::from_millis(300), plain_fix(&base));
-    assert!(silent.await.is_err());
-    assert_eq!(stub.requests().len(), 1);
+    let key = ApiKey::new("sk-or-test");
+    let model = model("a/model", None);
+    let client = client(&base);
+    let ask = Ask {
+        key: key.as_ref(),
+        text: "teh cat",
+        instruction: "Fix",
+        model: &model,
+    };
+    let mut ignore = |_: &str| {};
+    let fix = client.fix(ask, &mut ignore);
+    tokio::pin!(fix);
+    let arrived = async {
+        while stub.requests().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        end = &mut fix => panic!("ended at once: {end:?}"),
+        () = arrived => {}
+    }
+    tokio::time::pause();
+    let begin = tokio::time::Instant::now();
+    let end = tokio::time::timeout(Duration::from_secs(300), fix).await;
+    assert_eq!(end, Ok(Err(AiError::TimedOut)));
+    let waited = begin.elapsed().as_secs();
+    assert!((19..=21).contains(&waited), "{waited} s");
+}
+
+/// A request that runs on after the person dismissed it can cost money, so the server here watches
+/// for the connection to close.
+#[tokio::test(flavor = "current_thread")]
+async fn dropping_the_request_closes_the_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (got, arrived) = tokio::sync::oneshot::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut buffer = [0; 65536];
+        assert!(stream.read(&mut buffer).unwrap() > 0);
+        got.send(()).unwrap();
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => return true,
+                Ok(_) => {}
+                // A reset closes it too. Only running out of time means it stayed open.
+                Err(error) => {
+                    use std::io::ErrorKind::{TimedOut, WouldBlock};
+                    return !matches!(error.kind(), TimedOut | WouldBlock);
+                }
+            }
+        }
+    });
+    let base = format!("http://127.0.0.1:{port}/x/api/v1");
+    tokio::select! {
+        _ = plain_fix(&base) => panic!("no answer was sent"),
+        got = arrived => got.unwrap(),
+    }
+    let closed = tokio::task::spawn_blocking(move || server.join().unwrap());
+    assert!(closed.await.unwrap(), "the connection stayed open");
 }
 
 #[tokio::test(flavor = "current_thread")]

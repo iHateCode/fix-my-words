@@ -522,3 +522,140 @@ fn a_read_that_moves_the_count_but_gives_the_same_text_is_still_ours() {
     assert!(clipboard_is(&fake, &Contents::text("old")));
     assert!(fake.state().forgotten == ["teh cat"]);
 }
+
+#[test]
+fn a_password_goes_back_after_a_read() {
+    let fake = copy_only();
+    fake.state().clipboard.secret = true;
+    let old = fake.state().clipboard.clone();
+    assert!(selected(&read_selection(&fake, TARGET), "teh cat"));
+    assert!(clipboard_is(&fake, &old));
+}
+
+#[test]
+fn the_window_comes_forward_and_gets_80_ms_before_the_focus_check() {
+    let fake = FakeDesktop::new();
+    fake.state().focus_lost_at_check = Some(1);
+    assert_eq!(paste(&fake, TARGET, NEW), refused(NotPasted::TargetChanged));
+    assert!(fake.state().brought_to_front == [TARGET]);
+    assert!(fake.state().now >= ms(80));
+}
+
+#[test]
+fn a_refused_copy_is_not_waited_for() {
+    let fake = copy_only();
+    fake.state().copy_keys = Sent::None;
+    let read = read_selection(&fake, TARGET);
+    assert!(matches!(
+        read.result,
+        ReadResult::NothingSelected { unanswered: None }
+    ));
+    assert!(sent(&fake) == [Chord::Copy]);
+    assert!(untouched(&fake));
+    assert!(fake.state().now < ms(1000));
+}
+
+// ---- A write at a moment that only a wrapper can reach ----
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    TextRead,
+    Forget,
+}
+
+/// The fake desktop, with someone else writing to the clipboard at one kind of moment.
+struct Meddled {
+    fake: FakeDesktop,
+    at: Moment,
+    writes: &'static str,
+}
+
+impl Meddled {
+    fn meddle(&self, now: Moment) {
+        if now == self.at {
+            self.fake.state().write(Contents::text(self.writes));
+        }
+    }
+}
+
+impl Desktop for Meddled {
+    fn front_target(&self) -> Option<Target> {
+        self.fake.front_target()
+    }
+    fn access(&self, target: Target) -> Access {
+        self.fake.access(target)
+    }
+    fn anchor(&self, target: Target) -> Rect {
+        self.fake.anchor(target)
+    }
+    fn read_direct(&self, target: Target) -> DirectRead {
+        self.fake.read_direct(target)
+    }
+    fn bring_to_front(&self, target: Target) {
+        self.fake.bring_to_front(target)
+    }
+    fn is_focused(&self, target: Target) -> bool {
+        self.fake.is_focused(target)
+    }
+    fn modifiers_down(&self) -> bool {
+        self.fake.modifiers_down()
+    }
+    fn send(&self, chord: Chord) -> Sent {
+        self.fake.send(chord)
+    }
+    fn clipboard_count(&self) -> u64 {
+        self.fake.clipboard_count()
+    }
+    fn save_clipboard(&self) -> Saved {
+        self.fake.save_clipboard()
+    }
+    fn clipboard_text(&self) -> Result<Option<String>, Busy> {
+        let text = self.fake.clipboard_text();
+        self.meddle(Moment::TextRead);
+        text
+    }
+    fn set_clipboard_text(&self, text: &str) -> Result<(), Busy> {
+        self.fake.set_clipboard_text(text)
+    }
+    fn restore_clipboard(&self, saved: &Snapshot) -> Result<(), Busy> {
+        self.fake.restore_clipboard(saved)
+    }
+    fn clear_clipboard(&self) -> Result<(), Busy> {
+        self.fake.clear_clipboard()
+    }
+    fn forget_copy(&self, text: &str) {
+        self.fake.forget_copy(text);
+        self.meddle(Moment::Forget);
+    }
+    fn pause(&self, time: Duration) {
+        self.fake.pause(time)
+    }
+}
+
+/// The last moment before the old clipboard goes back.
+#[test]
+fn a_write_while_our_copy_is_forgotten_stays() {
+    let fake = copy_only();
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::Forget,
+        writes: "newer",
+    };
+    assert!(selected(&read_selection(&desktop, TARGET), "teh cat"));
+    assert!(clipboard_is(&fake, &Contents::text("newer")));
+}
+
+/// The same text both times, but the count moved during the second read too: it is not our copy.
+#[test]
+fn a_count_that_moves_again_on_the_second_look_leaves_the_clipboard_alone() {
+    let fake = copy_only();
+    let desktop = Meddled {
+        fake: fake.clone(),
+        at: Moment::TextRead,
+        writes: "teh cat",
+    };
+    let read = read_selection(&desktop, TARGET);
+    assert!(selected(&read, "teh cat") && read.clipboard_back);
+    assert!(clipboard_is(&fake, &Contents::text("teh cat")));
+    assert!(fake.state().forgotten.is_empty());
+}

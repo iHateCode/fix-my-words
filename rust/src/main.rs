@@ -628,19 +628,35 @@ fn main() -> Result<(), Box<dyn Error>> {
                     report("paste-refused reason=no-target");
                     return;
                 };
+                let paste_word = std::env::var("PANEL_POC_PASTE_WORD")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "FIXED".to_string());
                 if kind == Kind::NoReturn {
-                    // Control run: skip handing focus back to the target window.
+                    // Control run: keep panel visible, skip handing focus back and skip the
+                    // foreground check, but still put FIXED on the clipboard and send Ctrl+V.
                     let weak_hide = weak.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_millis(80));
                         let fg = unsafe { GetForegroundWindow().0 as usize };
+                        let (method, sel) = read_focused_selection(t.focus);
+                        let sel_clean = sel
+                            .as_deref()
+                            .unwrap_or("")
+                            .replace(['\r', '\n'], "\\n");
                         report(&format!(
-                            "pre-paste fg={} target_hwnd={} fg_hwnd={}",
+                            "pre-paste fg={} target_hwnd={} fg_hwnd={} method={method} sel={sel_clean}",
                             fg == t.hwnd,
                             t.hwnd,
                             fg
                         ));
-                        report("paste-refused reason=no-return-control");
+                        if let Err(err) = set_clipboard_unicode_text(&paste_word) {
+                            report(&format!("paste-refused reason=clipboard-error err={err}"));
+                        } else {
+                            let sent = send_ctrl_v_atomic();
+                            report(&format!("pasted sent={sent} word={paste_word}"));
+                        }
+                        std::thread::sleep(Duration::from_millis(80));
                         let _ = weak_hide.upgrade_in_event_loop(|p| {
                             let _ = p.hide();
                             report("hidden");
@@ -657,10 +673,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let _ = panel.hide();
                     report("hidden");
                 }
-                let paste_word = std::env::var("PANEL_POC_PASTE_WORD")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "FIXED".to_string());
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(80));
                     let fg = unsafe { GetForegroundWindow().0 as usize };

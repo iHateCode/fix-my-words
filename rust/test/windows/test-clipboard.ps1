@@ -1,4 +1,5 @@
-# Acceptance tests 5, 6, 11, 14: clipboard preservation, busy clipboard refusal, quit-during-paste, and post-fix copy responsiveness.
+# Acceptance tests 5, 6, 11 and 14: the clipboard survives a fix, a clipboard that cannot be saved
+# refuses the paste, Quit during a paste puts it back, and a copy straight after a fix is quick.
 param(
     [Parameter(Mandatory = $true)][string]$TestDir,
     [Parameter(Mandatory = $true)][string]$AppExe,
@@ -11,202 +12,229 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 if (-not $OutDir) { $OutDir = Join-Path $TestDir 'results-clipboard' }
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Initialize-TestRun (Join-Path $OutDir 'summary.txt')
 
-$VK_CONTROL = [uint16]0x11
-$VK_SHIFT   = [uint16]0x10
-$VK_F9      = [uint16]0x78
-$VK_RETURN  = [uint16]0x0D
-$VK_A       = [uint16]0x41
-$VK_C       = [uint16]0x43
-$VK_V       = [uint16]0x56
-
-$failed = 0
-$app = $null
-
-function Record-Result([string]$Name, [bool]$Passed, [string]$Detail = '') {
-    $status = if ($Passed) { 'PASS' } else { 'FAIL' }
-    Write-Note "$status $Name $Detail"
-    if (-not $Passed) { $script:failed++ }
+# Puts 'teh cat' back, selected. The clipboard is then free to be set for the test.
+function Reset-Document($Editor) {
+    Reset-EditorText $Editor 'teh cat'
 }
 
-function Run-OneFixInNotepad($AppHandle, $NotepadHwnd) {
-    [WinTest]::SetForegroundWindow($NotepadHwnd) | Out-Null
-    Start-Sleep -Milliseconds 120
-    Send-GuardedChord $NotepadHwnd @($VK_CONTROL) $VK_A | Out-Null
-    Start-Sleep -Milliseconds 100
-    Send-GuardedChord $NotepadHwnd @($VK_CONTROL, $VK_SHIFT) $VK_F9 | Out-Null
-    $panel = Wait-PanelVisible ([uint32]$AppHandle.Process.Id) 5000
+# The panel over the selected text, with the keyboard. Zero, and a FAIL, otherwise.
+function Open-Review($Editor, [string]$Check) {
+    Send-Shortcut $Editor.Hwnd
+    $panel = Wait-Panel
+    if ($panel -eq [IntPtr]::Zero -or -not (Wait-Foreground $panel 2000)) {
+        Record-Result $Check $false 'no_panel'
+        return [IntPtr]::Zero
+    }
+    Start-Sleep -Milliseconds 400
+    return $panel
+}
+
+function Invoke-Fix($Editor, [string]$Check) {
+    $panel = Open-Review $Editor $Check
     if ($panel -eq [IntPtr]::Zero) { return $false }
-    Start-Sleep -Milliseconds 350
-    Send-GuardedKey $panel $VK_RETURN | Out-Null
-    Start-Sleep -Milliseconds 900
+    Send-GuardedKey $panel $VK_RETURN
+    Start-Sleep -Milliseconds 1200
     return $true
 }
 
-function Reset-NotepadText($NotepadHwnd, [string]$Text) {
-    $saved = [WinTest]::GetClipboardUnicodeText()
-    [WinTest]::SetClipboardUnicodeText($Text) | Out-Null
-    [WinTest]::SetForegroundWindow($NotepadHwnd) | Out-Null
-    Start-Sleep -Milliseconds 100
-    Send-GuardedChord $NotepadHwnd @($VK_CONTROL) $VK_A | Out-Null
-    Start-Sleep -Milliseconds 80
-    Send-GuardedChord $NotepadHwnd @($VK_CONTROL) $VK_V | Out-Null
-    Start-Sleep -Milliseconds 120
-    if ($null -ne $saved) { [WinTest]::SetClipboardUnicodeText($saved) | Out-Null }
+# Byte for byte. Windows may round a memory block up, so anything past the end must be zero.
+function Test-SameBytes([byte[]]$Expected, [byte[]]$Actual) {
+    if ($null -eq $Actual -or $Actual.Length -lt $Expected.Length) { return $false }
+    for ($i = 0; $i -lt $Actual.Length; $i++) {
+        $wanted = 0
+        if ($i -lt $Expected.Length) { $wanted = $Expected[$i] }
+        if ($Actual[$i] -ne $wanted) { return $false }
+    }
+    return $true
 }
 
-try {
-    Assert-NoRustDeskSession
-    Assert-CleanDesktop
-    Wait-IdleAndCaptureBaseline
-    Save-InitialClipboard
+function Test-FormSurvives($Editor, [string]$Check, [uint32]$Format, [byte[]]$Bytes) {
+    Reset-Document $Editor
+    Set-TestClipboard $Format $Bytes
+    if (-not (Invoke-Fix $Editor $Check)) { return }
+    Record-Result $Check ((Read-EditorText $Editor) -ceq 'the cat' -and
+        (Test-SameBytes $Bytes ([WinTest]::GetClipboardFormatBytes($Format))))
+}
 
-    $docsDir = Join-Path $TestDir 'docs'
-    New-Item -ItemType Directory -Force -Path $docsDir | Out-Null
-    $docPath = Join-Path $docsDir 't-clip-notepad.txt'
-    [System.IO.File]::WriteAllText($docPath, 'teh cat', [System.Text.UTF8Encoding]::new($false))
+# The refusal is shown in the panel, with Copy.
+function Test-Refusal([IntPtr]$Panel) {
+    if (-not [WinTest]::IsWindowVisible($Panel)) { return $false }
+    $names = Get-PanelNames $Panel
+    return ($names -ccontains "Nothing was pasted, because your clipboard couldn't be saved.") -and
+        ($names -ccontains 'Copy')
+}
 
-    $stub = Start-StubServer -StubExe $StubExe -OutDir $OutDir -DelayMs 0
-    $app = Start-AppUnderTest -AppExe $AppExe -StderrLogPath (Join-Path $OutDir 'app-clipboard.stderr.log') `
-        -BaseUrl "$($stub.Origin)/echo/api/v1"
+function Close-Panel([IntPtr]$Panel) {
+    if (-not [WinTest]::IsWindowVisible($Panel)) { return }
+    Set-OwnedForeground $Panel
+    Send-GuardedKey $Panel $VK_ESCAPE
+    $null = Wait-PanelHidden $Panel 3000
+}
 
-    $np = Start-Process -FilePath 'notepad.exe' -ArgumentList $docPath -PassThru
-    Register-OwnedPid $np.Id
-    Start-Sleep -Milliseconds 700
-    $npHwnd = [WinTest]::FindTopWindowByProcess([uint32]$np.Id, $true)
-    if ($npHwnd -eq [IntPtr]::Zero) { throw 'Notepad window did not appear' }
+# Explorer itself copies a file, in a window the script opened on a folder that holds nothing else.
+function Test-ExplorerFile($Editor) {
+    $name = New-TestName 'files'
+    $folder = Join-Path $script:OutDir $name
+    $null = New-Item -ItemType Directory -Path $folder
+    $source = Join-Path $folder "$name.txt"
+    [System.IO.File]::WriteAllText($source, 'ok')
+    $shell = New-Object -ComObject Shell.Application
+    Assert-StillQuiet
+    $before = @($shell.Windows() | ForEach-Object { $_.HWND })
+    Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$folder`""
+    $window = $null
+    for ($i = 0; $i -lt 40 -and $null -eq $window; $i++) {
+        Start-Sleep -Milliseconds 250
+        foreach ($candidate in @($shell.Windows())) {
+            try {
+                if ($before -notcontains $candidate.HWND -and $candidate.Document.Folder.Self.Path -eq $folder) {
+                    $window = $candidate
+                }
+            } catch {}
+        }
+    }
+    if ($null -eq $window) { Record-NotRun 'test5-explorer-file' 'no_new_explorer_window'; return }
+    $hwnd = [IntPtr][int64]$window.HWND
+    try {
+        # A window with a second tab would be shared with something that is not ours.
+        if (@($shell.Windows() | Where-Object { $_.HWND -eq $window.HWND }).Count -ne 1) {
+            Record-NotRun 'test5-explorer-file' 'explorer_window_has_other_tabs'
+            return
+        }
+        Register-Window $hwnd ([WinTest]::ProcessOf($hwnd)) $name
+        Reset-Document $Editor
+        Set-OwnedForeground $hwnd
+        # Select, deselect others, give focus, scroll into view.
+        $window.Document.SelectItem($window.Document.Folder.ParseName("$name.txt"), 29)
+        Start-Sleep -Milliseconds 300
+        $sequence = [WinTest]::GetClipboardSequenceNumber()
+        Send-GuardedChord $hwnd @($VK_CONTROL) $VK_C
+        Start-Sleep -Milliseconds 700
+        if ([WinTest]::GetClipboardSequenceNumber() -eq $sequence -or
+            @([WinTest]::GetClipboardFormatIds()) -notcontains 15) {
+            Record-NotRun 'test5-explorer-file' 'explorer_did_not_copy'
+            return
+        }
+        $hdrop = [WinTest]::GetClipboardFormatBytes(15)
+        Set-OwnedForeground $Editor.Hwnd
+        if (-not (Invoke-Fix $Editor 'test5-explorer-file')) { return }
+        Record-Result 'test5-explorer-file-list-preserved' ((Read-EditorText $Editor) -ceq 'the cat' -and
+            (Test-SameBytes $hdrop ([WinTest]::GetClipboardFormatBytes(15))))
+        # "Can be pasted afterwards": Explorer pastes a second copy into the same folder.
+        Set-OwnedForeground $hwnd
+        Send-GuardedChord $hwnd @($VK_CONTROL) $VK_V
+        Start-Sleep -Milliseconds 1500
+        $copies = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.FullName -ne $source })
+        Record-Result 'test5-explorer-file-still-pastes' ($copies.Count -eq 1 -and
+            [System.IO.File]::ReadAllText($copies[0].FullName) -ceq 'ok')
+    } finally {
+        try {
+            if ($window.Document.Folder.Self.Path -eq $folder) { $window.Quit() }
+        } catch {
+            Write-Note 'WARNING the test Explorer window could not be closed'
+        }
+    }
+}
 
-    # Test 5a: Rich Text Format preserved across a fix.
-    $rtfFmt = [WinTest]::RegisterClipboardFormatW('Rich Text Format')
-    $rtfBytes = [System.Text.Encoding]::ASCII.GetBytes('{\rtf1\ansi {\b bold test}}')
-    [WinTest]::SetClipboardBytes($rtfFmt, $rtfBytes) | Out-Null
-    $ran5a = Run-OneFixInNotepad $app $npHwnd
-    $rtfAfter = [WinTest]::GetClipboardFormatBytes($rtfFmt)
-    $rtfMatch = ($null -ne $rtfAfter) -and ($rtfAfter.Length -eq $rtfBytes.Length)
-    Record-Result 'test5-rtf-preserved' ($ran5a -and $rtfMatch -and (Get-UiaDocumentText $npHwnd) -eq 'the cat')
+Invoke-TestPart $OutDir $AppExe $StubExe {
+    Start-AppUnderTest 'clipboard' "$(Start-StubServer)/echo/api/v1"
+    $editor = Start-Editor 'notepad' 'clipboard' 'teh cat'
 
-    # Test 5b: DIB image preserved across a fix (minimal valid 1x1 32-bit DIB).
-    Reset-NotepadText $npHwnd 'teh cat'
+    # Test 5: rich text, an image, and a file copied by Explorer.
+    $rtf = [System.Text.Encoding]::ASCII.GetBytes('{\rtf1\ansi {\b bold test}}')
+    Test-FormSurvives $editor 'test5-rtf-preserved' ([WinTest]::RegisterClipboardFormatW('Rich Text Format')) $rtf
+
+    # A 1 x 1, 32-bit device-independent bitmap (CF_DIB = 8).
     $dib = New-Object byte[] 44
-    [System.BitConverter]::GetBytes([int]40).CopyTo($dib, 0)  # biSize
-    [System.BitConverter]::GetBytes([int]1).CopyTo($dib, 4)   # biWidth
-    [System.BitConverter]::GetBytes([int]1).CopyTo($dib, 8)   # biHeight
-    [System.BitConverter]::GetBytes([int16]1).CopyTo($dib, 12) # biPlanes
-    [System.BitConverter]::GetBytes([int16]32).CopyTo($dib, 14) # biBitCount
-    [System.BitConverter]::GetBytes([int]4).CopyTo($dib, 20)  # biSizeImage
+    [System.BitConverter]::GetBytes([int]40).CopyTo($dib, 0)
+    [System.BitConverter]::GetBytes([int]1).CopyTo($dib, 4)
+    [System.BitConverter]::GetBytes([int]1).CopyTo($dib, 8)
+    [System.BitConverter]::GetBytes([int16]1).CopyTo($dib, 12)
+    [System.BitConverter]::GetBytes([int16]32).CopyTo($dib, 14)
+    [System.BitConverter]::GetBytes([int]4).CopyTo($dib, 20)
     $dib[40] = 0x11; $dib[41] = 0x22; $dib[42] = 0x33; $dib[43] = 0xFF
-    [WinTest]::SetClipboardBytes(8u, $dib) | Out-Null # CF_DIB = 8
-    $ran5b = Run-OneFixInNotepad $app $npHwnd
-    $dibAfter = [WinTest]::GetClipboardFormatBytes(8u)
-    $dibMatch = ($null -ne $dibAfter) -and ($dibAfter.Length -ge 44) -and ($dibAfter[40] -eq 0x11)
-    Record-Result 'test5-image-dib-preserved' ($ran5b -and $dibMatch)
+    Test-FormSurvives $editor 'test5-image-preserved' 8 $dib
 
-    # Test 5c: File list (CF_HDROP = 15) preserved across a fix.
-    Reset-NotepadText $npHwnd 'teh cat'
-    $sampleFile = Join-Path $docsDir 'clip-file.txt'
-    [System.IO.File]::WriteAllText($sampleFile, 'ok', [System.Text.UTF8Encoding]::new($false))
-    $pathBytes = [System.Text.Encoding]::Unicode.GetBytes($sampleFile + "`0`0")
-    $hdrop = New-Object byte[] (20 + $pathBytes.Length)
-    [System.BitConverter]::GetBytes([int]20).CopyTo($hdrop, 0) # pFiles offset
-    [System.BitConverter]::GetBytes([int]1).CopyTo($hdrop, 16) # fWide = TRUE
-    $pathBytes.CopyTo($hdrop, 20)
-    [WinTest]::SetClipboardBytes(15u, $hdrop) | Out-Null # CF_HDROP = 15
-    $ran5c = Run-OneFixInNotepad $app $npHwnd
-    $hdropAfter = [WinTest]::GetClipboardFormatBytes(15u)
-    $hdropMatch = ($null -ne $hdropAfter) -and ($hdropAfter.Length -eq $hdrop.Length)
-    Record-Result 'test5-file-hdrop-preserved' ($ran5c -and $hdropMatch)
+    Test-ExplorerFile $editor
 
-    # Test 6: Clipboard held open by another process while accepting -> unchanged, nothing pasted, Copy offered.
-    Reset-NotepadText $npHwnd 'teh cat'
-    [WinTest]::SetClipboardUnicodeText('KEEP-ME') | Out-Null
-    [WinTest]::SetForegroundWindow($npHwnd) | Out-Null
-    Start-Sleep -Milliseconds 100
-    Send-GuardedChord $npHwnd @($VK_CONTROL) $VK_A | Out-Null
-    Start-Sleep -Milliseconds 80
-    Send-GuardedChord $npHwnd @($VK_CONTROL, $VK_SHIFT) $VK_F9 | Out-Null
-    $panel6 = Wait-PanelVisible ([uint32]$app.Process.Id) 5000
-    Start-Sleep -Milliseconds 350
+    # Names of files whose data is not there to save (an email attachment): refuse, touch nothing.
+    Reset-Document $editor
+    $descriptorFormat = [WinTest]::RegisterClipboardFormatW('FileGroupDescriptorW')
+    # FILEGROUPDESCRIPTORW with one entry: a 4-byte count, then 592 bytes with the name at offset 72.
+    $descriptor = New-Object byte[] 596
+    [System.BitConverter]::GetBytes([int]1).CopyTo($descriptor, 0)
+    [System.Text.Encoding]::Unicode.GetBytes('attachment.txt').CopyTo($descriptor, 76)
+    Set-TestClipboard $descriptorFormat $descriptor
+    $sequence = [WinTest]::GetClipboardSequenceNumber()
+    $panel = Open-Review $editor 'descriptor-without-file-list'
+    if ($panel -ne [IntPtr]::Zero) {
+        Send-GuardedKey $panel $VK_RETURN
+        Start-Sleep -Milliseconds 1500
+        Record-Result 'descriptor-nothing-pasted' ((Read-EditorText $editor) -ceq 'teh cat')
+        Record-Result 'descriptor-clipboard-left-alone' ([WinTest]::GetClipboardSequenceNumber() -eq $sequence -and
+            (Test-SameBytes $descriptor ([WinTest]::GetClipboardFormatBytes($descriptorFormat))))
+        Record-Result 'descriptor-refusal-shown' (Test-Refusal $panel)
+        Close-Panel $panel
+    }
 
-    $lockScript = @'
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class LockClip { [DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr h); [DllImport("user32.dll")] public static extern bool CloseClipboard(); }'
-if ([LockClip]::OpenClipboard([IntPtr]::Zero)) {
-    Start-Sleep -Milliseconds 2500
-    [LockClip]::CloseClipboard() | Out-Null
+    # Test 6: this script holds the clipboard open while the person accepts.
+    Reset-Document $editor
+    Set-TestClipboardText 'KEEP-ME'
+    $panel = Open-Review $editor 'test6-busy-clipboard'
+    if ($panel -ne [IntPtr]::Zero) {
+        if (-not [WinTest]::TryOpenClipboard([IntPtr]::Zero)) { Stop-NotRun 'clipboard_locked' }
+        try {
+            Send-GuardedKey $panel $VK_RETURN
+            Start-Sleep -Milliseconds 1500
+        } finally {
+            $null = [WinTest]::CloseClipboard()
+        }
+        Start-Sleep -Milliseconds 300
+        Record-Result 'test6-nothing-pasted' ((Read-EditorText $editor) -ceq 'teh cat')
+        Record-Result 'test6-clipboard-unchanged' ([WinTest]::GetClipboardUnicodeText() -ceq 'KEEP-ME')
+        Record-Result 'test6-copy-offered' (Test-Refusal $panel)
+        Close-Panel $panel
+    }
+
+    # Test 14: copy straight after a fix, and again a minute later.
+    Reset-Document $editor
+    Set-TestClipboardText 'BEFORE-14'
+    if (Invoke-Fix $editor 'test14-fix') {
+        foreach ($when in @('immediately', 'a-minute-later')) {
+            if ($when -eq 'a-minute-later') { Wait-Quietly 60 }
+            Set-TestClipboardText 'BEFORE-14-COPY'
+            Select-AllInEditor $editor
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            Send-GuardedChord $editor.Hwnd @($VK_CONTROL) $VK_C
+            while ([WinTest]::GetClipboardUnicodeText() -cne 'the cat' -and $sw.ElapsedMilliseconds -lt 2000) {
+                Start-Sleep -Milliseconds 10
+            }
+            Record-Result "test14-copy-$when" ($sw.ElapsedMilliseconds -lt 500) "ms=$($sw.ElapsedMilliseconds)"
+        }
+    }
+
+    # Test 11: accept, then Quit from the tray while the paste is still under way. The app ends here.
+    Reset-Document $editor
+    Set-TestClipboardText 'RESTORE-ON-QUIT'
+    $panel = Open-Review $editor 'test11-quit-during-paste'
+    if ($panel -ne [IntPtr]::Zero) {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        Send-GuardedKey $panel $VK_RETURN
+        while ([WinTest]::GetClipboardUnicodeText() -cne 'the cat' -and $sw.ElapsedMilliseconds -lt 600) {
+            Start-Sleep -Milliseconds 5
+        }
+        $seen = @{}
+        $result = Invoke-TrayQuit {
+            $seen.Ms = $sw.ElapsedMilliseconds
+            $seen.Pasting = [WinTest]::GetClipboardUnicodeText() -ceq 'the cat'
+        }
+        if ($result -eq 'no_menu' -or -not $seen.Pasting -or $seen.Ms -gt 600) {
+            Record-NotRun 'test11' 'quit_could_not_be_chosen_during_the_paste'
+        } else {
+            Record-Result 'test11-process-gone' ($result -eq 'quit') "quit_chosen_ms=$($seen.Ms)"
+            Record-Result 'test11-clipboard-back' ([WinTest]::GetClipboardUnicodeText() -ceq 'RESTORE-ON-QUIT')
+        }
+        Save-AppLog
+    }
 }
-'@
-    $locker = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-Command', $lockScript) -WindowStyle Hidden -PassThru
-    Register-OwnedPid $locker.Id
-    Start-Sleep -Milliseconds 300
-    if ($panel6 -ne [IntPtr]::Zero) {
-        Send-GuardedKey $panel6 $VK_RETURN | Out-Null
-    }
-    $locker.WaitForExit(4000) | Out-Null
-    Start-Sleep -Milliseconds 250
-    $doc6 = Get-UiaDocumentText $npHwnd
-    $clip6 = [WinTest]::GetClipboardUnicodeText()
-    $panel6StillOpen = ($panel6 -ne [IntPtr]::Zero) -and [WinTest]::IsWindowVisible($panel6)
-    Record-Result 'test6-busy-clipboard-refused' ($doc6 -eq 'teh cat' -and $clip6 -eq 'KEEP-ME' -and $panel6StillOpen)
-
-    # Test 14: Copy in Notepad straight after a fix, and again 60 s later -> both finish at once.
-    Reset-NotepadText $npHwnd 'teh cat'
-    [WinTest]::SetClipboardUnicodeText('BEFORE-14') | Out-Null
-    $null = Run-OneFixInNotepad $app $npHwnd
-    [WinTest]::SetForegroundWindow($npHwnd) | Out-Null
-    Start-Sleep -Milliseconds 100
-    Send-GuardedChord $npHwnd @($VK_CONTROL) $VK_A | Out-Null
-    $sw1 = [System.Diagnostics.Stopwatch]::StartNew()
-    $seq1 = [WinTest]::GetClipboardSequenceNumber()
-    Send-GuardedChord $npHwnd @($VK_CONTROL) $VK_C | Out-Null
-    while ($sw1.ElapsedMilliseconds -lt 2000 -and [WinTest]::GetClipboardSequenceNumber() -eq $seq1) {
-        Start-Sleep -Milliseconds 10
-    }
-    $fast1 = ($sw1.ElapsedMilliseconds -lt 500) -and ([WinTest]::GetClipboardUnicodeText() -eq 'the cat')
-    Record-Result 'test14-copy-immediately-after-fix' $fast1 "ms=$($sw1.ElapsedMilliseconds)"
-
-    # Wait 60 s in 5 s slices while checking idle/cursor/time guards.
-    for ($s = 0; $s -lt 12; $s++) {
-        Assert-StillQuiet
-        Start-Sleep -Seconds 5
-    }
-    [WinTest]::SetForegroundWindow($npHwnd) | Out-Null
-    Start-Sleep -Milliseconds 100
-    Send-GuardedChord $npHwnd @($VK_CONTROL) $VK_A | Out-Null
-    $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
-    $seq2 = [WinTest]::GetClipboardSequenceNumber()
-    Send-GuardedChord $npHwnd @($VK_CONTROL) $VK_C | Out-Null
-    while ($sw2.ElapsedMilliseconds -lt 2000 -and [WinTest]::GetClipboardSequenceNumber() -eq $seq2) {
-        Start-Sleep -Milliseconds 10
-    }
-    $fast2 = ($sw2.ElapsedMilliseconds -lt 500) -and ([WinTest]::GetClipboardUnicodeText() -eq 'the cat')
-    Record-Result 'test14-copy-one-minute-later' $fast2 "ms=$($sw2.ElapsedMilliseconds)"
-
-    # Test 11: Accept, then request clean Quit within 600 ms -> old clipboard restored and process exits.
-    Reset-NotepadText $npHwnd 'teh cat'
-    [WinTest]::SetClipboardUnicodeText('RESTORE-ON-QUIT') | Out-Null
-    [WinTest]::SetForegroundWindow($npHwnd) | Out-Null
-    Start-Sleep -Milliseconds 100
-    Send-GuardedChord $npHwnd @($VK_CONTROL) $VK_A | Out-Null
-    Send-GuardedChord $npHwnd @($VK_CONTROL, $VK_SHIFT) $VK_F9 | Out-Null
-    $panel11 = Wait-PanelVisible ([uint32]$app.Process.Id) 5000
-    Start-Sleep -Milliseconds 350
-    if ($panel11 -ne [IntPtr]::Zero) {
-        Send-GuardedKey $panel11 $VK_RETURN | Out-Null
-        Start-Sleep -Milliseconds 200
-        $app.Process.CloseMainWindow() | Out-Null
-        $exited = $app.Process.WaitForExit(3000)
-        $clip11 = [WinTest]::GetClipboardUnicodeText()
-        Record-Result 'test11-quit-during-paste-restores-clipboard' ($exited -and $clip11 -eq 'RESTORE-ON-QUIT')
-    } else {
-        Record-Result 'test11-quit-during-paste-restores-clipboard' $false 'panel_not_visible'
-    }
-} finally {
-    Stop-AppAndFlushLog $app
-    Stop-OwnedProcesses
-    Restore-InitialClipboard
-}
-
-Write-Note "DONE clipboard failed=$failed"
-if ($failed -gt 0) { exit 1 }
-exit 0

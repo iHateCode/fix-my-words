@@ -10,7 +10,7 @@ use std::time::Duration;
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer};
+use slint::{ComponentHandle, Timer};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::controller::{self, Command, Screen, Setup};
@@ -357,24 +357,6 @@ fn bring_up(window: &impl ComponentHandle) {
     platform::focus_window(window.window());
 }
 
-/// A plain filled disc with a tick, drawn here so that the program carries no picture file.
-fn tray_picture() -> Image {
-    const SIZE: u32 = 32;
-    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(SIZE, SIZE);
-    for (index, pixel) in pixels.make_mut_slice().iter_mut().enumerate() {
-        let (x, y) = ((index as u32 % SIZE) as i32, (index as u32 / SIZE) as i32);
-        let inside = (x - 16).pow(2) + (y - 16).pow(2) <= 15 * 15;
-        let tick = ((8..=14).contains(&x) && (y - x - 7).abs() <= 2)
-            || ((14..=24).contains(&x) && (y + x - 35).abs() <= 2);
-        *pixel = match (inside, tick) {
-            (false, _) => Rgba8Pixel::new(0, 0, 0, 0),
-            (true, true) => Rgba8Pixel::new(255, 255, 255, 255),
-            (true, false) => Rgba8Pixel::new(46, 139, 87, 255),
-        };
-    }
-    Image::from_rgba8(pixels)
-}
-
 /// The same shortcut handling on both systems; only the keys differ.
 fn register_shortcut() -> Result<GlobalHotKeyManager, global_hotkey::Error> {
     let shortcut = if cfg!(target_os = "macos") {
@@ -475,7 +457,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         quit_timer: Timer::default(),
     });
     let tray = Tray::new()?;
-    tray.set_picture(tray_picture());
+    tray.set_picture(platform::tray_picture()?);
+    platform::tray_shown();
     connect(&app, &tray);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 

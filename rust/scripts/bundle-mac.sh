@@ -21,13 +21,15 @@ fi
 scripts/check-winit.sh
 cargo build --locked --profile "$profile" --bin fix-my-words-poc
 
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+iconutil --convert icns --output "$app/Contents/Resources/AppIcon.icns" assets/AppIcon.iconset
 cat > "$app/Contents/Info.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>$id</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleName</key><string>Fix My Words POC</string>
     <key>CFBundleExecutable</key><string>fix-my-words-poc</string>
     <key>CFBundlePackageType</key><string>APPL</string>

@@ -1,10 +1,12 @@
 //! Windows platform implementation of `Desktop` and window management.
 
 mod clipboard;
+mod icon;
 mod keys;
 mod text;
 mod window;
 
+pub use icon::*;
 pub use window::*;
 
 use std::time::Duration;

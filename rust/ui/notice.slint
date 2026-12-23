@@ -6,6 +6,7 @@ export component NoticeWindow inherits Window {
     callback ok();
 
     title: "Fix My Words";
+    always-on-top: true;    // it does not take the keyboard, so this is what puts it in front
     // The title bar on Windows. A Mac window shows none.
     icon: @image-url("../assets/window-icon.png");
     background: Look.window;
@@ -13,6 +14,7 @@ export component NoticeWindow inherits Window {
     preferred-width: 420px;
     min-width: 320px;
 
+    // Counts once the person has clicked the window.
     init => { button.focus(); }
 
     keys := FocusScope {

@@ -54,6 +54,11 @@ pub fn as_panel<T>(create: impl FnOnce() -> T) -> T {
     create()
 }
 
+#[cfg(test)]
+pub fn making_panel() -> bool {
+    CREATING_PANEL.get()
+}
+
 /// The usable part of the screen that holds the anchor, in physical pixels.
 pub fn visible_area(anchor: Rect) -> Rect {
     let rect = RECT {
@@ -133,6 +138,20 @@ pub fn show_panel(
             come_forward(hwnd);
         } else if !previous_fg.0.is_null() && previous_fg != hwnd {
             let _ = SetForegroundWindow(previous_fg);
+        }
+    }
+    Ok(())
+}
+
+/// Shows a window and gives the keyboard straight back to the window that had it.
+pub fn show_without_keyboard(window: &slint::Window) -> Result<(), slint::PlatformError> {
+    // SAFETY: `GetForegroundWindow` is a read-only query with no pointer arguments.
+    let previous = unsafe { GetForegroundWindow() };
+    window.show()?;
+    if !previous.0.is_null() && window_hwnd(window) != Some(previous) {
+        // SAFETY: Windows checks the handle, so a window that has closed meanwhile only makes this fail.
+        unsafe {
+            let _ = SetForegroundWindow(previous);
         }
     }
     Ok(())

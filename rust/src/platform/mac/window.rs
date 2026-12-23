@@ -56,6 +56,11 @@ pub fn as_panel<T>(create: impl FnOnce() -> T) -> T {
     create()
 }
 
+#[cfg(test)]
+pub fn making_panel() -> bool {
+    MAKING_PANEL.get()
+}
+
 /// The usable part of the screen that holds the anchor.
 pub fn visible_area(anchor: Rect) -> Rect {
     let Some(main_thread) = MainThreadMarker::new() else {
@@ -116,6 +121,12 @@ pub fn show_panel(
         }
     });
     Ok(())
+}
+
+/// Shows a window made inside `as_panel` and leaves the keyboard where it is. Our winit patch makes the
+/// window refuse the keys until the person clicks it.
+pub fn show_without_keyboard(window: &slint::Window) -> Result<(), slint::PlatformError> {
+    window.show()
 }
 
 /// Brings an ordinary window of ours to the front, with the keyboard.

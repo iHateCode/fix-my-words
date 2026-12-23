@@ -22,17 +22,17 @@ pub(super) fn problem<T: Document>(kept: &Kept<T>, store: &Store) -> Option<Stri
     Some(text)
 }
 
-/// `then` runs once the person has closed the window.
+/// `then` runs once the person has closed the window. The window comes to the front without the keyboard:
+/// it can open while the person types elsewhere, and a key meant for that app must not close it unread.
 pub(super) fn show(text: &str, then: fn()) -> Result<(), PlatformError> {
-    let window = NoticeWindow::new()?;
+    let window = platform::as_panel(NoticeWindow::new)?;
     window.set_text(text.into());
     window.on_ok(move || close(then));
     window.window().on_close_requested(move || {
         close(then);
         CloseRequestResponse::HideWindow
     });
-    window.show()?;
-    platform::focus_window(window.window());
+    platform::show_without_keyboard(window.window())?;
     OPEN.with(|open| *open.borrow_mut() = Some(window));
     Ok(())
 }
@@ -50,4 +50,34 @@ fn close(then: fn()) {
 /// For the end of the app: Slint must still be there when its windows go.
 pub(super) fn drop_open() {
     OPEN.with(|open| open.borrow_mut().take());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter};
+    use std::rc::Rc;
+
+    thread_local! {
+        static MADE_AS_PANEL: RefCell<Vec<bool>> = const { RefCell::new(vec![]) };
+    }
+
+    struct NoScreen;
+
+    impl Platform for NoScreen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            MADE_AS_PANEL.with(|made| made.borrow_mut().push(platform::making_panel()));
+            Ok(MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer))
+        }
+    }
+
+    /// Only a panel refuses the keyboard until it is clicked.
+    #[test]
+    fn the_message_is_a_panel() {
+        slint::platform::set_platform(Box::new(NoScreen)).unwrap();
+        show("Something is wrong.", || {}).unwrap();
+        MADE_AS_PANEL.with(|made| assert_eq!(*made.borrow(), [true]));
+        drop_open();
+    }
 }

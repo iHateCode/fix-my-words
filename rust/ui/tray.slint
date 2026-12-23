@@ -28,6 +28,8 @@ export component Tray inherits SystemTrayIcon {
 
 export component AboutWindow inherits Window {
     title: "About Fix My Words";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../assets/window-icon.png");
     preferred-width: 340px;
 
     VerticalLayout {

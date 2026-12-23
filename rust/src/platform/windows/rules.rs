@@ -234,6 +234,25 @@ pub fn keep_if_from_target(
     }
 }
 
+/// The PNG frame of an `.ico` file to show `size` pixels wide: the smallest that is at least that wide,
+/// or else the widest. None if the file is cut short.
+pub fn icon_frame(ico: &[u8], size: u32) -> Option<&[u8]> {
+    let count = u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?);
+    let entries = ico.get(6..6 + usize::from(count) * 16)?;
+    let entry = entries.as_chunks::<16>().0.iter().min_by_key(|entry| {
+        // A width of 0 stands for 256.
+        let width = if entry[0] == 0 {
+            256
+        } else {
+            u32::from(entry[0])
+        };
+        (width < size, width.abs_diff(size))
+    })?;
+    let number = |at: usize| Some(u32::from_le_bytes(entry[at..at + 4].try_into().ok()?) as usize);
+    let (length, start) = (number(8)?, number(12)?);
+    ico.get(start..start.checked_add(length)?)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -480,5 +499,21 @@ mod tests {
         assert!(read(None, true) == DirectRead::Unavailable);
         let password = keep_if_from_target(DirectRead::Password, None, 5, false);
         assert!(password == DirectRead::Password);
+    }
+
+    #[test]
+    fn the_icon_frame_fits_the_size_asked_for() {
+        let ico = include_bytes!("../../../assets/FixMyWords.ico");
+        // A PNG holds its width in bytes 16 to 19.
+        let width = |size| {
+            let frame = icon_frame(ico, size).unwrap();
+            u32::from_be_bytes(frame[16..20].try_into().unwrap())
+        };
+        assert_eq!(width(16), 16);
+        assert_eq!(width(20), 24);
+        assert_eq!(width(32), 32);
+        assert_eq!(width(200), 256);
+        assert_eq!(width(999), 256);
+        assert!(icon_frame(&ico[..100], 16).is_none());
     }
 }

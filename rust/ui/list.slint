@@ -27,7 +27,7 @@ export component CommandList inherits VerticalLayout {
     // Moves the choice, and scrolls just far enough to show it.
     public function choose(row: int) {
         root.chosen = max(0, min(row, root.rows.length - 1));
-        view.content-y = root.chosen == 0 ? 0px : clamp(view.content-y, view.height - (root.chosen + 1) * root.pitch, -root.chosen * root.pitch);
+        view.content-y = root.chosen == 0 ? 0px : clamp(view.content-y, -root.chosen * root.pitch, min(0px, view.height - (root.chosen + 1) * root.pitch));
     }
 
     padding: 10px;

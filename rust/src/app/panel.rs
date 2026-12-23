@@ -163,7 +163,7 @@ impl App {
                         "Nothing was pasted, because your text box changed or couldn't be confirmed."
                     }
                     NotPasted::LostKeyboard => {
-                        "Nothing was pasted, because you left this panel while it was working."
+                        "Nothing was pasted, because you left this panel."
                     }
                     NotPasted::KeysHeld => "Nothing was pasted, because a key was held down.",
                     NotPasted::KeysRefused => {
@@ -189,7 +189,6 @@ impl App {
             PanelState::Closed => closes_after = two_seconds,
         }
 
-        panel.set_heading(update.title.as_str().into());
         let was_list = panel.get_kind() == PanelKind::List;
         panel.set_kind(kind);
         panel.set_message(message.into());
@@ -210,9 +209,13 @@ impl App {
         *self.action.borrow_mut() = action;
         if let PanelState::List { commands } = &update.state {
             self.list.open(commands.clone());
-        } else if was_list {
-            // From the search box, which has gone.
-            panel.invoke_take_keys();
+        } else {
+            // The list sets its own.
+            panel.set_heading(update.title.as_str().into());
+            if was_list {
+                // From the search box, which has gone.
+                panel.invoke_take_keys();
+            }
         }
 
         match closes_after {

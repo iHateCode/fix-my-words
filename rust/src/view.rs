@@ -30,7 +30,8 @@ pub fn place(
     // An open panel keeps its left edge, and the edge that faces the anchor.
     let (x, y) = match before {
         Some(at) if at.y >= anchor.y + anchor.height => (at.x, at.y),
-        Some(at) => (at.x, at.y + at.height - size.1),
+        // From the anchor, not from where the panel is: the edge of the screen may have pushed it.
+        Some(at) => (at.x, anchor.y - GAP - size.1),
         None => (x, y),
     };
     Rect {

@@ -323,3 +323,17 @@ fn a_capital_letter_finds_a_model_in_the_open_list() {
     rig.key(Key::Return);
     assert_eq!(rig.models.lock().unwrap().backup.id, "example/plain");
 }
+
+/// Text boxes, buttons and pick lists each draw one around themselves when they have the keyboard.
+#[test]
+fn every_focus_ring_has_the_size_of_its_control() {
+    let rig = open(Some(OLD));
+    rig.screen.window().set_tab(SettingsTab::Ai);
+    let rings: Vec<_> =
+        ElementHandle::find_by_element_type_name(rig.screen.window(), "FocusRing").collect();
+    assert!(rings.len() >= 5, "{}", rings.len());
+    for ring in rings {
+        let size = ring.size();
+        assert!(size.width > 20. && size.height == 24., "{size:?}");
+    }
+}

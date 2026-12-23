@@ -59,6 +59,14 @@ impl Rig {
         window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
     }
 
+    fn chosen_top(&self) -> f32 {
+        let rows = self.rows();
+        let chosen = rows
+            .iter()
+            .find(|row| row.accessible_item_selected() == Some(true));
+        chosen.expect("a chosen row").absolute_position().y
+    }
+
     /// The whole of the chosen row is inside the panel.
     fn chosen_shows(&self, name: &str) -> bool {
         let chosen = self
@@ -85,7 +93,12 @@ fn a_long_list_makes_only_the_rows_that_show_and_keeps_the_chosen_one_in_view() 
         assert!(rig.chosen_shows(&format!("Command {number}.")), "{number}");
     }
     assert!(rig.rows().len() < 30);
-    for number in (1..40).rev() {
+    // The first press of Up moves the choice, not the list behind it.
+    let (bottom, first) = (rig.chosen_top(), rig.rows()[0].accessible_label());
+    rig.press(Key::UpArrow);
+    assert!(rig.chosen_top() < bottom);
+    assert_eq!(rig.rows()[0].accessible_label(), first);
+    for number in (1..39).rev() {
         rig.press(Key::UpArrow);
         assert!(rig.chosen_shows(&format!("Command {number}.")), "{number}");
     }

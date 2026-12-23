@@ -224,6 +224,18 @@ fn connect(app: &App) {
     app.panel.on_resized(with(App::fit));
 }
 
+/// Closing Settings closes both pages that have something to forget. `on_closed` holds only one closure.
+fn close_together(
+    settings: &SettingsScreen<SystemKeyStore>,
+    tab: Rc<CommandsScreen>,
+    switch: Rc<SwitchScreen>,
+) {
+    settings.on_closed(move || {
+        tab.close();
+        switch.close();
+    });
+}
+
 /// Runs a request from Settings on a thread of its own, away from the worker, which may be busy with a fix.
 fn ask_openrouter(server: &Server, request: Request) {
     let failed = settings::no_answer(&request);
@@ -295,11 +307,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings.window(),
         HistorySwitch::new(history.clone(), preferences),
     );
-    let (tab, switch) = (commands_tab.clone(), history_switch.clone());
-    settings.on_closed(move || {
-        tab.close();
-        switch.close();
-    });
+    close_together(&settings, commands_tab.clone(), history_switch.clone());
     history.on_changed(|| on_window_thread(App::refresh_history));
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));

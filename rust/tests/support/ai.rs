@@ -15,7 +15,7 @@ pub struct AiState {
 }
 
 pub struct Reply {
-    pub pieces: Vec<&'static str>,
+    pub pieces: Vec<String>,
     /// `None`: the answer never ends, so the test can cancel it.
     pub end: Option<Result<(), AiError>>,
 }
@@ -32,8 +32,9 @@ impl FakeAi {
         self.0.lock().unwrap()
     }
 
-    pub fn reply(&self, pieces: &[&'static str], end: Option<Result<(), AiError>>) {
-        let pieces = pieces.to_vec();
+    /// Takes `&str` or `String` pieces. For an answer with none, write `&[""; 0]`.
+    pub fn reply(&self, pieces: &[impl AsRef<str>], end: Option<Result<(), AiError>>) {
+        let pieces = pieces.iter().map(|piece| piece.as_ref().into()).collect();
         self.state().replies.push_back(Reply { pieces, end });
     }
 }
@@ -54,7 +55,7 @@ impl Ai for FakeAi {
             state.replies.pop_front().expect("no reply left")
         };
         for piece in reply.pieces {
-            on_piece(piece);
+            on_piece(&piece);
             tokio::task::yield_now().await;
         }
         match reply.end {

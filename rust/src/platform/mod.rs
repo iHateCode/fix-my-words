@@ -28,5 +28,9 @@ mod mac;
 pub use mac::*;
 #[cfg(target_os = "windows")]
 mod windows;
+/// Named here, and not in `windows`, so that its tests also run on the Mac.
+#[cfg(any(target_os = "windows", test))]
+#[path = "windows/rules.rs"]
+mod windows_rules;
 #[cfg(target_os = "windows")]
 pub use windows::*;

@@ -126,14 +126,28 @@ pub fn show_panel(
             flags,
         );
         if take_keyboard {
-            // Never call winit's `focus_window()`, which synthesises Alt on Windows.
-            let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(hwnd);
+            come_forward(hwnd);
         } else if !previous_fg.0.is_null() && previous_fg != hwnd {
             let _ = SetForegroundWindow(previous_fg);
         }
     }
     Ok(())
+}
+
+/// Brings an ordinary window of ours to the front, with the keyboard.
+pub fn focus_window(window: &slint::Window) {
+    if let Some(hwnd) = window_hwnd(window) {
+        come_forward(hwnd);
+    }
+}
+
+/// Never call winit's `focus_window()`, which synthesises Alt on Windows.
+fn come_forward(hwnd: HWND) {
+    // SAFETY: `hwnd` is the live Win32 handle of our own Slint window on the window thread.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+    }
 }
 
 pub fn hide_panel(window: &slint::Window) -> Result<(), slint::PlatformError> {

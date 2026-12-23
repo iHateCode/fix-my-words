@@ -1,6 +1,6 @@
 //! Dedicated Windows clipboard owner thread, format save/restore, and Win+V history cleanup.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, mpsc};
@@ -11,7 +11,7 @@ use windows::ApplicationModel::DataTransfer::{
 };
 use windows::Win32::Foundation::{
     ERROR_SUCCESS, GetLastError, GlobalFree, HANDLE, HGLOBAL, HINSTANCE, HWND, LPARAM, LRESULT,
-    SetLastError, WPARAM,
+    SetLastError, WAIT_FAILED, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW,
@@ -29,11 +29,17 @@ use windows::Win32::System::Memory::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_APP, WM_CLOSE, WM_DESTROY, WNDCLASSW,
+    MsgWaitForMultipleObjects, PM_NOREMOVE, PM_QS_SENDMESSAGE, PeekMessageW, PostMessageW,
+    PostQuitMessage, QS_SENDMESSAGE, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WNDCLASSW,
 };
 use windows::core::{PCWSTR, w};
 
+use crate::platform::windows_rules::{
+    LateWrite, MARK_BYTES, PRIVACY_MARKS, SECRET_MARK, add_announced, count_to_report,
+    forms_to_put_back, has_file_list, holds_unsavable_files, is_main_form,
+    may_put_back_after_failed_write, someone_else_wrote, wait_until,
+};
 use crate::types::{Busy, Saved, SetTextError, Snapshot};
 
 const WM_CLIP_REQUEST: u32 = WM_APP + 1;
@@ -42,7 +48,11 @@ const LATE_WRITE_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 const OPEN_RETRIES: usize = 10;
 const OPEN_RETRY_DELAY: Duration = Duration::from_millis(30);
 const MAX_FORMAT_BYTES: usize = 50 * 1024 * 1024;
-const HISTORY_WAIT_LIMIT: Duration = Duration::from_millis(400);
+/// For the whole clean-up, however many items the history holds.
+const HISTORY_LIMIT: Duration = Duration::from_millis(800);
+const HISTORY_STEP: Duration = Duration::from_millis(10);
+/// `AsyncStatus::Started`: the crate does not export the type.
+const ASYNC_STARTED: i32 = 0;
 
 // Standard Win32 clipboard format IDs.
 const CF_TEXT: u32 = 1;
@@ -67,35 +77,35 @@ const CF_PRIVATELAST: u32 = 0x02FF;
 const CF_GDIOBJFIRST: u32 = 0x0300;
 const CF_GDIOBJLAST: u32 = 0x03FF;
 
-const SECRET_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
-const PRIVACY_MARKERS: &[&str] = &[
-    "ExcludeClipboardContentFromMonitorProcessing",
-    "CanIncludeInClipboardHistory",
-    "CanUploadToCloudClipboard",
-];
-
 enum ClipRequest {
-    Count(mpsc::SyncSender<u64>),
+    Count(mpsc::SyncSender<u32>),
     Save(mpsc::SyncSender<Saved>),
     ReadText(mpsc::SyncSender<Result<Option<String>, Busy>>),
     SetText(String, mpsc::SyncSender<Result<(), SetTextError>>),
-    Restore(Snapshot, mpsc::SyncSender<Result<(), Busy>>),
-    Clear(mpsc::SyncSender<Result<(), Busy>>),
+    PutBack(PutBack, mpsc::SyncSender<Result<(), Busy>>),
+}
+
+struct PutBack {
+    /// None puts back an empty clipboard.
+    saved: Option<Snapshot>,
+    /// Our last write failed or ran out of time, so nobody has checked yet who wrote last.
+    after_failed_write: bool,
 }
 
 type RequestQueue = Arc<Mutex<VecDeque<ClipRequest>>>;
-type PendingWrite = mpsc::Receiver<Result<(), SetTextError>>;
 
 thread_local! {
     static THREAD_QUEUE: RefCell<Option<RequestQueue>> = const { RefCell::new(None) };
+    /// Someone else wrote during our last write.
+    static OVERTAKEN: Cell<bool> = const { Cell::new(false) };
 }
 
 pub struct ClipboardClient {
     hwnd: isize,
     queue: RequestQueue,
-    pending_write: Mutex<Option<PendingWrite>>,
-    /// Sequence number at which a timed-out `set_text` later finished with `Overtaken`.
-    overtaken_seq: Mutex<Option<u64>>,
+    /// Our last write, while its end is not known.
+    late_write: RefCell<Option<LateWrite>>,
+    write_failed: Cell<bool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -111,25 +121,28 @@ impl ClipboardClient {
         ClipboardClient {
             hwnd,
             queue,
-            pending_write: Mutex::new(None),
-            overtaken_seq: Mutex::new(None),
+            late_write: RefCell::new(None),
+            write_failed: Cell::new(false),
             thread: Some(thread),
         }
     }
 
     pub fn count(&self) -> u64 {
-        self.settle_pending_write();
-        let (tx, rx) = mpsc::sync_channel(1);
-        if !self.enqueue(ClipRequest::Count(tx)) {
-            return read_sequence_number();
+        if !self.write_ended() {
+            return count_to_report(false, read_sequence_number());
         }
-        rx.recv_timeout(REQUEST_TIMEOUT)
-            .unwrap_or_else(|_| read_sequence_number())
+        let (tx, rx) = mpsc::sync_channel(1);
+        let number = if self.enqueue(ClipRequest::Count(tx)) {
+            rx.recv_timeout(REQUEST_TIMEOUT).ok()
+        } else {
+            None
+        };
+        count_to_report(true, number.unwrap_or_else(read_sequence_number))
     }
 
     pub fn save(&self) -> Saved {
-        self.settle_pending_write();
-        self.clear_overtaken_seq();
+        self.write_ended();
+        self.write_failed.set(false);
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::Save(tx)) {
             return Saved::Unsafe;
@@ -138,7 +151,7 @@ impl ClipboardClient {
     }
 
     pub fn text(&self) -> Result<Option<String>, Busy> {
-        self.settle_pending_write();
+        self.write_ended();
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::ReadText(tx)) {
             return Err(Busy);
@@ -147,106 +160,79 @@ impl ClipboardClient {
     }
 
     pub fn set_text(&self, text: &str) -> Result<(), SetTextError> {
-        self.settle_pending_write();
-        self.clear_overtaken_seq();
+        if !self.write_ended() {
+            return Err(SetTextError::Busy);
+        }
+        let result = self.write_text(text);
+        self.write_failed.set(result.is_err());
+        result
+    }
+
+    fn write_text(&self, text: &str) -> Result<(), SetTextError> {
         let (tx, rx) = mpsc::sync_channel(1);
         if !self.enqueue(ClipRequest::SetText(text.to_string(), tx)) {
             return Err(SetTextError::Busy);
         }
-        match rx.recv_timeout(REQUEST_TIMEOUT) {
-            Ok(result) => result,
-            Err(_) => {
-                // The write may still complete later on the clipboard thread; wait for its real
-                // outcome before reading the count or deciding whether to restore the clipboard.
-                let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
-                *slot = Some(rx);
-                Err(SetTextError::Busy)
-            }
-        }
+        rx.recv_timeout(REQUEST_TIMEOUT).unwrap_or_else(|_| {
+            // It may still land. Everything after this waits for its real end first.
+            *self.late_write.borrow_mut() = Some(LateWrite::new(rx, LATE_WRITE_SETTLE_TIMEOUT));
+            Err(SetTextError::Busy)
+        })
     }
 
     pub fn restore(&self, saved: &Snapshot) -> Result<(), Busy> {
-        self.settle_pending_write();
-        if self.consume_overtaken_if_current() {
-            // A timed-out `set_text` was overtaken by another writer; leave their content alone.
-            return Ok(());
-        }
-        let (tx, rx) = mpsc::sync_channel(1);
-        if !self.enqueue(ClipRequest::Restore(saved.clone(), tx)) {
-            return Err(Busy);
-        }
-        rx.recv_timeout(REQUEST_TIMEOUT).unwrap_or(Err(Busy))
+        self.put_back(Some(saved.clone()))
     }
 
     pub fn clear(&self) -> Result<(), Busy> {
-        self.settle_pending_write();
-        if self.consume_overtaken_if_current() {
-            return Ok(());
-        }
+        self.put_back(None)
+    }
+
+    /// Requests run in order. So behind a write that is still unresolved, this one still runs when that
+    /// write ends, but answers too late: then it counts as not put back.
+    fn put_back(&self, saved: Option<Snapshot>) -> Result<(), Busy> {
+        self.write_ended();
+        let work = PutBack {
+            saved,
+            after_failed_write: self.write_failed.get(),
+        };
         let (tx, rx) = mpsc::sync_channel(1);
-        if !self.enqueue(ClipRequest::Clear(tx)) {
+        if !self.enqueue(ClipRequest::PutBack(work, tx)) {
             return Err(Busy);
         }
         rx.recv_timeout(REQUEST_TIMEOUT).unwrap_or(Err(Busy))
     }
 
-    fn settle_pending_write(&self) {
-        let pending = {
-            let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
-            slot.take()
-        };
-        if let Some(rx) = pending {
-            match rx.recv_timeout(LATE_WRITE_SETTLE_TIMEOUT) {
-                Ok(Err(SetTextError::Overtaken)) => {
-                    let mut seq = self.overtaken_seq.lock().unwrap_or_else(|e| e.into_inner());
-                    *seq = Some(read_sequence_number());
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    let mut slot = self.pending_write.lock().unwrap_or_else(|e| e.into_inner());
-                    *slot = Some(rx);
-                }
-            }
+    /// False while a write of ours may still land.
+    fn write_ended(&self) -> bool {
+        let mut late = self.late_write.borrow_mut();
+        let ended = late.as_ref().is_none_or(LateWrite::has_ended);
+        if ended {
+            *late = None;
         }
-    }
-
-    fn clear_overtaken_seq(&self) {
-        let mut seq = self.overtaken_seq.lock().unwrap_or_else(|e| e.into_inner());
-        *seq = None;
-    }
-
-    fn consume_overtaken_if_current(&self) -> bool {
-        let mut seq = self.overtaken_seq.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(recorded) = seq.take() else {
-            return false;
-        };
-        read_sequence_number() == recorded
+        ended
     }
 
     fn enqueue(&self, request: ClipRequest) -> bool {
-        if self.hwnd == 0 {
-            return false;
-        }
-        {
-            let mut guard = self.queue.lock().unwrap_or_else(|e| e.into_inner());
-            guard.push_back(request);
-        }
-        // SAFETY: `self.hwnd` is our own live message-only clipboard window handle.
-        unsafe {
-            PostMessageW(
-                Some(HWND(self.hwnd as *mut c_void)),
-                WM_CLIP_REQUEST,
-                WPARAM(0),
-                LPARAM(0),
-            )
-            .is_ok()
-        }
+        self.hwnd != 0
+            && add_announced(&self.queue, request, || {
+                // SAFETY: `self.hwnd` is our own live message-only clipboard window handle.
+                unsafe {
+                    PostMessageW(
+                        Some(HWND(self.hwnd as *mut c_void)),
+                        WM_CLIP_REQUEST,
+                        WPARAM(0),
+                        LPARAM(0),
+                    )
+                    .is_ok()
+                }
+            })
     }
 }
 
 impl Drop for ClipboardClient {
     fn drop(&mut self) {
-        self.settle_pending_write();
+        self.write_ended();
         if self.hwnd != 0 {
             // SAFETY: asks our own hidden message-only window to close and exit its message loop.
             unsafe {
@@ -363,21 +349,44 @@ fn process_queued_requests(owner: HWND) {
                 let _ = tx.send(read_text_on_thread(owner));
             }
             ClipRequest::SetText(text, tx) => {
-                let _ = tx.send(set_text_on_thread(owner, &text));
+                let result = set_text_on_thread(owner, &text);
+                OVERTAKEN.set(result == Err(SetTextError::Overtaken));
+                let _ = tx.send(result);
             }
-            ClipRequest::Restore(snapshot, tx) => {
-                let _ = tx.send(restore_on_thread(owner, &snapshot));
-            }
-            ClipRequest::Clear(tx) => {
-                let _ = tx.send(clear_on_thread(owner));
+            ClipRequest::PutBack(work, tx) => {
+                let _ = tx.send(put_back_on_thread(owner, &work));
             }
         }
     }
 }
 
-fn read_sequence_number() -> u64 {
+/// Pauses between two tries. When another program copies, Windows sends a message to the last owner and that
+/// program waits for the answer, so sent messages are handled meanwhile. Posted ones, which are our own
+/// requests and the closing of the window, stay in the queue: they must not run in the middle of this one.
+fn pause_answering_messages(time: Duration) {
+    let deadline = Instant::now() + time;
+    let mut msg = MSG::default();
+    loop {
+        // SAFETY: `msg` is a valid stack `MSG`; with this filter the call only delivers sent messages.
+        unsafe {
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        let millis = left.as_millis().max(1) as u32;
+        // SAFETY: waits on no handles, only for a sent message or the time limit.
+        let woken = unsafe { MsgWaitForMultipleObjects(None, false, millis, QS_SENDMESSAGE) };
+        if woken == WAIT_FAILED {
+            return std::thread::sleep(left);
+        }
+    }
+}
+
+fn read_sequence_number() -> u32 {
     // SAFETY: `GetClipboardSequenceNumber` is a read-only Win32 query with no pointer arguments.
-    u64::from(unsafe { GetClipboardSequenceNumber() })
+    unsafe { GetClipboardSequenceNumber() }
 }
 
 fn clipboard_belongs_to(owner: HWND) -> bool {
@@ -397,7 +406,7 @@ impl ClipboardGuard {
                 return Ok(ClipboardGuard);
             }
             if attempt + 1 < OPEN_RETRIES {
-                std::thread::sleep(OPEN_RETRY_DELAY);
+                pause_answering_messages(OPEN_RETRY_DELAY);
             }
         }
         Err(Busy)
@@ -405,7 +414,7 @@ impl ClipboardGuard {
 
     /// Opens the clipboard, retrying only while the sequence number stays equal to `expected`.
     /// If another program writes while we wait, stops immediately with `SetTextError::Overtaken`.
-    fn open_unless_changed(owner: HWND, expected: u64) -> Result<ClipboardGuard, SetTextError> {
+    fn open_unless_changed(owner: HWND, expected: u32) -> Result<ClipboardGuard, SetTextError> {
         for attempt in 0..OPEN_RETRIES {
             if read_sequence_number() != expected {
                 return Err(SetTextError::Overtaken);
@@ -422,7 +431,7 @@ impl ClipboardGuard {
                 return Err(SetTextError::Overtaken);
             }
             if attempt + 1 < OPEN_RETRIES {
-                std::thread::sleep(OPEN_RETRY_DELAY);
+                pause_answering_messages(OPEN_RETRY_DELAY);
             }
         }
         if read_sequence_number() != expected {
@@ -571,6 +580,11 @@ fn save_clipboard_on_thread(owner: HWND) -> Saved {
         return Saved::Empty;
     }
 
+    let names: Vec<String> = formats.iter().map(|&fmt| format_id_to_name(fmt)).collect();
+    if holds_unsavable_files(&names) {
+        return Saved::Unsafe;
+    }
+    let beside_file_list = has_file_list(names.iter().map(String::as_str));
     let has_unicode = formats.contains(&CF_UNICODETEXT);
     let has_dib = formats.contains(&CF_DIB);
     let has_dibv5 = formats.contains(&CF_DIBV5);
@@ -580,9 +594,8 @@ fn save_clipboard_on_thread(owner: HWND) -> Saved {
     let mut secret = false;
     let mut dib_saved = false;
 
-    for &fmt in &formats {
-        let name = format_id_to_name(fmt);
-        if name.eq_ignore_ascii_case(SECRET_FORMAT) {
+    for (fmt, name) in formats.into_iter().zip(names) {
+        if name.eq_ignore_ascii_case(SECRET_MARK) {
             secret = true;
         }
 
@@ -624,7 +637,7 @@ fn save_clipboard_on_thread(owner: HWND) -> Saved {
                 if (fmt == CF_DIB && has_dibv5) || (fmt == CF_DIBV5 && has_dib) {
                     continue;
                 }
-                if is_main_format(fmt, &name) {
+                if is_main_form(&name, beside_file_list) {
                     return Saved::Unsafe;
                 }
                 lost_formats.push(name);
@@ -703,10 +716,9 @@ fn set_text_on_thread(owner: HWND, text: &str) -> Result<(), SetTextError> {
         return Err(SetTextError::Busy);
     }
 
-    let zero_dword = [0u8; 4];
-    for &marker in PRIVACY_MARKERS {
+    for &marker in PRIVACY_MARKS {
         if let Some(fmt) = register_format(marker)
-            && set_clipboard_bytes(fmt, &zero_dword).is_err()
+            && set_clipboard_bytes(fmt, MARK_BYTES).is_err()
             && !clipboard_belongs_to(owner)
         {
             return Err(SetTextError::Overtaken);
@@ -715,102 +727,57 @@ fn set_text_on_thread(owner: HWND, text: &str) -> Result<(), SetTextError> {
     Ok(())
 }
 
-fn restore_on_thread(owner: HWND, saved: &Snapshot) -> Result<(), Busy> {
-    let mut expected = read_sequence_number();
+fn put_back_on_thread(owner: HWND, work: &PutBack) -> Result<(), Busy> {
+    let expected = read_sequence_number();
+    if work.after_failed_write
+        && !may_put_back_after_failed_write(OVERTAKEN.get(), clipboard_belongs_to(owner))
+    {
+        // The write left nothing of ours there: the clipboard is untouched, or holds newer content.
+        return Ok(());
+    }
+    let mut emptied = false;
+    let overtaken = |emptied| {
+        let moved = read_sequence_number() != expected;
+        someone_else_wrote(emptied, clipboard_belongs_to(owner), moved)
+    };
     for attempt in 0..OPEN_RETRIES {
         if attempt > 0 {
-            std::thread::sleep(OPEN_RETRY_DELAY);
+            pause_answering_messages(OPEN_RETRY_DELAY);
         }
-        if read_sequence_number() != expected {
-            // Someone else has written newer content; leave it alone.
+        if overtaken(emptied) {
             return Ok(());
         }
         // SAFETY: `owner` is our thread's hidden window; matched by `CloseClipboard` in `Drop`.
         if unsafe { OpenClipboard(Some(owner)) }.is_err() {
-            if read_sequence_number() != expected {
-                return Ok(());
-            }
             continue;
         }
         let _guard = ClipboardGuard;
-        if read_sequence_number() != expected {
+        if overtaken(emptied) {
             return Ok(());
         }
         // SAFETY: clears the open clipboard before writing the saved formats back.
         if unsafe { EmptyClipboard() }.is_err() {
-            if read_sequence_number() != expected {
-                return Ok(());
-            }
             continue;
         }
-
-        let mut failed_main = false;
-        let mut overtaken = false;
-        for (name, bytes) in saved.items.iter().flatten() {
-            let Some(fmt) = format_name_to_id(name) else {
-                if is_main_format_name(name) {
-                    failed_main = true;
-                    break;
-                }
-                continue;
-            };
-            if set_clipboard_bytes(fmt, bytes).is_err() {
-                if !clipboard_belongs_to(owner) {
-                    overtaken = true;
-                    break;
-                }
-                if is_main_format(fmt, name) {
-                    failed_main = true;
-                    break;
-                }
-            }
-        }
-        if overtaken || !failed_main {
+        emptied = true;
+        if work.saved.as_ref().is_none_or(write_saved_forms) {
             return Ok(());
         }
-        // Our own write failed after `EmptyClipboard`; retry only while nobody else writes.
-        expected = read_sequence_number();
     }
-    if read_sequence_number() != expected {
+    if overtaken(emptied) {
         Ok(())
     } else {
         Err(Busy)
     }
 }
 
-fn clear_on_thread(owner: HWND) -> Result<(), Busy> {
-    let expected = read_sequence_number();
-    for attempt in 0..OPEN_RETRIES {
-        if attempt > 0 {
-            std::thread::sleep(OPEN_RETRY_DELAY);
-        }
-        if read_sequence_number() != expected {
-            return Ok(());
-        }
-        // SAFETY: `owner` is our thread's hidden window; matched by `CloseClipboard` in `Drop`.
-        if unsafe { OpenClipboard(Some(owner)) }.is_err() {
-            if read_sequence_number() != expected {
-                return Ok(());
-            }
-            continue;
-        }
-        let _guard = ClipboardGuard;
-        if read_sequence_number() != expected {
-            return Ok(());
-        }
-        // SAFETY: clears the open clipboard to restore a previously empty clipboard.
-        if unsafe { EmptyClipboard() }.is_ok() {
-            return Ok(());
-        }
-        if read_sequence_number() != expected {
-            return Ok(());
-        }
-    }
-    if read_sequence_number() != expected {
-        Ok(())
-    } else {
-        Err(Busy)
-    }
+/// Into the open, emptied clipboard. False when a main form could not be written; extras may fail.
+fn write_saved_forms(saved: &Snapshot) -> bool {
+    forms_to_put_back(saved).iter().all(|form| {
+        let written = format_name_to_id(form.name)
+            .is_some_and(|fmt| set_clipboard_bytes(fmt, form.bytes).is_ok());
+        written || !form.main
+    })
 }
 
 /// Encodes UTF-8 text as NUL-terminated UTF-16LE bytes without altering `\n` or `\r\n`.
@@ -953,46 +920,6 @@ fn is_handle_only_format(fmt: u32) -> bool {
     )
 }
 
-fn is_main_format(fmt: u32, name: &str) -> bool {
-    matches!(
-        fmt,
-        CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT | CF_BITMAP | CF_DIB | CF_DIBV5 | CF_TIFF | CF_HDROP
-    ) || is_main_format_name(name)
-}
-
-fn is_main_format_name(name: &str) -> bool {
-    const MAIN_NAMES: &[&str] = &[
-        "CF_TEXT",
-        "CF_OEMTEXT",
-        "CF_UNICODETEXT",
-        "CF_BITMAP",
-        "CF_DIB",
-        "CF_DIBV5",
-        "CF_TIFF",
-        "CF_HDROP",
-        "HTML Format",
-        "Rich Text Format",
-        "Rich Text Format Without Objects",
-        "PNG",
-        "GIF",
-        "JFIF",
-        "JPEG",
-        "image/png",
-        "image/jpeg",
-        "image/gif",
-        "image/webp",
-        "image/bmp",
-        "image/tiff",
-        "image/svg+xml",
-        "FileGroupDescriptorW",
-        "FileGroupDescriptor",
-        "Shell IDList Array",
-    ];
-    MAIN_NAMES
-        .iter()
-        .any(|known| known.eq_ignore_ascii_case(name))
-}
-
 fn format_id_to_name(fmt: u32) -> String {
     match fmt {
         CF_TEXT => "CF_TEXT".to_string(),
@@ -1073,6 +1000,7 @@ pub fn forget_copy(text: &str) {
 }
 
 fn remove_from_history(text: &str) -> windows::core::Result<()> {
+    let deadline = Instant::now() + HISTORY_LIMIT;
     // SAFETY: initializes COM (MTA) on this thread if not yet initialized; balanced by `ComGuard`.
     let init_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let _com = ComGuard(init_hr.is_ok());
@@ -1081,13 +1009,12 @@ fn remove_from_history(text: &str) -> windows::core::Result<()> {
         return Ok(());
     }
     let op = Clipboard::GetHistoryItemsAsync()?;
-    let deadline = Instant::now() + HISTORY_WAIT_LIMIT;
-    while op.Status()?.0 == 0 {
-        if Instant::now() >= deadline {
-            let _ = op.Cancel();
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    // An error ends the wait too; `GetResults` then reports it.
+    if !wait_until(deadline, HISTORY_STEP, || {
+        op.Status().map_or(true, |status| status.0 != ASYNC_STARTED)
+    }) {
+        let _ = op.Cancel();
+        return Ok(());
     }
     let history = op.GetResults()?;
     if history.Status()? != ClipboardHistoryItemsResultStatus::Success {
@@ -1104,13 +1031,13 @@ fn remove_from_history(text: &str) -> windows::core::Result<()> {
             continue;
         }
         let read_op = content.GetTextAsync()?;
-        let item_deadline = Instant::now() + HISTORY_WAIT_LIMIT;
-        while read_op.Status()?.0 == 0 {
-            if Instant::now() >= item_deadline {
-                let _ = read_op.Cancel();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
+        if !wait_until(deadline, HISTORY_STEP, || {
+            read_op
+                .Status()
+                .map_or(true, |status| status.0 != ASYNC_STARTED)
+        }) {
+            let _ = read_op.Cancel();
+            return Ok(());
         }
         let Ok(item_text) = read_op.GetResults() else {
             continue;
@@ -1133,22 +1060,5 @@ mod tests {
             let encoded = encode_utf16le_nul(sample);
             assert_eq!(decode_utf16le_nul(&encoded), sample);
         }
-    }
-
-    #[test]
-    fn main_format_names_include_images_and_files_case_insensitively() {
-        for name in [
-            "CF_UNICODETEXT",
-            "PNG",
-            "png",
-            "GIF",
-            "JFIF",
-            "image/webp",
-            "FileGroupDescriptorW",
-            "Shell IDList Array",
-        ] {
-            assert!(is_main_format_name(name), "{name}");
-        }
-        assert!(!is_main_format_name("CustomExtraFormat"));
     }
 }

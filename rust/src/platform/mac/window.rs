@@ -132,6 +132,11 @@ pub fn show_panel(
     Ok(())
 }
 
+/// Brings an ordinary window of ours to the front, with the keyboard.
+pub fn focus_window(window: &slint::Window) {
+    window.with_winit_window(|window| window.focus_window());
+}
+
 pub fn hide_panel(window: &slint::Window) -> Result<(), slint::PlatformError> {
     window.hide()
 }

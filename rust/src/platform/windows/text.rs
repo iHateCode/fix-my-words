@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_TextPatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::log;
+use crate::platform::windows_rules::{Answer, keep_if_from_target, wait_for_reading};
 use crate::types::{Access, DirectRead, Rect, Target};
 
 const MAX_STORED_TARGETS: usize = 64;
@@ -93,12 +94,12 @@ impl Drop for ComGuard {
 }
 
 struct UiaWorker {
-    tx: mpsc::Sender<mpsc::SyncSender<DirectRead>>,
+    tx: mpsc::Sender<mpsc::SyncSender<Answer>>,
 }
 
 impl UiaWorker {
     fn spawn() -> UiaWorker {
-        let (tx, rx) = mpsc::channel::<mpsc::SyncSender<DirectRead>>();
+        let (tx, rx) = mpsc::channel::<mpsc::SyncSender<Answer>>();
         std::thread::spawn(move || uia_thread_main(rx));
         UiaWorker { tx }
     }
@@ -131,11 +132,7 @@ impl TargetStore {
         if hwnd.0.is_null() {
             return None;
         }
-        let mut pid = 0u32;
-        // SAFETY: `GetWindowThreadProcessId` writes the owner PID into our valid `pid` stack slot.
-        unsafe {
-            let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        }
+        let pid = window_process(hwnd);
         if pid == std::process::id() {
             return None;
         }
@@ -170,11 +167,7 @@ impl TargetStore {
         }
 
         let hwnd = HWND(record.hwnd as *mut c_void);
-        let mut pid = 0u32;
-        // SAFETY: `GetWindowThreadProcessId` writes the owner PID into our valid `pid` stack slot.
-        unsafe {
-            let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        }
+        let pid = window_process(hwnd);
         if pid == 0 {
             return Access::Blocked;
         }
@@ -241,39 +234,38 @@ impl TargetStore {
         if !self.is_focused(target) {
             return DirectRead::Unavailable;
         }
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        {
-            let mut slot = self.uia.lock().unwrap_or_else(|e| e.into_inner());
-            let worker = slot.get_or_insert_with(UiaWorker::spawn);
-            if worker.tx.send(reply_tx).is_err() {
-                // Worker exited unexpectedly; respawn once and retry send.
-                let fresh = UiaWorker::spawn();
-                let (retry_tx, retry_rx) = mpsc::sync_channel(1);
-                if fresh.tx.send(retry_tx).is_err() {
-                    return DirectRead::Password;
-                }
-                *slot = Some(fresh);
-                drop(slot);
-                return match retry_rx.recv_timeout(UIA_TIMEOUT) {
-                    Ok(read) => read,
-                    Err(_) => {
-                        log::event("win.uia.timeout", &[]);
-                        self.abandon_uia_worker();
-                        DirectRead::Password
-                    }
-                };
-            }
+        let target_process = window_process(HWND(record.hwnd as *mut c_void));
+        let Some(answers) = self.ask_uia() else {
+            return DirectRead::Password;
+        };
+        let reading = wait_for_reading(&answers, UIA_TIMEOUT);
+        if reading.timed_out {
+            log::event("win.uia.timeout", &[]);
+            self.abandon_uia_worker();
         }
+        // The person may have changed window meanwhile.
+        let still_focused = self.is_focused(target);
+        keep_if_from_target(reading.read, reading.process, target_process, still_focused)
+    }
 
-        match reply_rx.recv_timeout(UIA_TIMEOUT) {
-            Ok(read) => read,
-            Err(_) => {
-                log::event("win.uia.timeout", &[]);
-                self.abandon_uia_worker();
-                // No answer in time whether the box is a password box: careful answer prevents Copy.
-                DirectRead::Password
+    /// Starts a read on the UI Automation thread. None when no such thread can be started.
+    fn ask_uia(&self) -> Option<mpsc::Receiver<Answer>> {
+        let mut slot = self.uia.lock().unwrap_or_else(|e| e.into_inner());
+        for _ in 0..2 {
+            // Both answers fit, so the thread never waits for us.
+            let (tx, rx) = mpsc::sync_channel(2);
+            if slot
+                .get_or_insert_with(UiaWorker::spawn)
+                .tx
+                .send(tx)
+                .is_ok()
+            {
+                return Some(rx);
             }
+            // Worker exited unexpectedly; respawn once.
+            *slot = None;
         }
+        None
     }
 
     pub fn bring_to_front(&self, target: Target) {
@@ -326,6 +318,16 @@ impl TargetStore {
         let mut slot = self.uia.lock().unwrap_or_else(|e| e.into_inner());
         *slot = None;
     }
+}
+
+/// 0 when the window is gone.
+fn window_process(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: `GetWindowThreadProcessId` writes the owner PID into our valid `pid` stack slot.
+    unsafe {
+        let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    pid
 }
 
 fn query_gui_thread(hwnd: HWND) -> Option<GUITHREADINFO> {
@@ -407,36 +409,43 @@ fn token_is_elevated(token: HANDLE) -> Option<bool> {
     ok.then_some(elevation.TokenIsElevated != 0)
 }
 
-fn uia_thread_main(rx: mpsc::Receiver<mpsc::SyncSender<DirectRead>>) {
+fn uia_thread_main(rx: mpsc::Receiver<mpsc::SyncSender<Answer>>) {
     // SAFETY: initializes COM (MTA) on this dedicated UIA worker thread; balanced by `ComGuard`.
     let init_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let _com = ComGuard(init_hr.is_ok());
 
     // SAFETY: COM is initialized on this thread; `CUIAutomation` is a standard Windows class.
-    let uia: Option<IUIAutomation> = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL).ok() };
+    let uia: Option<IUIAutomation> =
+        unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL).ok() };
 
     while let Ok(reply) = rx.recv() {
-        let result = match uia.as_ref() {
-            Some(automation) => read_uia_selection(automation),
-            // Could not initialize UI Automation to check whether the box is a password box.
-            None => DirectRead::Password,
+        let (read, process) = match uia.as_ref().and_then(focused_open_element) {
+            Some(elem) => {
+                let _ = reply.send(Answer::NotPassword);
+                // SAFETY: `elem` is a valid COM interface obtained on this thread.
+                let process = unsafe { elem.CurrentProcessId() };
+                let process = process.ok().and_then(|id| u32::try_from(id).ok());
+                (read_uia_selection(&elem), process)
+            }
+            None => (DirectRead::Password, None),
         };
-        let _ = reply.send(result);
+        let _ = reply.send(Answer::Read { read, process });
     }
 }
 
-fn read_uia_selection(uia: &IUIAutomation) -> DirectRead {
-    // SAFETY: `uia` is a valid COM interface created on this thread; all returned COM objects drop cleanly.
+/// None for a password box, and when there is no answer about the box: the careful answer prevents Copy.
+fn focused_open_element(uia: &IUIAutomation) -> Option<IUIAutomationElement> {
+    // SAFETY: `uia` is a valid COM interface created on this thread.
     unsafe {
-        let Ok(elem) = uia.GetFocusedElement() else {
-            // No answer about the focused box: careful answer prevents sending Copy.
-            return DirectRead::Password;
-        };
-        match elem.CurrentIsPassword() {
-            Ok(is_pw) if is_pw.as_bool() => return DirectRead::Password,
-            Err(_) => return DirectRead::Password,
-            Ok(_) => {}
-        }
+        let elem = uia.GetFocusedElement().ok()?;
+        let is_password = elem.CurrentIsPassword().ok()?.as_bool();
+        (!is_password).then_some(elem)
+    }
+}
+
+fn read_uia_selection(elem: &IUIAutomationElement) -> DirectRead {
+    // SAFETY: `elem` is a valid COM interface from this thread; all returned COM objects drop cleanly.
+    unsafe {
         let Ok(pattern) = elem.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
         else {
             return DirectRead::Unavailable;

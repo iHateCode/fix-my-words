@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::settings::{Answer, Part, Request, SavedKey, Settings, Slot, Status};
 use crate::types::KeyStore;
@@ -44,6 +44,9 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
             let options: Vec<SharedString> = options.iter().collect();
             find(&options, &typed, at.max(0) as usize) as i32
         });
+        window
+            .global::<Search>()
+            .on_printable(|text| printable(&text));
         let screen = Rc::new(SettingsScreen {
             window,
             settings: RefCell::new(settings),
@@ -62,7 +65,9 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
     /// the window.
     pub fn open(self: &Rc<Self>) {
         // An open window keeps what the person typed.
-        if !self.window.window().is_visible() {
+        if self.window.window().is_visible() {
+            self.act(Settings::open_again);
+        } else {
             self.window.set_asking(false);
             self.act(Settings::open);
         }
@@ -105,6 +110,16 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
             if is_backup { Part::Backup } else { Part::Main }
         }
         let window = &self.window;
+        let step = on(self, |settings, ()| settings.show_ai());
+        window.on_ai_shown(move || step(()));
+        let step = on(self, |settings, ()| {
+            settings.close();
+            None
+        });
+        window.window().on_close_requested(move || {
+            step(());
+            CloseRequestResponse::HideWindow
+        });
         window.on_key_edited(on(self, |settings, text: SharedString| {
             settings.type_key(&text);
             None
@@ -187,6 +202,14 @@ fn line(status: Option<&Status>, testing: bool) -> StatusLine {
         },
         None => StatusLine::default(),
     }
+}
+
+/// False for Shift, the arrows, function keys and the like: Slint sends them as control characters or
+/// private-use characters.
+fn printable(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() || ('\u{F700}'..='\u{F8FF}').contains(&c))
 }
 
 fn find(options: &[SharedString], typed: &str, at: usize) -> usize {

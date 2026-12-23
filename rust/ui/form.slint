@@ -32,6 +32,8 @@ export global Look {
 export global Search {
     // The first option from `at` on, and then from the top, that starts with `typed`; `at` if there is none.
     pure callback find([string], string, int) -> int;
+    // Whether a key press types a character.
+    pure callback printable(string) -> bool;
 }
 
 export component Caption inherits Text {
@@ -345,7 +347,7 @@ export component Picker {
                     self.mark(0);
                 } else if event.text == Key.End {
                     self.mark(root.options.length - 1);
-                } else {
+                } else if Search.printable(event.text) {
                     root.prefix += event.text.to-lowercase();
                     forget.restart();
                     self.mark(Search.find(root.options, root.prefix, root.marked));

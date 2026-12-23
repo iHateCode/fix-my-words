@@ -207,6 +207,18 @@ fn an_unusable_part_gets_its_default_id_and_level_together() {
 }
 
 #[test]
+fn a_wrong_type_of_id_or_level_gets_the_whole_default() {
+    for part in [r#"{"id":7,"effort":"high"}"#, r#"{"id":"a/b","effort":7}"#] {
+        let text = format!(r#"{{"main":{part}}}"#);
+        assert_eq!(
+            read_choices(Some(&text)).main,
+            Choices::default().main,
+            "{part}"
+        );
+    }
+}
+
+#[test]
 fn an_absent_level_means_no_level() {
     let read = read_choices(Some(r#"{"main":{"id":"a/b"}}"#));
     assert_eq!(read.main, choice("a/b", None));

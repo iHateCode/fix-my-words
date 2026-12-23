@@ -9,7 +9,7 @@ use fix_my_words_poc::core::catalogue::{self, Choices, ModelChoice};
 use fix_my_words_poc::core::endpoint::{STUB_KEY, Server};
 use fix_my_words_poc::core::resources;
 use fix_my_words_poc::settings::{Answer, Keep, Part, Request, SavedKey, Settings, Slot, ask};
-use fix_my_words_poc::settings_file;
+use fix_my_words_poc::settings_file::{self, Stored};
 use fix_my_words_poc::types::*;
 
 #[allow(dead_code)]
@@ -92,7 +92,14 @@ impl Rig {
         self.settings.answer(Answer::ModelsLoaded(Ok(list())));
     }
     fn on_disk(&self) -> Choices {
-        settings_file::read(&self.file)
+        read_back(&self.file)
+    }
+}
+
+fn read_back(file: &std::path::Path) -> Choices {
+    match settings_file::read(file) {
+        Stored::Good(choices) => choices,
+        other => panic!("not a good file: {other:?}"),
     }
 }
 
@@ -412,6 +419,168 @@ fn choices_that_cannot_be_kept_are_still_used_and_the_window_says_so() {
     assert!(rig.settings.models_problem().starts_with("Couldn't save"));
 }
 
+// ---- A file that cannot be used ----
+
+const BROKEN: &[u8] = br#"{"main":{"id":"a/old"},}"#;
+const UNSAVED: &str = "Couldn't save your choice of models";
+
+/// A rig whose settings file holds these bytes before the app starts.
+fn rig_on(text: &[u8]) -> Rig {
+    let file = folder().join("settings.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, text).unwrap();
+    rig_with(Some(OLD), false, file)
+}
+
+fn bytes(file: &std::path::Path) -> Vec<u8> {
+    std::fs::read(file).unwrap()
+}
+
+/// Opens the window and loads the list, which by itself corrects the default main level.
+fn corrects(rig: &mut Rig) {
+    rig.settings.open();
+    // A list in which the default main model has no level "none".
+    let list = r#"{"data":[{"id":"openai/gpt-6-luna","name":"L","reasoning":{"supported_efforts":["low"]}}]}"#;
+    let list = catalogue::parse_models(list).unwrap();
+    rig.settings.answer(Answer::ModelsLoaded(Ok(list)));
+    let used = rig.models.lock().unwrap().primary.clone();
+    assert_ne!(used, resources::models().primary, "nothing was corrected");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_never_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let file = folder().join("settings.json");
+    settings_file::write(&file, &some_choices("a/mine")).unwrap();
+    let before = bytes(&file);
+    let mode = |mode| std::fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    let mut rig = rig_with(Some(OLD), false, file.clone());
+    let words =
+        "Couldn't read your settings file, so the defaults are used and nothing is saved to it.";
+    assert_eq!(rig.settings.models_problem(), words);
+    assert_eq!(*rig.models.lock().unwrap(), resources::models());
+    corrects(&mut rig);
+    rig.settings.type_model(Part::Backup, "a/clicked");
+    assert_eq!(rig.models.lock().unwrap().backup.id, "a/clicked");
+    assert_eq!(rig.settings.models_problem(), words);
+    mode(0o600);
+    assert_eq!(bytes(&file), before);
+}
+
+#[test]
+fn broken_text_is_copied_before_the_first_write() {
+    for text in [BROKEN, &b"\xff\xfe not text"[..], b""] {
+        let mut rig = rig_on(text);
+        // A copy from an earlier time is not replaced.
+        let first = rig.file.with_extension("broken-1");
+        std::fs::write(&first, "earlier").unwrap();
+        assert_eq!(rig.settings.models_problem(), "");
+        assert_eq!(bytes(&rig.file), text, "touched before a write");
+        rig.settings.type_model(Part::Main, "a/b");
+        assert_eq!(rig.on_disk().main, choice("a/b", None));
+        assert_eq!(bytes(&rig.file.with_extension("broken-2")), text);
+        assert_eq!(bytes(&first), b"earlier");
+        // Only once.
+        rig.settings.type_model(Part::Main, "a/c");
+        assert!(!rig.file.with_extension("broken-3").exists());
+    }
+}
+
+#[test]
+fn the_automatic_correction_copies_broken_text_too() {
+    let mut rig = rig_on(BROKEN);
+    corrects(&mut rig);
+    assert_eq!(bytes(&rig.file.with_extension("broken-1")), BROKEN);
+    assert_eq!(rig.on_disk().main.id, resources::models().primary.id);
+}
+
+#[test]
+fn without_a_copy_broken_text_is_not_written_over() {
+    let mut rig = rig_on(BROKEN);
+    let copy = |number| rig.file.with_extension(format!("broken-{number}"));
+    for number in 1..=100 {
+        std::fs::write(copy(number), "taken").unwrap();
+    }
+    rig.settings.type_model(Part::Main, "a/b");
+    assert_eq!(bytes(&rig.file), BROKEN);
+    assert!(rig.settings.models_problem().starts_with(UNSAVED));
+    // A name that comes free later does not matter: nothing more is written in this run.
+    std::fs::rename(
+        rig.file.with_extension("broken-7"),
+        rig.file.with_extension("moved"),
+    )
+    .unwrap();
+    rig.settings.type_model(Part::Main, "a/c");
+    assert_eq!(bytes(&rig.file), BROKEN);
+    assert!(rig.settings.models_problem().starts_with(UNSAVED));
+}
+
+#[test]
+fn a_write_that_fails_after_the_copy_leaves_the_broken_file() {
+    let mut rig = rig_on(BROKEN);
+    let second = rig.file.with_extension("new");
+    std::fs::create_dir(&second).unwrap();
+    rig.settings.type_model(Part::Main, "a/b");
+    assert_eq!(bytes(&rig.file), BROKEN);
+    assert_eq!(bytes(&rig.file.with_extension("broken-1")), BROKEN);
+    assert!(rig.settings.models_problem().starts_with(UNSAVED));
+    std::fs::rename(&second, rig.file.with_extension("moved")).unwrap();
+    rig.settings.type_model(Part::Main, "a/c");
+    assert_eq!(bytes(&rig.file), BROKEN);
+    assert_eq!(rig.models.lock().unwrap().primary.id, "a/c");
+}
+
+#[test]
+fn a_part_that_cannot_be_used_in_good_json_is_not_broken_text() {
+    let mut rig = rig_on(br#"{"main":{"id":""},"backup":{"id":"c/d","effort":null}}"#);
+    let kept = Choices {
+        backup: choice("c/d", None),
+        ..Choices::default()
+    };
+    assert_eq!(rig.on_disk(), kept);
+    rig.settings.type_model(Part::Main, "a/b");
+    assert_eq!(rig.on_disk().backup, kept.backup);
+    assert!(!rig.file.with_extension("broken-1").exists());
+}
+
+#[test]
+fn no_file_is_no_problem() {
+    let mut rig = rig(Some(OLD));
+    assert_eq!(rig.settings.models_problem(), "");
+    corrects(&mut rig);
+    assert_eq!(rig.settings.models_problem(), "");
+    assert_eq!(rig.on_disk().main.id, resources::models().primary.id);
+}
+
+// ---- A key store that was locked ----
+
+fn locked() -> Rig {
+    let mut rig = rig(Some(OLD));
+    rig.keys.state().error = Some(KeyStoreError::Locked);
+    rig.settings.open();
+    assert!(matches!(rig.settings.saved(), SavedKey::Unreadable));
+    rig.keys.state().error = None;
+    rig
+}
+
+#[test]
+fn choosing_settings_again_reads_the_key_again() {
+    let mut rig = locked();
+    assert_eq!(rig.settings.open_again(), Some(Request::LoadModels));
+    assert_eq!(rig.ending(), "old1");
+    assert!(rig.settings.saved_status().is_none());
+}
+
+#[test]
+fn test_key_reads_the_key_again() {
+    let mut rig = locked();
+    assert_eq!(rig.settings.test_saved(), sends(OLD));
+    assert_eq!(rig.ending(), "old1");
+    assert!(rig.settings.saved_status().is_none());
+}
+
 // ---- The file ----
 
 fn some_choices(id: &str) -> Choices {
@@ -424,10 +593,10 @@ fn some_choices(id: &str) -> Choices {
 #[test]
 fn the_file_comes_back_as_it_was_written() {
     let file = folder().join("deeper").join("settings.json");
-    assert_eq!(settings_file::read(&file), Choices::default());
+    assert_eq!(read_back(&file), Choices::default());
     for id in ["a/first", "a/second"] {
         settings_file::write(&file, &some_choices(id)).unwrap();
-        assert_eq!(settings_file::read(&file), some_choices(id));
+        assert_eq!(read_back(&file), some_choices(id));
     }
     let names: Vec<_> = std::fs::read_dir(file.parent().unwrap())
         .unwrap()
@@ -443,14 +612,14 @@ fn a_write_that_stops_half_way_leaves_the_old_file() {
     settings_file::write(&file, &some_choices("a/old")).unwrap();
     // What a crash leaves behind: it is neither read nor in the way.
     std::fs::write(file.with_extension("new"), "{\"main\":{\"id\":").unwrap();
-    assert_eq!(settings_file::read(&file), some_choices("a/old"));
+    assert_eq!(read_back(&file), some_choices("a/old"));
     settings_file::write(&file, &some_choices("a/new")).unwrap();
-    assert_eq!(settings_file::read(&file), some_choices("a/new"));
+    assert_eq!(read_back(&file), some_choices("a/new"));
 
     // Here the second file cannot be written at all.
     std::fs::create_dir(file.with_extension("new")).unwrap();
     assert!(settings_file::write(&file, &some_choices("a/lost")).is_err());
-    assert_eq!(settings_file::read(&file), some_choices("a/new"));
+    assert_eq!(read_back(&file), some_choices("a/new"));
 }
 
 #[cfg(unix)]

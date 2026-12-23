@@ -195,6 +195,7 @@ export component SettingsWindow inherits Window {
     callback test-draft();
     callback use-draft();
     callback open-link();
+    callback ai-shown();
     // The first value: is it the backup model?
     callback model-edited(bool, string);
     callback model-picked(bool, int);
@@ -230,7 +231,12 @@ export component SettingsWindow inherits Window {
                 TabButton {
                     info: info;
                     selected: root.tab == info.tab;
-                    clicked => { root.tab = info.tab; }
+                    clicked => {
+                        if root.tab != info.tab {
+                            root.tab = info.tab;
+                            if info.tab == SettingsTab.ai { root.ai-shown(); }
+                        }
+                    }
                 }
             }
         }
@@ -289,7 +295,7 @@ export component SettingsWindow inherits Window {
                                         spacing: 8px;
                                         FormButton {
                                             text: "Test key";
-                                            enabled: ai-page.enabled && !root.key-unreadable;
+                                            enabled: ai-page.enabled;
                                             clicked => { root.test-saved(); }
                                         }
                                         FormButton {

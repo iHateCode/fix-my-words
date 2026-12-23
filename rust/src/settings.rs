@@ -8,8 +8,9 @@ use crate::core::catalogue::{self, ALL_EFFORTS, Choices, ModelChoice};
 use crate::core::endpoint::{STUB_KEY, Server};
 use crate::core::failure;
 use crate::core::openrouter::OpenRouter;
+use crate::log;
+use crate::settings_file::{self, Stored};
 use crate::types::*;
-use crate::{log, settings_file};
 
 const KEY_PLACE: &str = if cfg!(target_os = "windows") {
     "Windows Credential Manager"
@@ -115,11 +116,25 @@ pub struct Settings<K> {
     list_failed: bool,
     choices: Choices,
     not_kept: bool,
+    /// The settings file could not be read.
+    file_unreadable: bool,
+    /// The settings file holds broken text, a copy of which is kept before the first write.
+    file_broken: bool,
+    /// Nothing more is written in this run.
+    no_writes: bool,
+    /// The window was closed, so nothing typed is kept.
+    closed: bool,
 }
 
 impl<K: KeyStore> Settings<K> {
     pub fn new(keys: K, test_server: bool, keep: Keep) -> Settings<K> {
-        let choices = keep.file.as_deref().map(settings_file::read);
+        let stored = keep.file.as_deref().map(settings_file::read);
+        let file_unreadable = stored == Some(Stored::Unreadable);
+        let file_broken = stored == Some(Stored::Broken);
+        let choices = match stored {
+            Some(Stored::Good(choices)) => choices,
+            _ => Choices::default(),
+        };
         let settings = Settings {
             keys,
             test_server,
@@ -134,8 +149,12 @@ impl<K: KeyStore> Settings<K> {
             models: vec![],
             loading: false,
             list_failed: false,
-            choices: choices.unwrap_or_default(),
+            choices,
             not_kept: false,
+            file_unreadable,
+            file_broken,
+            no_writes: file_unreadable,
+            closed: false,
         };
         settings.use_choices(settings.choices.clone());
         settings
@@ -145,6 +164,7 @@ impl<K: KeyStore> Settings<K> {
 
     /// The window opens. A test that still runs is left alone.
     pub fn open(&mut self) -> Option<Request> {
+        self.closed = false;
         if self.checking.is_none() {
             self.type_key("");
             self.saved_status = None;
@@ -153,7 +173,32 @@ impl<K: KeyStore> Settings<K> {
         self.load_models()
     }
 
+    /// Settings is chosen while the window is open: the key is read again, and the box is left alone.
+    pub fn open_again(&mut self) -> Option<Request> {
+        if self.checking.is_none() {
+            self.read_key();
+        }
+        self.load_models()
+    }
+
+    /// The AI tab comes into view.
+    pub fn show_ai(&mut self) -> Option<Request> {
+        self.load_models()
+    }
+
+    /// The window closes. While a test runs the box is kept, and cleared when the answer comes.
+    pub fn close(&mut self) {
+        self.closed = true;
+        if self.checking.is_none() {
+            self.type_key("");
+        }
+    }
+
     fn read_key(&mut self) {
+        // A good read ends the "can't be read" state, and its message.
+        if matches!(self.saved, SavedKey::Unreadable) {
+            self.saved_status = None;
+        }
         match self.keys.read() {
             Ok(None) => self.saved = SavedKey::None,
             Ok(Some(key)) => self.show_key(&key),
@@ -192,6 +237,7 @@ impl<K: KeyStore> Settings<K> {
         }
         match self.keys.read() {
             Ok(Some(key)) => {
+                self.show_key(&key);
                 self.saved_status = None;
                 self.check(Slot::Saved, key)
             }
@@ -306,7 +352,13 @@ impl<K: KeyStore> Settings<K> {
 
     pub fn answer(&mut self, answer: Answer) -> Option<Request> {
         match answer {
-            Answer::KeyChecked(result) => self.key_checked(result),
+            Answer::KeyChecked(result) => {
+                let request = self.key_checked(result);
+                if self.closed {
+                    self.type_key("");
+                }
+                request
+            }
             Answer::ModelsLoaded(result) => {
                 self.models_loaded(result);
                 None
@@ -420,12 +472,27 @@ impl<K: KeyStore> Settings<K> {
         }
         // Read back, so that the next fix uses what a restart would: an empty box means the default model.
         let choices = catalogue::read_choices(Some(&catalogue::write_choices(&choices)));
-        let file = self.keep.file.as_deref();
-        self.not_kept = !file.is_some_and(|file| settings_file::write(file, &choices).is_ok());
-        if self.not_kept {
-            log::event("settings_file_not_written", &[]);
+        if !self.no_writes {
+            self.not_kept = !self.write(&choices);
+            if self.not_kept {
+                log::event("settings_file_not_written", &[]);
+            }
         }
         self.use_choices(choices);
+    }
+
+    /// False: the choices are not on disk.
+    fn write(&mut self, choices: &Choices) -> bool {
+        let Some(file) = self.keep.file.as_deref() else {
+            return false;
+        };
+        let broken = self.file_broken;
+        let written = (!broken || settings_file::keep_copy(file).is_ok())
+            && settings_file::write(file, choices).is_ok();
+        // A broken file that could not be replaced is left as it is until the next run.
+        self.no_writes = broken && !written;
+        self.file_broken = broken && !written;
+        written
     }
 
     fn use_choices(&self, choices: Choices) {
@@ -468,7 +535,9 @@ impl<K: KeyStore> Settings<K> {
     }
     /// The line under the models; empty when all is well.
     pub fn models_problem(&self) -> &'static str {
-        if self.not_kept {
+        if self.file_unreadable {
+            "Couldn't read your settings file, so the defaults are used and nothing is saved to it."
+        } else if self.not_kept {
             "Couldn't save your choice of models, so it lasts only until Fix My Words quits."
         } else if self.list_failed {
             "Couldn't load OpenRouter's model list, so model ids are typed by hand."

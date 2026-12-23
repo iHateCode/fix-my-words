@@ -230,3 +230,95 @@ fn a_taken_shortcut_is_shown_on_the_general_tab() {
     assert!(rig.screen.window().get_tab() == SettingsTab::General);
     assert_eq!(rig.all("It is taken.").len(), 1);
 }
+
+impl Rig {
+    fn close(&self) {
+        let window = self.screen.window().window();
+        window.dispatch_event(WindowEvent::CloseRequested);
+        assert!(!window.is_visible());
+    }
+    fn typed(&self) -> SharedString {
+        self.last("OpenRouter key").accessible_value().unwrap()
+    }
+}
+
+#[test]
+fn choosing_settings_while_it_is_open_keeps_the_typed_key_and_after_closing_does_not() {
+    let rig = open(None);
+    rig.last("OpenRouter key").set_accessible_value(NEW);
+    rig.screen.open();
+    assert_eq!(rig.typed(), NEW);
+    rig.screen.window().hide().unwrap();
+    rig.screen.open();
+    assert_eq!(rig.typed(), "");
+}
+
+#[test]
+fn test_key_and_the_menu_work_after_the_key_store_is_unlocked() {
+    let rig = open(None);
+    rig.screen.window().hide().unwrap();
+    rig.keys.state().key = ApiKey::new(OLD);
+    rig.keys.state().error = Some(KeyStoreError::Locked);
+    rig.screen.open();
+    rig.screen.window().show().unwrap();
+    let saved_test = rig.all("Test key").remove(0);
+    assert_eq!(saved_test.accessible_enabled(), Some(true));
+    rig.keys.state().error = None;
+    rig.screen.open();
+    assert_eq!(rig.all("Saved key ending in old1").len(), 1);
+}
+
+#[test]
+fn closing_the_window_forgets_the_typed_key() {
+    let rig = open(None);
+    rig.last("OpenRouter key").set_accessible_value(NEW);
+    rig.close();
+    assert_eq!(rig.typed(), "");
+}
+
+#[test]
+fn a_key_refused_after_the_window_closed_is_forgotten() {
+    let rig = open(None);
+    rig.last("OpenRouter key").set_accessible_value(NEW);
+    rig.press("Add key");
+    rig.close();
+    assert_eq!(rig.typed(), NEW, "the test still runs");
+    rig.screen
+        .answer(Answer::KeyChecked(Err(AiError::Unauthorized)));
+    assert_eq!(rig.typed(), "");
+}
+
+#[test]
+fn the_ai_tab_asks_again_for_a_list_that_did_not_come() {
+    let rig = open(Some(OLD));
+    rig.screen
+        .answer(Answer::ModelsLoaded(Err(AiError::Network)));
+    let asked = || rig.asked.borrow().len();
+    let before = asked();
+    rig.press("AI");
+    assert_eq!(asked(), before + 1);
+    assert_eq!(rig.asked.borrow().last(), Some(&Request::LoadModels));
+    rig.has_list();
+    rig.press("General");
+    rig.press("AI");
+    assert_eq!(asked(), before + 1, "the list is here");
+}
+
+#[test]
+fn a_capital_letter_finds_a_model_in_the_open_list() {
+    let rig = open(Some(OLD));
+    rig.press("AI");
+    rig.has_list();
+    let backup = rig.all("Model").pop().unwrap();
+    backup.invoke_accessible_expand_action();
+    let window = rig.screen.window().window();
+    let shift: SharedString = Key::Shift.into();
+    window.dispatch_event(WindowEvent::KeyPressed {
+        text: shift.clone(),
+    });
+    // Not the model that is chosen already.
+    rig.key("E");
+    window.dispatch_event(WindowEvent::KeyReleased { text: shift });
+    rig.key(Key::Return);
+    assert_eq!(rig.models.lock().unwrap().backup.id, "example/plain");
+}

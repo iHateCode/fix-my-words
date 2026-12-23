@@ -220,7 +220,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let folder = std::env::var_os(store::FOLDER_VARIABLE)
         .map(|folder| folder.into_string().unwrap_or_default());
     let folder = store::folder(folder.as_deref(), endpoint::OVERRIDE_ALLOWED);
-    let Ok(store) = Store::open(folder) else {
+    let Ok(store) = Store::open_within(folder, Duration::from_secs(2)) else {
         notice::show(
             "Fix My Words is already running, so this copy will close.",
             || {

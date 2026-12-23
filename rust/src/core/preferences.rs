@@ -59,7 +59,8 @@ impl Document for Preferences {
         };
         let mut all = Preferences::default();
         let mut damaged = false;
-        // The first Settings build wrote no version.
+        // The first Settings build wrote neither a version nor the history switch; later ones write both.
+        let needs_switch = file.contains_key("version");
         let newer = match file.remove("version").map(|version| whole(&version)) {
             None => false,
             Some(Some(version)) if version >= 1.0 => version > 1.0,
@@ -104,7 +105,10 @@ impl Document for Preferences {
 
         // Last: a file that is damaged or newer and does not say "on" means off.
         all.keep_history = match file.remove("keepHistory") {
-            None => !damaged && !newer,
+            None => {
+                damaged |= needs_switch;
+                !damaged
+            }
             Some(Value::Bool(keep)) => keep,
             Some(_) => {
                 damaged = true;

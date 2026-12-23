@@ -1,8 +1,13 @@
 import { Label, Row, Section, Separator, StatusText } from "../form.slint";
+import { GeneralHistory } from "general_history.slint";
 
 export component GeneralPage inherits Section {
     in property <string> shortcut;
     in property <string> shortcut-problem;
+    in property <bool> history-shown;
+    in property <bool> history-on;
+    callback history-toggled(bool);
+    callback history-clear();
 
     inset: 0px;
     Row {
@@ -16,5 +21,10 @@ export component GeneralPage inherits Section {
     if root.shortcut-problem != "": VerticalLayout {
         padding: 10px;
         StatusText { status: { testing: false, ok: false, text: root.shortcut-problem }; }
+    }
+    if root.history-shown: GeneralHistory {
+        on: root.history-on;
+        toggled(on) => { root.history-toggled(on); }
+        clear => { root.history-clear(); }
     }
 }

@@ -11,7 +11,10 @@ pub use files::*;
 pub use icon::*;
 pub use window::*;
 
+use crate::core::history::SWIFT_EPOCH;
 use std::time::Duration;
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 
 use super::Desktop;
 use crate::types::{
@@ -94,5 +97,32 @@ impl Desktop for WindowsDesktop {
 
     fn pause(&self, time: Duration) {
         std::thread::sleep(time);
+    }
+}
+
+/// A date for the person, from seconds since 2001-01-01 UTC: a plain "23 Dec 19:16", in local time.
+pub fn short_date(seconds: f64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    // Windows counts in 100 ns from 1601.
+    let ticks = ((seconds + (SWIFT_EPOCH + 11_644_473_600) as f64) * 10_000_000.0) as u64;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: each pointer is to a value of its own that lives through the call.
+    let done = unsafe {
+        FileTimeToSystemTime(&file, &mut utc)
+            .and_then(|()| SystemTimeToTzSpecificLocalTime(None, &utc, &mut local))
+    };
+    let month = MONTHS.get(usize::from(local.wMonth).wrapping_sub(1));
+    match (done, month) {
+        (Ok(()), Some(month)) => format!(
+            "{} {month} {:02}:{:02}",
+            local.wDay, local.wHour, local.wMinute
+        ),
+        _ => String::new(),
     }
 }

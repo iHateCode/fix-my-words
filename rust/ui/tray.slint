@@ -2,8 +2,10 @@ import { AboutSlint } from "std-widgets.slint";
 
 export component Tray inherits SystemTrayIcon {
     in property <image> picture;
+    in property <bool> history-shown;       // false hides "History…"
 
     callback open-settings();
+    callback open-history();
     callback open-about();
     callback quit();
 
@@ -12,15 +14,20 @@ export component Tray inherits SystemTrayIcon {
 
     Menu {
         MenuItem {
-            title: "Settings";
+            title: "Settings…";
             activated => { root.open-settings(); }
+        }
+        if root.history-shown: MenuItem {
+            title: "History…";
+            activated => { root.open-history(); }
         }
         MenuItem {
             title: "About";
             activated => { root.open-about(); }
         }
+        MenuSeparator { }
         MenuItem {
-            title: "Quit";
+            title: "Quit Fix My Words";
             activated => { root.quit(); }
         }
     }

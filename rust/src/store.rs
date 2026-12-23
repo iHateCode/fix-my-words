@@ -163,10 +163,19 @@ impl Store {
 
     /// Writes a second file and then renames it over the first, so a crash leaves the old file or the new one.
     pub fn write(&self, name: &str, text: &str) -> io::Result<()> {
+        self.write_with(name, |file| file.write_all(text.as_bytes()))
+    }
+
+    /// `write`, for a text that `fill` writes piece by piece, so that it is never whole in memory.
+    pub fn write_with(
+        &self,
+        name: &str,
+        fill: impl FnOnce(&mut File) -> io::Result<()>,
+    ) -> io::Result<()> {
         let path = self.writable(name)?;
         let new = path.with_extension("new");
         let mut file = open_private(&new, true)?;
-        file.write_all(text.as_bytes())?;
+        fill(&mut file)?;
         file.sync_all()?;
         drop(file); // Windows does not rename an open file
         fs::rename(&new, path)
@@ -200,6 +209,102 @@ impl Store {
             }
         }
         Err(ErrorKind::AlreadyExists.into())
+    }
+
+    /// The set-aside copies of a file, each with the time in its name, in seconds since 1970.
+    fn copies(&self, name: &str) -> io::Result<Vec<(PathBuf, u64)>> {
+        let Some(folder) = &self.folder else {
+            return Ok(vec![]);
+        };
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                return Ok(vec![]);
+            }
+            Err(error) => return Err(error),
+        };
+        let (stem, end) = name.rsplit_once('.').unwrap_or((name, ""));
+        let (start, end) = (format!("{stem}.broken-"), format!(".{end}"));
+        let time = |name: &str| {
+            let middle = name.strip_prefix(&start)?.strip_suffix(&end)?;
+            let (time, number) = middle.split_once('-').unwrap_or((middle, "2"));
+            number.parse::<u32>().ok()?;
+            time.parse().ok()
+        };
+        let mut copies = vec![];
+        for entry in entries {
+            let entry = entry?;
+            if let Some(time) = entry.file_name().to_str().and_then(time) {
+                copies.push((entry.path(), time));
+            }
+        }
+        Ok(copies)
+    }
+
+    /// Deletes the `.new` file that a write which failed or was cut off left behind. Only with the lock:
+    /// without it, another copy of the app may be writing it.
+    pub fn delete_half_written(&self, name: &str) -> io::Result<()> {
+        let path = self.writable(name)?.with_extension("new");
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Deletes the file, its half-written `.new` file and every set-aside copy, with or without the lock.
+    /// Goes on after a failure and gives it. Nothing there is not a failure.
+    pub fn delete_all(&self, name: &str) -> io::Result<()> {
+        let Some(folder) = &self.folder else {
+            return Ok(());
+        };
+        let path = folder.join(name);
+        let mut paths = vec![path.with_extension("new"), path];
+        let copies = self.copies(name);
+        let mut failed = None;
+        match copies {
+            Ok(copies) => paths.extend(copies.into_iter().map(|(path, _)| path)),
+            Err(error) => failed = Some(error),
+        }
+        for path in paths {
+            match fs::remove_file(path) {
+                Err(error)
+                    if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                {
+                    failed.get_or_insert(error);
+                }
+                _ => {}
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Deletes the set-aside copies whose name says that they were set aside more than `older_than` ago.
+    /// The file itself and other names stay.
+    pub fn delete_old_copies(&self, name: &str, older_than: Duration) -> io::Result<()> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |now| now.as_secs());
+        let mut failed = None;
+        for (path, set_aside) in self.copies(name)? {
+            if now.saturating_sub(set_aside) > older_than.as_secs()
+                && let Err(error) = fs::remove_file(path)
+            {
+                failed.get_or_insert(error);
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// A half-written `.new` file or a set-aside copy of this file is there.
+    pub fn has_copies(&self, name: &str) -> bool {
+        let Some(folder) = &self.folder else {
+            return false;
+        };
+        let new = folder.join(name).with_extension("new");
+        // A folder that cannot be listed may hold one.
+        fs::symlink_metadata(new).is_ok()
+            || self.copies(name).map_or(true, |copies| !copies.is_empty())
     }
 
     /// A damaged file is repaired: the copy first, then the write over it. A stop between the two leaves

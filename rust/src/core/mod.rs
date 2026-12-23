@@ -6,6 +6,7 @@ pub mod diff;
 pub mod document;
 pub mod endpoint;
 pub mod failure;
+pub mod history;
 pub mod openrouter;
 pub mod preferences;
 pub mod prompt;

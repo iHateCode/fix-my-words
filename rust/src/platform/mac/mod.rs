@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 
 use objc2::rc::autoreleasepool;
 
+use objc2::rc::Retained;
+use objc2_foundation::{NSDate, NSDateFormatter, ns_string};
+
 use super::Desktop;
 use crate::types::*;
 
@@ -96,4 +99,20 @@ fn on_window_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     })
     .ok()?;
     answered.recv_timeout(WINDOW_THREAD_LIMIT).ok()
+}
+
+/// A date for the person, from seconds since 2001-01-01 UTC: the system's day, month, hour and minute.
+pub fn short_date(seconds: f64) -> String {
+    thread_local! {
+        static FORMAT: Retained<NSDateFormatter> = {
+            let format = NSDateFormatter::new();
+            format.setLocalizedDateFormatFromTemplate(ns_string!("dMMMjm"));
+            format
+        };
+    }
+    autoreleasepool(|_| {
+        // The reference date is 2001-01-01 UTC.
+        let date = NSDate::dateWithTimeIntervalSinceReferenceDate(seconds);
+        FORMAT.with(|format| format.stringFromDate(&date).to_string())
+    })
 }

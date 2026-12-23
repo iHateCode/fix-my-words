@@ -1,0 +1,175 @@
+// The History window: made when it opens, dropped when it closes. src/history_window.rs fills it.
+
+import { ListView } from "std-widgets.slint";
+import { Field, FormButton, Label, Look } from "form.slint";
+
+export struct HistoryRow {
+    name: string,       // the command's name
+    time: string,       // the system's short date and time
+    original: string,
+    result: string,
+}
+
+// "Original" or "Result": the text, at most four lines of it, and its Copy button.
+component Side inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> text;
+    in property <string> copy-label;
+    callback copy();
+
+    spacing: 8px;
+    Label {
+        text: root.label;
+        color: Look.faint;
+        width: 60px;
+        vertical-alignment: top;
+    }
+    StyledText {
+        // Plain text: what is put into @markdown is never read as markup.
+        text: @markdown("\{root.text}");
+        default-color: Look.text;
+        default-font-size: 13px;
+        max-lines: 4;
+        selectable: true;
+        selection-background-color: Look.accent;
+        selection-foreground-color: Look.on-accent;
+        horizontal-stretch: 1;
+        min-width: 0px;
+    }
+    VerticalLayout {
+        alignment: start;
+        FormButton {
+            text: "Copy";
+            accessible-label: root.copy-label;
+            clicked => { root.copy(); }
+        }
+    }
+}
+
+export component HistoryWindow inherits Window {
+    in property <[HistoryRow]> rows;        // the fixes that match, newest first
+    in-out property <string> search;        // the box says "Search history"
+    in property <string> empty-line;        // "No fixes yet" or "No matches"; empty while there are rows
+    in property <string> problem;           // why the history is not saved, above the list; or empty
+
+    callback search-edited(string);
+    callback copy-original(int);            // counts in `rows`, from 0
+    callback copy-result(int);
+    callback close-wanted();                // Cmd+W or Esc
+
+    public function take-keys() { box.focus(); }
+
+    title: "History";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../assets/window-icon.png");
+    background: Look.window;
+    default-font-size: 13px;
+    min-width: 520px;
+    min-height: 380px;
+    preferred-width: 520px;
+    preferred-height: 380px;
+
+    // Keys count only once something inside has them: Esc must work without a click.
+    init => { box.focus(); }
+
+    FocusScope {
+        // Cmd+W on the Mac: Slint calls the Command key Control.
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape || ((event.text == "w" || event.text == "W") && event.modifiers.control) {
+                root.close-wanted();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                box := Field {
+                    boxed: true;
+                    label: "Search history";
+                    placeholder: "Search history";
+                    text <=> root.search;
+                    edited(text) => { root.search-edited(text); }
+                }
+                if root.problem != "": Label {
+                    text: root.problem;
+                    wrap: word-wrap;
+                }
+            }
+            if root.empty-line != "": VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("icons/history.svg");
+                        colorize: Look.faint;
+                        width: 36px;
+                        height: 36px;
+                        accessible-role: none;
+                    }
+                }
+                Label {
+                    text: root.empty-line;
+                    font-size: 17px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+            }
+            // Makes only the rows that show.
+            if root.empty-line == "": Rectangle {
+                vertical-stretch: 1;
+                view := ListView {
+                    // A new search starts at the top.
+                    property <string> shown-for: root.search;
+                    changed shown-for => { self.content-y = 0px; }
+                    for row[i] in root.rows: VerticalLayout {
+                        width: view.visible-width;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        accessible-role: list-item;
+                        accessible-label: row.name + ", " + row.time;
+                        accessible-item-index: i;
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Label {
+                                    text: row.name;
+                                    font-weight: 700;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    overflow: elide;
+                                }
+                                Label {
+                                    text: row.time;
+                                    color: Look.faint;
+                                }
+                            }
+                            Side {
+                                label: "Original";
+                                text: row.original;
+                                copy-label: "Copy original";
+                                copy => { root.copy-original(i); }
+                            }
+                            Side {
+                                label: "Result";
+                                text: row.result;
+                                copy-label: "Copy result";
+                                copy => { root.copy-result(i); }
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Look.line;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

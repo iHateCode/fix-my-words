@@ -72,7 +72,8 @@ pub struct Setup<A, K, S> {
     pub screen: S,
     /// True: use the stub key and never open `keys`.
     pub test_server: bool,
-    /// The "clipboard in use" flag. The window thread sets it; only this side clears it.
+    /// The "clipboard in use" flag. The window thread sets it; only this side clears it, apart from
+    /// `history::copy_kept`, which sets and clears it around its own write.
     pub in_use: Arc<AtomicBool>,
     pub retry_pause: Duration,
     /// The models chosen in Settings. Read when a fix starts.

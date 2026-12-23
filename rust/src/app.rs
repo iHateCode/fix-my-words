@@ -1,6 +1,6 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,10 +34,13 @@ struct App {
     in_use: Arc<AtomicBool>,
     /// Where the panel is, while it shows.
     at: RefCell<Option<Rect>>,
+    /// What the panel is placed against.
+    anchor: Cell<Rect>,
     /// False once the showing panel has been without the keyboard.
     kept_keyboard: AtomicBool,
     action: RefCell<Option<Button>>,
     close_timer: Timer,
+    settle_timer: Timer,
     quit_timer: Timer,
 }
 
@@ -99,7 +102,26 @@ impl App {
 
     fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
         self.fill(&update);
+        self.anchor.set(anchor);
+        self.position(take_keyboard);
+        // The height of the new content is known only after a turn of the event loop.
+        self.settle_timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(30),
+            || {
+                if let Some(app) = app()
+                    && app.at.borrow().is_some()
+                {
+                    app.position(false);
+                }
+            },
+        );
+    }
+
+    /// Sizes and places the panel for what it holds now. `take_keyboard` counts only when it opens.
+    fn position(&self, take_keyboard: bool) {
         let window = self.panel.window();
+        let anchor = self.anchor.get();
         // Points on a Mac, physical pixels on Windows.
         let scale = if cfg!(target_os = "windows") {
             window.scale_factor()
@@ -118,22 +140,20 @@ impl App {
         );
         let before = *self.at.borrow();
         let take = match before {
+            Some(before) if before == rect => return,
             // An open panel keeps what it has: an update must not take the keyboard back.
-            Some(before) if before == rect => None,
-            Some(_) => Some(platform::has_keyboard(window)),
+            Some(_) => platform::has_keyboard(window),
             None => {
                 self.kept_keyboard.store(take_keyboard, Ordering::SeqCst);
-                Some(take_keyboard)
+                take_keyboard
             }
         };
-        if let Some(take) = take {
-            if platform::show_panel(window, rect, take).is_err() {
-                return log::event("panel_show_failed", &[]);
-            }
-            *self.at.borrow_mut() = Some(rect);
-            self.watch_keyboard();
-            self.panel.invoke_take_keys();
+        if platform::show_panel(window, rect, take).is_err() {
+            return log::event("panel_show_failed", &[]);
         }
+        *self.at.borrow_mut() = Some(rect);
+        self.watch_keyboard();
+        self.panel.invoke_take_keys();
     }
 
     /// The window exists only once shown, so the watch starts then. Setting it again replaces it.
@@ -260,9 +280,8 @@ impl App {
         if button == Button::Retry {
             return self.send(Command::Retry);
         }
-        self.send(Command::Dismiss {
-            had_keyboard: self.had_keyboard(),
-        });
+        // Not a Dismiss: that brings the other app forward, over what is about to open.
+        self.hide();
         match button {
             Button::OpenSettings => self.open_settings(),
             Button::OpenOpenRouter => open_address("https://openrouter.ai/settings/credits"),
@@ -456,9 +475,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         commands,
         in_use: in_use.clone(),
         at: RefCell::new(None),
+        anchor: Cell::new(Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        }),
         kept_keyboard: AtomicBool::new(false),
         action: RefCell::new(None),
         close_timer: Timer::default(),
+        settle_timer: Timer::default(),
         quit_timer: Timer::default(),
     });
     let tray = Tray::new()?;

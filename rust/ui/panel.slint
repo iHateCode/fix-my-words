@@ -89,6 +89,8 @@ export component PanelWindow inherits Window {
         }
 
         page := VerticalLayout {
+            // The height is asked for before the window has its new width.
+            width: root.wanted-width;
             padding: 14px;
             spacing: 10px;
             alignment: start;
@@ -99,16 +101,22 @@ export component PanelWindow inherits Window {
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                Button {
-                    text: "✕";
-                    horizontal-stretch: 0;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: close.has-hover ? Palette.border : transparent;
+                    accessible-role: button;
                     accessible-label: "Close";
-                    clicked => { root.dismiss(); }
+                    accessible-action-default => { root.dismiss(); }
+                    Text { text: "×"; font-size: 18px; }
+                    close := TouchArea { clicked => { root.dismiss(); } }
                 }
             }
 
             if root.message != "": Text {
                 text: root.message;
+                width: root.wanted-width - 28px;
                 wrap: word-wrap;
             }
 
@@ -140,6 +148,7 @@ export component PanelWindow inherits Window {
             if root.used-backup: Caption { text: "Written by the backup model because the main model failed."; }
             if root.clipboard-lost: Text {
                 text: "Your clipboard couldn't be put back.";
+                width: root.wanted-width - 28px;
                 wrap: word-wrap;
             }
 

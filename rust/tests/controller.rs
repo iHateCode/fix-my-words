@@ -313,7 +313,9 @@ async fn with(start: Start, script: impl AsyncFnOnce(&Rig)) {
     let driver = async {
         script(&rig).await;
         // The script may have quit already.
-        let _ = rig.commands.send(Command::Quit { had_keyboard: false });
+        let _ = rig.commands.send(Command::Quit {
+            had_keyboard: false,
+        });
     };
     let both = async { tokio::join!(run(setup, receiver), driver) };
     tokio::time::timeout(Duration::from_secs(10), both)
@@ -429,9 +431,11 @@ async fn a_press_cancels_the_running_fix() {
     with(start(), async |rig| {
         rig.hang();
         rig.press(false);
-        rig.shows(0, "the first piece", |state| {
-            matches!(state, PanelState::Working { partial } if partial == "the ")
-        })
+        rig.shows(
+            0,
+            "the first piece",
+            |state| matches!(state, PanelState::Working { partial } if partial == "the "),
+        )
         .await;
         // The flag guards the clipboard, not the request, or this press would be dropped.
         rig.flag_is_cleared().await;
@@ -451,7 +455,9 @@ async fn with_no_key_settings_opens_and_nothing_is_read_until_one_is_saved() {
     with(start, async |rig| {
         rig.press(false);
         rig.until("Settings", |events| {
-            events.iter().any(|s| matches!(s.event, Event::OpenSettings))
+            events
+                .iter()
+                .any(|s| matches!(s.event, Event::OpenSettings))
         })
         .await;
         rig.flag_is_cleared().await;
@@ -574,7 +580,11 @@ async fn accept_hides_the_panel_and_then_pastes() {
         assert!(rig.desktop.state().brought_to_front.contains(&TARGET));
         assert!(rig.clipboard() == Some("old".into()));
         let events = rig.screen.events.lock().unwrap();
-        assert!(events[from..].iter().any(|s| closes(&s.event) && s.pasted == 0));
+        assert!(
+            events[from..]
+                .iter()
+                .any(|s| closes(&s.event) && s.pasted == 0)
+        );
     })
     .await;
 }
@@ -665,11 +675,13 @@ async fn a_doubtful_or_lossy_paste_is_said() {
                 PanelState::MayHavePasted
             };
             rig.until("the paste report", |events| {
-                events[from..].iter().any(|s| matches!(
-                    &s.event,
-                    Event::Show { update, .. }
-                        if update.state == wanted && update.clipboard_lost == lost
-                ))
+                events[from..].iter().any(|s| {
+                    matches!(
+                        &s.event,
+                        Event::Show { update, .. }
+                            if update.state == wanted && update.clipboard_lost == lost
+                    )
+                })
             })
             .await;
             rig.flag_is_cleared().await;
@@ -686,7 +698,9 @@ async fn a_press_during_a_paste_is_dropped_and_one_during_a_read_too() {
     start.on_send = Box::new(|_, in_use, commands| {
         // The window thread drops a press while the flag is set.
         if !in_use.swap(true, Ordering::SeqCst) {
-            let _ = commands.send(Command::Shortcut { had_keyboard: false });
+            let _ = commands.send(Command::Shortcut {
+                had_keyboard: false,
+            });
         }
     });
     with(start, async |rig| {
@@ -710,7 +724,9 @@ async fn a_press_during_a_paste_is_dropped_and_one_during_a_read_too() {
 #[tokio::test(flavor = "current_thread")]
 async fn copy_puts_the_result_on_the_clipboard_closes_and_gives_the_focus_back() {
     with(start(), async |rig| {
-        rig.send(Command::Copy { had_keyboard: false });
+        rig.send(Command::Copy {
+            had_keyboard: false,
+        });
         rig.ok("the cat");
         rig.press(false);
         rig.review(0).await;
@@ -945,10 +961,7 @@ async fn the_shared_session_cases_that_paste() {
                 .map(|p| p.as_str().unwrap())
                 .collect();
             let got = rig.desktop.state().pasted.clone();
-            assert!(
-                got.iter().map(|p| p.as_deref().unwrap()).eq(pasted),
-                "{id}"
-            );
+            assert!(got.iter().map(|p| p.as_deref().unwrap()).eq(pasted), "{id}");
         })
         .await;
     }

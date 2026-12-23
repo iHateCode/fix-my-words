@@ -63,7 +63,14 @@ async fn fix(
 
 async fn plain_fix(base: &str) -> (Vec<String>, Result<(), AiError>) {
     let key = ApiKey::new("sk-or-test");
-    fix(base, key.as_ref(), "teh cat", "Fix", &model("a/model", None)).await
+    fix(
+        base,
+        key.as_ref(),
+        "teh cat",
+        "Fix",
+        &model("a/model", None),
+    )
+    .await
 }
 
 fn error(expected: &Value) -> AiError {
@@ -101,7 +108,11 @@ async fn the_shared_stream_cases() {
             None => {
                 assert_eq!(end, Ok(()), "{id}");
                 assert_eq!(pieces, texts(&expected["pieces"]), "{id}");
-                assert_eq!(pieces.concat(), expected["result"].as_str().unwrap(), "{id}");
+                assert_eq!(
+                    pieces.concat(),
+                    expected["result"].as_str().unwrap(),
+                    "{id}"
+                );
             }
             Some(wanted) => {
                 let wanted = error(wanted);
@@ -175,7 +186,10 @@ async fn the_shared_request_cases() {
             .remove("reasoning_absent")
             .is_some();
         assert_eq!(absent, body.get("reasoning").is_none(), "{id}");
-        assert_eq!(wanted["messages"][0]["content"], "@file:../system-prompt.txt");
+        assert_eq!(
+            wanted["messages"][0]["content"],
+            "@file:../system-prompt.txt"
+        );
         wanted["messages"][0]["content"] = system.clone().into();
         assert_eq!(body, wanted, "{id}");
     }
@@ -270,7 +284,9 @@ async fn a_line_split_between_chunks_is_joined() {
                       data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
         let inside = answer.find('é').unwrap() + 1;
         stream
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            )
             .unwrap();
         for chunk in [&answer.as_bytes()[..inside], &answer.as_bytes()[inside..]] {
             stream.write_all(chunk).unwrap();

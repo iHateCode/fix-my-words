@@ -36,7 +36,10 @@ fn draws(spans: &[DiffSpan]) -> StyledText {
     let picture = markup(spans);
     let wanted: String = spans.iter().map(|s| s.text.as_str()).collect();
     let got = get_raw_text(&picture).into_owned();
-    assert!(even(&got) == even(&wanted), "{wanted:?} was drawn as {got:?}");
+    assert!(
+        even(&got) == even(&wanted),
+        "{wanted:?} was drawn as {got:?}"
+    );
     let debug = format!("{picture:?}");
     assert!(!debug.contains("style: Link"), "{wanted:?} made a link");
     picture
@@ -222,8 +225,14 @@ fn anchor(x: i32, y: i32) -> Rect {
 fn placed(anchor: Rect, size: (i32, i32), visible: Rect) -> Rect {
     let at = place(anchor, size, LARGEST, visible);
     assert_eq!((at.width, at.height), size);
-    assert!(at.x >= visible.x && at.x + at.width <= visible.x + visible.width, "{at:?}");
-    assert!(at.y >= visible.y && at.y + at.height <= visible.y + visible.height, "{at:?}");
+    assert!(
+        at.x >= visible.x && at.x + at.width <= visible.x + visible.width,
+        "{at:?}"
+    );
+    assert!(
+        at.y >= visible.y && at.y + at.height <= visible.y + visible.height,
+        "{at:?}"
+    );
     at
 }
 

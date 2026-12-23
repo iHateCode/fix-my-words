@@ -1,0 +1,27 @@
+[package]
+name = "panel-poc"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+global-hotkey = "=0.11.0"
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+raw-window-handle = "0.6"
+
+# winit with one addition, WindowAttributesExtMacOS::with_panel. Run scripts/fetch-winit.sh first.
+[patch.crates-io]
+winit = { path = "vendor/winit" }

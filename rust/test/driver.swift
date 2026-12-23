@@ -1,0 +1,367 @@
+// Drives panel-poc against a TextEdit document this script creates, and prints one PASS or FAIL per check.
+//   swiftc -O test/driver.swift -o <temp folder>/driver
+//   <driver> <panel-poc binary> <kind> <software|femtovg> <keys|cycles|fullscreen|memory>
+// Needs Accessibility permission for the terminal that runs it. It takes over the keyboard for a few
+// seconds, only on an unlocked Mac after 20 seconds without input. If a person touches the keyboard or
+// mouse, or the screen locks, it prints ABORT: treat that run as not run, neither a pass nor a fail.
+import AppKit
+
+setvbuf(stdout, nil, _IOLBF, 0)
+let args = CommandLine.arguments
+guard args.count == 5, ["keys", "cycles", "fullscreen", "memory"].contains(args[4]) else {
+    print("usage: driver <binary> <kind> <renderer> <keys|cycles|fullscreen|memory>"); exit(2)
+}
+let (binary, kind, renderer, mode) = (args[1], args[2], args[3], args[4])
+let original = "alpha bravo charlie delta"
+let selected = "bravo"
+var failures = 0
+
+func nowUs() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000 }
+func pause(_ ms: UInt32) { usleep(ms * 1000) }
+func locked() -> Bool {
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session == nil || session?["CGSSessionScreenIsLocked"] as? Bool == true || CGDisplayIsAsleep(CGMainDisplayID()) != 0
+}
+func check(_ name: String, _ ok: Bool, _ detail: String) {
+    if locked() { stop("the screen locked") }
+    if !ok { failures += 1 }
+    print("\(ok ? "PASS" : "FAIL") \(name): \(detail)")
+}
+@discardableResult func until(_ ms: Int, _ test: () -> Bool) -> Bool {
+    let end = nowUs() + UInt64(ms) * 1000
+    while nowUs() < end { if test() { return true }; usleep(500) }
+    return test()
+}
+func stop(_ why: String) -> Never { print("ABORT \(why)"); cleanUp(); exit(3) }
+
+// MARK: the panel app
+
+let app = Process()
+let toApp = Pipe(), fromApp = Pipe()
+var log: [String] = []
+let lock = NSLock()
+var pending = Data()
+app.executableURL = URL(fileURLWithPath: binary)
+app.arguments = [kind]
+app.environment = ProcessInfo.processInfo.environment.merging(["SLINT_BACKEND": "winit-\(renderer)"]) { $1 }
+app.standardInput = toApp
+app.standardOutput = fromApp
+fromApp.fileHandleForReading.readabilityHandler = { handle in
+    lock.lock(); defer { lock.unlock() }
+    pending.append(handle.availableData)
+    while let end = pending.firstIndex(of: 10) {
+        log.append(String(decoding: pending[pending.startIndex..<end], as: UTF8.self))
+        pending.removeSubrange(pending.startIndex...end)
+    }
+}
+func lines() -> [String] { lock.lock(); defer { lock.unlock() }; return log }
+func tell(_ command: String) { toApp.fileHandleForWriting.write(Data((command + "\n").utf8)) }
+func ask() -> String {
+    let count = lines().count
+    tell("state")
+    until(1000) { lines().dropFirst(count).contains { $0.contains(" state ") } }
+    return lines().dropFirst(count).last { $0.contains(" state ") } ?? "no answer"
+}
+func keysSeen(since count: Int) -> [String] {
+    lines().dropFirst(count).compactMap { line in line.range(of: " key ").map { String(line[$0.upperBound...]) } }
+}
+/// The panel's bounds, when the window server has it on screen.
+func panelOnScreen() -> CGRect? {
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    guard let mine = all.first(where: { $0[kCGWindowOwnerPID as String] as? Int32 == app.processIdentifier }),
+          let bounds = mine[kCGWindowBounds as String] else { return nil }
+    return CGRect(dictionaryRepresentation: bounds as! CFDictionary)
+}
+
+// MARK: the TextEdit document
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+func find(_ role: String, in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+    if attribute(element, kAXRoleAttribute) as? String == role { return element }
+    guard depth < 6 else { return nil }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        if let hit = find(role, in: child, depth: depth + 1) { return hit }
+    }
+    return nil
+}
+let document = "panel-test-\(ProcessInfo.processInfo.processIdentifier).txt"
+let folder = FileManager.default.temporaryDirectory.appendingPathComponent("panel-test-\(UUID().uuidString)")
+try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+let file = folder.appendingPathComponent(document)
+try original.write(to: file, atomically: true, encoding: .utf8)
+
+var textEdit: NSRunningApplication!
+var window: AXUIElement!
+var textArea: AXUIElement!
+func front() -> pid_t {
+    // NSWorkspace only updates its answer while the run loop turns.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+    return NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+}
+func text() -> String { attribute(textArea, kAXValueAttribute) as? String ?? "unreadable" }
+func selection() -> String { attribute(textArea, kAXSelectedTextAttribute) as? String ?? "unreadable" }
+func resetText() {
+    AXUIElementSetAttributeValue(textArea, kAXValueAttribute as CFString, original as CFString)
+    var range = CFRange(location: 6, length: 5)
+    AXUIElementSetAttributeValue(textArea, kAXSelectedTextRangeAttribute as CFString, AXValueCreate(.cfRange, &range)!)
+    until(1000) { selection() == selected }
+}
+/// The front app must be TextEdit with this script's document in front, or the panel app.
+func safeToType() -> Bool {
+    if front() == app.processIdentifier { return true }
+    guard front() == textEdit.processIdentifier,
+          let focused = attribute(AXUIElementCreateApplication(front()), kAXFocusedWindowAttribute) else { return false }
+    return CFEqual(focused, window)
+}
+func openDocument() {
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = true
+    let done = DispatchSemaphore(value: 0)
+    let editor = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+    NSWorkspace.shared.open([file], withApplicationAt: editor, configuration: config) { running, error in
+        textEdit = running
+        if let error { print("open: \(error)") }
+        done.signal()
+    }
+    done.wait()
+    guard textEdit != nil else { stop("TextEdit did not open") }
+    let element = AXUIElementCreateApplication(textEdit.processIdentifier)
+    let found = until(8000) {
+        for candidate in attribute(element, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        where (attribute(candidate, kAXTitleAttribute) as? String ?? "").hasPrefix("panel-test-\(ProcessInfo.processInfo.processIdentifier)") {
+            window = candidate
+            textArea = find(kAXTextAreaRole, in: candidate)
+        }
+        return textArea != nil
+    }
+    guard found else { stop("the document window did not appear") }
+    until(3000) { safeToType() }
+}
+func cleanUp() {
+    if app.isRunning { app.terminate() }
+    // Close only this script's window. TextEdit saves the document in the temp folder by itself.
+    if let window, let button = attribute(window, kAXCloseButtonAttribute) {
+        AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+    }
+}
+
+// MARK: simulated input
+
+/// Seconds since a person last used the keyboard or mouse. Input this script posts to the session does not count.
+func personIdle() -> Double {
+    [CGEventType.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .flagsChanged]
+        .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min()!
+}
+var burstStart = 0.0
+var awake: Process?
+func waitForQuiet() {
+    let limit = Date().addingTimeInterval(8 * 3600)
+    while locked() || hidIdle() < 20 || personIdle() < 20 {
+        if Date() > limit { stop("the Mac was locked or in use for 8 hours") }
+        sleep(1)
+    }
+    if awake == nil {
+        // Keep the display on until this run ends.
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+        tool.arguments = ["-d", "-i", "-w", "\(ProcessInfo.processInfo.processIdentifier)"]
+        try? tool.run()
+        awake = tool
+    }
+    burstStart = ProcessInfo.processInfo.systemUptime
+}
+/// HIDIdleTime from the IORegistry, as `ioreg -c IOHIDSystem` prints it.
+func hidIdle() -> Double {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+    defer { IOObjectRelease(service) }
+    let value = IORegistryEntryCreateCFProperty(service, "HIDIdleTime" as CFString, nil, 0)?.takeRetainedValue()
+    return Double((value as? NSNumber)?.uint64Value ?? 0) / 1e9
+}
+func guardInput() {
+    if locked() { stop("the screen locked") }
+    if personIdle() < ProcessInfo.processInfo.systemUptime - burstStart { stop("a person used the Mac") }
+    if !safeToType() { stop("another app came to the front") }
+}
+let source = CGEventSource(stateID: .privateState)
+let codes: [Character: CGKeyCode] = ["a": 0, "b": 11, "z": 6, "x": 7, "y": 16, "1": 18, "5": 23, "9": 25, "c": 8, "p": 35]
+let (returnKey, escKey): (CGKeyCode, CGKeyCode) = (36, 53)
+@discardableResult func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> UInt64 {
+    guardInput()
+    let sent = nowUs()
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
+        event.flags = flags
+        event.post(tap: .cgSessionEventTap)
+    }
+    pause(25)
+    return sent
+}
+/// Presses the shortcut. Returns the microseconds until the window server lists the panel on screen.
+func openPanel() -> UInt64? {
+    guardInput()
+    let sent = nowUs()
+    let flags: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: codes["p"]!, keyDown: down)!
+        event.flags = flags
+        event.post(tap: .cgSessionEventTap)
+    }
+    guard until(2000, { panelOnScreen() != nil }) else { return nil }
+    return nowUs() - sent
+}
+func stillActive(_ step: String) {
+    pause(100)
+    let ok = front() == textEdit.processIdentifier && textEdit.isActive && selection() == selected
+    check(step, ok, "front=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "panel-poc") selected=\"\(selection())\"")
+}
+func stats(_ name: String, _ values: [UInt64]) {
+    let sorted = values.sorted().map { Double($0) / 1000 }
+    guard !sorted.isEmpty else { return print("READING \(name): not run") }
+    let median = (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+    print(String(format: "READING %@: n=%d median=%.1f ms worst=%.1f ms", name, sorted.count, median, sorted.last!))
+}
+func footprint(_ when: String) {
+    let tool = Process(), out = Pipe()
+    tool.executableURL = URL(fileURLWithPath: "/usr/bin/footprint")
+    tool.arguments = ["\(app.processIdentifier)"]
+    tool.standardOutput = out
+    tool.standardError = out
+    try? tool.run()
+    let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    let line = text.split(separator: "\n").first { $0.contains("Footprint:") } ?? "not read"
+    print("READING footprint \(when): \(line.trimmingCharacters(in: .whitespaces))")
+}
+
+// MARK: the run
+
+print("RUN kind=\(kind) renderer=\(renderer) mode=\(mode)")
+guard AXIsProcessTrusted() else { print("ABORT no Accessibility permission"); exit(3) }
+waitForQuiet()
+try app.run()
+guard until(5000, { lines().contains { $0.hasSuffix(" ready") } }) else { stop("the panel app did not start") }
+openDocument()
+resetText()
+guard selection() == selected, front() == textEdit.processIdentifier else { stop("could not set up the document") }
+
+if mode == "memory" {
+    sleep(3)
+    footprint("hidden, never opened")
+    guard openPanel() != nil else { stop("the panel did not open") }
+    sleep(3)
+    footprint("open")
+    press(escKey)
+    sleep(3)
+    footprint("hidden again")
+} else if mode == "fullscreen" {
+    AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanTrue)
+    pause(2500)
+    resetText()
+    check("5 TextEdit is full screen", attribute(window, "AXFullScreen") as? Bool == true, "AXFullScreen")
+    let opened = openPanel() != nil
+    check("5 panel is on the full-screen space", opened, "bounds=\(panelOnScreen().map { "\($0)" } ?? "not on screen")")
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let owners = all.compactMap { $0[kCGWindowOwnerPID as String] as? Int32 }
+    let above = owners.firstIndex(of: app.processIdentifier).flatMap { mine in
+        owners.firstIndex(of: textEdit.processIdentifier).map { mine < $0 } } ?? false
+    check("5 panel is above the full-screen window", above, "window server order")
+    stillActive("5 TextEdit still active")
+    if opened {
+        let mark = lines().count
+        press(codes["a"]!)
+        check("5 key reaches the panel", keysSeen(since: mark) == ["a"], "\(keysSeen(since: mark))")
+        press(escKey)
+    }
+    check("5 document unchanged", text() == original, "\"\(text())\"")
+    AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
+    pause(2000)
+} else if mode == "keys" {
+    // 1 and 2
+    guard openPanel() != nil else { stop("the panel did not open") }
+    pause(150)
+    print("INFO \(ask())")
+    stillActive("1 TextEdit active, selection kept")
+    let isPanel = kind == "panel"
+    let clipboard = NSPasteboard.general.changeCount
+    var mark = lines().count
+    for key in "abz159" { press(codes[key]!) }
+    press(returnKey)
+    var expected = ["a", "b", "z", "1", "5", "9", "Return"]
+    // Cmd+C goes out only when the panel is the one expected to get it, so a control run cannot touch the clipboard.
+    if isPanel { press(codes["c"]!, .maskCommand); expected.append("Cmd+c") }
+    pause(100)
+    check("2 keys reach the panel", keysSeen(since: mark) == expected, "\(keysSeen(since: mark))")
+    check("2 document unchanged", text() == original, "\"\(text().replacingOccurrences(of: "\n", with: "\\n"))\"")
+    if isPanel {
+        check("2 Cmd+C did not reach TextEdit", NSPasteboard.general.changeCount == clipboard, "clipboard change count \(clipboard) to \(NSPasteboard.general.changeCount)")
+        mark = lines().count
+        press(escKey)
+        check("2 Esc reaches the panel", keysSeen(since: mark) == ["Esc"] && until(500) { panelOnScreen() == nil }, "\(keysSeen(since: mark)), panel off screen")
+        // 3
+        stillActive("3 TextEdit still active after Esc")
+        for key in "xyz" { press(codes[key]!) }
+        pause(100)
+        check("3 typing goes to TextEdit without a click", text() == "alpha xyz charlie delta", "\"\(text())\"")
+    }
+} else {
+    // 4: cycles
+    var mark = 0
+    var visible: [UInt64] = [], good = 0
+    for _ in 0..<20 {
+        mark = lines().count
+        guard let time = openPanel() else { break }
+        visible.append(time)
+        pause(60)
+        let active = front() == textEdit.processIdentifier && selection() == selected
+        press(codes["a"]!)
+        press(escKey)
+        let hidden = until(500) { panelOnScreen() == nil }
+        if active && hidden && keysSeen(since: mark) == ["a", "Esc"] && text() == original { good += 1 }
+    }
+    check("4 show and hide cycles", good == 20, "\(good) of 20 kept TextEdit active, the selection, the text and the keys")
+    stats("shortcut sent to panel on screen", visible)
+    func times(_ event: String) -> [UInt64] { lines().filter { $0.hasSuffix(" " + event) }.compactMap { UInt64($0.split(separator: " ")[0]) } }
+    stats("inside the app, shortcut received to show() returned", zip(times("shortcut"), times("shown")).map { $1 - $0 })
+    stats("one look at the window list (the error of the first reading)", (0..<20).map { _ in let start = nowUs(); _ = panelOnScreen(); return nowUs() - start })
+    // 4: resize while open, then a click on the panel
+    guard openPanel() != nil else { stop("the panel did not open") }
+    pause(100)
+    let before = panelOnScreen()?.size ?? .zero
+    tell("grow")
+    let grew = until(1000) { (panelOnScreen()?.height ?? 0) > before.height + 100 }
+    print("INFO \(ask())")
+    check("4 panel resized while open", grew, "\(before) to \(panelOnScreen()?.size ?? .zero)")
+    mark = lines().count
+    press(codes["b"]!)
+    stillActive("4 TextEdit still active after resize")
+    if let bounds = panelOnScreen() {
+        guardInput()
+        let old = CGEvent(source: nil)!.location
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: bounds.midX, y: bounds.midY), mouseButton: .left)!
+                .post(tap: .cgSessionEventTap)
+            pause(30)
+        }
+        CGWarpMouseCursorPosition(old)
+    }
+    stillActive("4 TextEdit still active after a click on the panel")
+    press(codes["z"]!)
+    pause(50)
+    check("4 keys still reach the panel", keysSeen(since: mark) == ["b", "z"] && text() == original, "\(keysSeen(since: mark))")
+    press(escKey)
+    // 4: quit with the panel open
+    guard openPanel() != nil else { stop("the panel did not open") }
+    pause(100)
+    tell("quit")
+    let ended = until(3000) { !app.isRunning }
+    check("4 app quits cleanly", ended && app.terminationReason == .exit && app.terminationStatus == 0, ended ? "exit status \(app.terminationStatus)" : "still running")
+    stillActive("4 TextEdit still active after the app quits")
+    press(codes["x"]!)
+    pause(100)
+    check("4 typing goes to TextEdit after the app quits", text() == "alpha x charlie delta", "\"\(text())\"")
+}
+cleanUp()
+print("END \(failures) failed")
+exit(failures == 0 ? 0 : 1)

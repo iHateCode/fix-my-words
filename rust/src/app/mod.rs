@@ -1,6 +1,7 @@
 //! The window thread: the panel, Settings, the tray and the shortcut, and the worker that they command.
 
 pub mod keyboard;
+mod notice;
 mod panel;
 mod shortcuts;
 mod tray;
@@ -23,9 +24,10 @@ use crate::core::resources;
 use crate::key_store::SystemKeyStore;
 use crate::settings::{self, Keep, Request, Settings};
 use crate::settings_window::SettingsScreen;
+use crate::store::{self, Kept, Store};
 use crate::types::*;
 use crate::ui::{AboutWindow, PanelWindow, SettingsTab};
-use crate::{log, platform, settings_file};
+use crate::{log, platform};
 
 /// The variable that names a stub server. Release builds ignore it.
 const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
@@ -214,9 +216,27 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let value = std::env::var(SERVER_VARIABLE).ok();
     let server = endpoint::server(value.as_deref(), endpoint::OVERRIDE_ALLOWED);
     let test_server = matches!(server, Server::Test(_));
+    // A name that is not text counts as set, and is no full path, so it never leads to the person's own folder.
+    let folder = std::env::var_os(store::FOLDER_VARIABLE)
+        .map(|folder| folder.into_string().unwrap_or_default());
+    let folder = store::folder(folder.as_deref(), endpoint::OVERRIDE_ALLOWED);
+    let Ok(store) = Store::open(folder) else {
+        notice::show(
+            "Fix My Words is already running, so this copy will close.",
+            || {
+                let _ = slint::quit_event_loop();
+            },
+        )?;
+        slint::run_event_loop_until_quit()?;
+        notice::drop_open();
+        return Ok(());
+    };
+    let store = Arc::new(store);
+    let preferences = Arc::new(Kept::open(store.clone()));
+    let problem = notice::problem(&preferences, &store);
     let models = Arc::new(Mutex::new(resources::models()));
     let keep = Keep {
-        file: settings_file::path(),
+        preferences,
         models: models.clone(),
     };
     let settings_server = server.clone();
@@ -279,9 +299,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             runtime.block_on(controller::run(setup, receiver));
         })?;
 
+    // Last, so that it is in front.
+    if problem.is_some_and(|text| notice::show(&text, || {}).is_err()) {
+        log::event("notice_not_shown", &[]);
+    }
+
     slint::run_event_loop_until_quit()?;
     // Not joined: after the 10 s limit the worker may still be stuck.
     drop(worker);
+    notice::drop_open();
     APP.with(|slot| slot.borrow_mut().take());
     Ok(())
 }

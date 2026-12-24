@@ -1,14 +1,20 @@
 //! The panel: what it shows, where it sits, and whether it has the keyboard.
 
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use slint::ComponentHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
-use super::{App, app, on_window_thread};
+use super::{App, app};
+use crate::changes::PanelText;
 use crate::controller::Command;
+use crate::history::copy_kept;
+use crate::platform::Desktop;
 use crate::types::*;
-use crate::ui::PanelKind;
+use crate::ui::{PanelKind, PanelWindow};
 use crate::{log, platform, view};
 
 /// The widest the panel gets, in logical pixels.
@@ -23,6 +29,20 @@ fn shown_shortcut() -> Option<String> {
         "Ctrl+Shift+F9"
     };
     Some(shown.into())
+}
+
+/// The text boxes of the panel. A copied part is an ordinary copy, and is dropped while a read or a paste
+/// holds the clipboard.
+pub(super) fn text(
+    panel: &PanelWindow,
+    desktop: Box<dyn Desktop>,
+    in_use: Arc<AtomicBool>,
+) -> Rc<PanelText> {
+    PanelText::new(panel, move |part| {
+        if !copy_kept(&*desktop, &in_use, part) {
+            log::event("part_not_copied", &[]);
+        }
+    })
 }
 
 impl App {
@@ -70,20 +90,17 @@ impl App {
     /// Takes over the place that the person dragged the panel to.
     fn note_place(&self) {
         let window = self.panel.window();
-        let corner = window.with_winit_window(|window| {
-            let at = window.outer_position().ok()?;
-            // The units of `Rect`: points on a Mac, physical pixels on Windows.
-            let scale = if cfg!(target_os = "macos") {
-                window.scale_factor()
-            } else {
-                1.
-            };
-            let unit = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
-            Some((unit(at.x), unit(at.y)))
-        });
-        if let Some(corner) = corner.flatten() {
-            self.spot.borrow_mut().seen(corner);
-        }
+        // The units of `Rect`: points on a Mac, physical pixels on Windows.
+        let scale = if cfg!(target_os = "macos") {
+            // Of the screen it is on now. Slint may not have heard of it yet.
+            let now = window.with_winit_window(|window| window.scale_factor());
+            now.unwrap_or(window.scale_factor().into())
+        } else {
+            1.
+        };
+        let unit = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
+        let at = window.position();
+        self.spot.borrow_mut().seen((unit(at.x), unit(at.y)));
     }
 
     /// Sizes and places the panel for what it holds now. `take_keyboard` counts only when it opens.
@@ -160,19 +177,28 @@ impl App {
     /// The window exists only once shown, so the watch starts then. Setting it again replaces it.
     fn watch_window(&self) {
         self.panel.window().on_winit_window_event(|_, event| {
-            match event {
-                winit::event::WindowEvent::Focused(false) => {
-                    if let Some(app) = app() {
-                        app.keyboard.lost();
-                    }
-                }
-                // In a later turn of the loop: this may come from the middle of our own `show_panel`.
-                winit::event::WindowEvent::Moved(_) => on_window_thread(App::note_place),
-                winit::event::WindowEvent::ScaleFactorChanged { .. } => on_window_thread(App::fit),
-                _ => {}
+            if let Some(app) = app() {
+                app.window_event(event);
             }
             EventResult::Propagate
         });
+    }
+
+    fn window_event(&self, event: &winit::event::WindowEvent) {
+        let later = |act: fn(&App)| {
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = app() {
+                    act(&app);
+                }
+            });
+        };
+        match event {
+            winit::event::WindowEvent::Focused(false) => self.keyboard.lost(),
+            // In a later turn of the loop: this may come from the middle of our own `show_panel`.
+            winit::event::WindowEvent::Moved(_) => later(App::note_place),
+            winit::event::WindowEvent::ScaleFactorChanged { .. } => later(App::fit),
+            _ => {}
+        }
     }
 
     fn fill(&self, update: &PanelUpdate, has_keyboard: bool) {
@@ -309,5 +335,280 @@ fn title(button: Button) -> &'static str {
         Button::OpenOpenRouter => "Open OpenRouter",
         Button::OpenSystemSettings => "Open System Settings",
         Button::Retry => "Retry",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Weak;
+    use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
+
+    use slint::platform::software_renderer::SoftwareRenderer;
+    use slint::platform::{Key, Platform, Renderer, WindowAdapter, WindowEvent};
+    use slint::{PhysicalPosition, PhysicalSize, PlatformError, SharedString, Window};
+    use slint::{WindowPosition, WindowSize};
+
+    use super::*;
+    use crate::app::APP;
+    use crate::app::history::tests::{Clipboard, app as made_app};
+
+    thread_local! {
+        static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        static MADE: RefCell<Vec<Rc<Pretend>>> = const { RefCell::new(vec![]) };
+    }
+
+    /// A window that reports each move at once, and that moves when its size changes, as a Mac's does.
+    struct Pretend {
+        window: Window,
+        renderer: SoftwareRenderer,
+        at: Cell<PhysicalPosition>,
+        size: Cell<PhysicalSize>,
+    }
+    impl Pretend {
+        fn go(&self, at: PhysicalPosition) {
+            if self.at.replace(at) != at
+                && let Some(app) = app()
+                && std::ptr::eq(app.panel.window(), &self.window)
+            {
+                let at = winit::dpi::PhysicalPosition::new(at.x, at.y);
+                app.window_event(&winit::event::WindowEvent::Moved(at));
+            }
+        }
+    }
+    impl WindowAdapter for Pretend {
+        fn window(&self) -> &Window {
+            &self.window
+        }
+        fn size(&self) -> PhysicalSize {
+            self.size.get()
+        }
+        fn set_size(&self, size: WindowSize) {
+            let before = self.size.replace(size.to_physical(1.));
+            let grown = self.size.get().height as i32 - before.height as i32;
+            self.window.dispatch_event(WindowEvent::Resized {
+                size: size.to_logical(1.),
+            });
+            let at = self.at.get();
+            self.go(PhysicalPosition::new(at.x, at.y - grown));
+        }
+        fn position(&self) -> Option<PhysicalPosition> {
+            Some(self.at.get())
+        }
+        fn set_position(&self, position: WindowPosition) {
+            self.go(position.to_physical(1.));
+        }
+        fn renderer(&self) -> &dyn Renderer {
+            &self.renderer
+        }
+    }
+
+    struct NoScreen;
+    impl Platform for NoScreen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            let made = Rc::new_cyclic(|this: &Weak<Pretend>| Pretend {
+                window: Window::new(this.clone()),
+                renderer: SoftwareRenderer::new(),
+                at: Cell::default(),
+                size: Cell::new(PhysicalSize::new(440, 100)),
+            });
+            MADE.with(|all| all.borrow_mut().push(made.clone()));
+            Ok(made)
+        }
+        fn duration_since_start(&self) -> Duration {
+            NOW.get()
+        }
+    }
+
+    struct Rig {
+        app: Rc<App>,
+        window: Rc<Pretend>,
+        copied: Clipboard,
+    }
+    impl Drop for Rig {
+        fn drop(&mut self) {
+            APP.with(|slot| slot.borrow_mut().take());
+            MADE.with(|all| all.borrow_mut().clear());
+        }
+    }
+
+    /// Off the main thread, `visible_area` gives back what it is asked about, so this is also the screen.
+    const ANCHOR: Rect = Rect {
+        x: 300,
+        y: 200,
+        width: 1200,
+        height: 900,
+    };
+    const PUT: PhysicalPosition = PhysicalPosition { x: 700, y: 450 };
+
+    impl Rig {
+        fn new() -> Rig {
+            slint::platform::set_platform(Box::new(NoScreen)).unwrap();
+            let copied: Clipboard = Arc::new(Mutex::default());
+            let app = made_app(copied.clone());
+            APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+            let window = MADE.with(|all| {
+                let all = all.borrow();
+                let panel = |made: &&Rc<Pretend>| std::ptr::eq(app.panel.window(), &made.window);
+                all.iter().find(panel).unwrap().clone()
+            });
+            Rig {
+                app,
+                window,
+                copied,
+            }
+        }
+
+        fn show(&self, state: PanelState, take_keyboard: bool) {
+            let update = PanelUpdate {
+                state,
+                clipboard_lost: false,
+                title: "Proofread".into(),
+            };
+            self.app.show(update, ANCHOR, take_keyboard);
+            self.turn();
+        }
+
+        fn working(&self, words: usize) {
+            let partial = "word ".repeat(words);
+            self.show(PanelState::Working { partial }, true);
+        }
+
+        fn refused(&self, take_keyboard: bool) {
+            let state = PanelState::NotPasted {
+                result: "the cat".into(),
+                why: NotPasted::TargetChanged,
+            };
+            self.show(state, take_keyboard);
+        }
+
+        /// A tenth of a second of the event loop.
+        fn turn(&self) {
+            for _ in 0..10 {
+                NOW.set(NOW.get() + Duration::from_millis(10));
+                slint::platform::update_timers_and_animations();
+            }
+        }
+
+        fn drag(&self) {
+            self.window.go(PUT);
+            self.turn();
+            assert!(self.by_hand());
+        }
+
+        fn by_hand(&self) -> bool {
+            self.app.spot.borrow().by_hand()
+        }
+
+        fn command_c(&self) {
+            let window = &self.window.window;
+            window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+            let control: SharedString = Key::Control.into();
+            for text in [control, "c".into()] {
+                window.dispatch_event(WindowEvent::KeyPressed { text });
+            }
+        }
+
+        fn press(&self) {
+            self.app.send_exclusive(Command::Shortcut {
+                had_keyboard: false,
+                has_keyboard: false,
+                command: None,
+            });
+        }
+    }
+
+    #[test]
+    fn a_report_from_the_middle_of_our_own_move_is_no_drag() {
+        let rig = Rig::new();
+        for words in [1, 60, 200, 30] {
+            let before = rig.window.size.get();
+            rig.working(words);
+            assert_ne!(rig.window.size.get(), before, "{words} words");
+            assert!(!rig.by_hand(), "{words} words");
+        }
+        rig.drag();
+        let at = rig.app.spot.borrow().at().unwrap();
+        assert_eq!((at.x, at.y), (PUT.x, PUT.y));
+    }
+
+    #[test]
+    fn a_dragged_panel_stays_while_text_arrives_and_when_it_is_brought_forward() {
+        let rig = Rig::new();
+        rig.working(1);
+        rig.drag();
+        rig.working(60);
+        assert_eq!(rig.window.at.get(), PUT);
+        rig.app.focus_panel();
+        rig.turn();
+        assert_eq!(rig.window.at.get(), PUT);
+        // A paste hides it, and the refusal opens it again.
+        rig.app.hide();
+        rig.refused(false);
+        assert_eq!(rig.window.at.get(), PUT);
+    }
+
+    #[test]
+    fn a_press_places_the_next_panel_afresh_unless_the_press_is_dropped() {
+        let rig = Rig::new();
+        rig.working(1);
+        let first = rig.window.at.get();
+        rig.drag();
+        rig.app.in_use.store(true, Ordering::SeqCst);
+        rig.press();
+        rig.app.hide();
+        assert!(rig.by_hand(), "a dropped press");
+        rig.app.in_use.store(false, Ordering::SeqCst);
+        rig.press();
+        rig.working(1);
+        assert_eq!(rig.window.at.get(), first);
+        assert!(!rig.by_hand());
+    }
+
+    #[test]
+    fn a_selection_stays_while_the_panel_grows() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.app.panel.invoke_select_body(0, 9);
+        let before = rig.window.size.get();
+        rig.working(80);
+        assert_ne!(rig.window.size.get(), before);
+        rig.command_c();
+        assert_eq!(*rig.copied.lock().unwrap(), [("word word".into(), false)]);
+    }
+
+    #[test]
+    fn a_copied_part_uses_the_shared_clipboard_flag() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.app.panel.invoke_select_body(0, 4);
+        rig.app.in_use.store(true, Ordering::SeqCst);
+        rig.command_c();
+        assert!(rig.copied.lock().unwrap().is_empty());
+        assert!(rig.app.in_use.swap(false, Ordering::SeqCst));
+        rig.command_c();
+        assert_eq!(*rig.copied.lock().unwrap(), [("word".into(), false)]);
+        assert!(!rig.app.in_use.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn the_line_about_the_shortcut_is_there_only_without_the_keyboard() {
+        let rig = Rig::new();
+        rig.refused(false);
+        let line = format!("Press {} to go to this panel.", shown_shortcut().unwrap());
+        assert_eq!(rig.app.panel.get_go_to(), line);
+        rig.app.hide();
+        rig.refused(true);
+        assert_eq!(rig.app.panel.get_go_to(), "");
+    }
+
+    #[test]
+    fn a_hidden_panel_keeps_no_text_and_no_busy_sign() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.app.hide();
+        assert_eq!(rig.app.panel.get_body(), "");
+        assert!(rig.app.panel.get_kind() != PanelKind::Working);
     }
 }

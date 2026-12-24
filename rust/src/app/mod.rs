@@ -28,7 +28,7 @@ use crate::core::commands::CommandList;
 use crate::core::endpoint::{self, Server};
 use crate::core::openrouter::OpenRouter;
 use crate::core::resources;
-use crate::history::{History, HistorySwitch, copy_kept};
+use crate::history::{History, HistorySwitch};
 use crate::history_window::SwitchScreen;
 use crate::key_store::SystemKeyStore;
 use crate::list::ListScreen;
@@ -337,12 +337,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.send(Command::Pick(id));
         }
     });
-    let (desktop, flag) = (platform::desktop(), in_use.clone());
-    let text = PanelText::new(&panel, move |part| {
-        if !copy_kept(&*desktop, &flag, part) {
-            log::event("part_not_copied", &[]);
-        }
-    });
+    let text = panel::text(&panel, platform::desktop(), in_use.clone());
     let app = Rc::new(App {
         panel,
         list,

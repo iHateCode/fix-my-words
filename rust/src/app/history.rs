@@ -67,9 +67,10 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::cell::{Cell, RefCell};
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use slint::platform::WindowEvent;
     use slint::{Model, Timer};
@@ -77,23 +78,74 @@ mod tests {
 
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
-    use crate::app::{APP, close_together, commands, start};
-    use crate::changes::PanelText;
+    use crate::app::{APP, close_together, commands, panel, start};
     use crate::controller::Keeper;
     use crate::core::resources;
     use crate::history::HistorySwitch;
     use crate::history_window::SwitchScreen;
     use crate::key_store::SystemKeyStore;
     use crate::list::ListScreen;
+    use crate::platform::Desktop;
     use crate::settings::{Keep, Settings};
     use crate::settings_window::SettingsScreen;
     use crate::store::{Kept, Store};
-    use crate::types::Rect;
+    use crate::types::*;
     use crate::ui::{AboutWindow, CommandsQuestion, PanelWindow};
+
+    /// What was put on the pretend clipboard: the text, and whether it was marked private.
+    pub type Clipboard = Arc<Mutex<Vec<(String, bool)>>>;
+
+    /// A system with nothing but a clipboard that can be written to.
+    struct OnlyClipboard(Clipboard);
+    impl Desktop for OnlyClipboard {
+        fn front_target(&self) -> Option<Target> {
+            None
+        }
+        fn access(&self, _: Target) -> Access {
+            Access::Blocked
+        }
+        fn anchor(&self, _: Target) -> Rect {
+            unreachable!()
+        }
+        fn read_direct(&self, _: Target) -> DirectRead {
+            DirectRead::Password
+        }
+        fn bring_to_front(&self, _: Target) {}
+        fn is_focused(&self, _: Target) -> bool {
+            false
+        }
+        fn modifiers_down(&self) -> bool {
+            true
+        }
+        fn send(&self, _: Chord) -> Sent {
+            Sent::None
+        }
+        fn clipboard_count(&self) -> u64 {
+            0
+        }
+        fn save_clipboard(&self) -> Saved {
+            Saved::Unsafe
+        }
+        fn clipboard_text(&self) -> Result<Option<String>, Busy> {
+            Err(Busy)
+        }
+        fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
+            self.0.lock().unwrap().push((text.into(), private));
+            Ok(())
+        }
+        fn restore_clipboard(&self, _: &Snapshot) -> Result<(), Busy> {
+            Err(Busy)
+        }
+        fn clear_clipboard(&self) -> Result<(), Busy> {
+            Err(Busy)
+        }
+        fn forget_copy(&self, _: &str) {}
+        fn pause(&self, _: Duration) {}
+    }
 
     /// The app without its tray, shortcut and worker, over a new folder. The saved key is never read:
     /// that happens when Settings opens, and it is not opened here.
-    fn app() -> Rc<App> {
+    pub fn app(clipboard: Clipboard) -> Rc<App> {
         let folder = std::env::temp_dir().join(format!("fmw-app-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::open(Some(folder)).unwrap());
         let preferences = Arc::new(Kept::open(store.clone()));
@@ -123,7 +175,8 @@ mod tests {
         );
         let panel = PanelWindow::new().unwrap();
         let list = ListScreen::new(&panel, |_| {});
-        let text = PanelText::new(&panel, |_| {});
+        let in_use: Arc<AtomicBool> = Arc::default();
+        let text = panel::text(&panel, Box::new(OnlyClipboard(clipboard)), in_use.clone());
         Rc::new(App {
             panel,
             list,
@@ -135,7 +188,7 @@ mod tests {
             history_switch,
             history_window: RefCell::new(None),
             commands: unbounded_channel().0,
-            in_use: Arc::default(),
+            in_use,
             text,
             spot: RefCell::default(),
             anchor: Cell::new(Rect {
@@ -170,7 +223,7 @@ mod tests {
     #[test]
     fn the_windows_in_the_running_app() {
         i_slint_backend_testing::init_integration_test_with_mock_time();
-        let app = app();
+        let app = app(Arc::default());
         APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
         // A fix made while the window is open appears in it, and opening again keeps the window.

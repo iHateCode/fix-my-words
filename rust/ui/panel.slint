@@ -37,6 +37,9 @@ component Caption inherits Text {
     wrap: word-wrap;
 }
 
+// A rectangle behind changed words, from the top left corner of the text. Removed words are also struck through.
+export struct ChangeMark { x: length, y: length, width: length, height: length, added: bool }
+
 export enum PanelKind { list, working, review, message }
 
 export component PanelWindow inherits Window {
@@ -47,6 +50,13 @@ export component PanelWindow inherits Window {
     in property <bool> has-body;
     in property <styled-text> changes;
     in property <bool> has-changes;
+    // src/changes.rs fills these three. The text of "Changes", removed words included.
+    in property <string> changes-text;
+    // What a screen reader says after "Changes: ".
+    in property <string> changes-spoken;
+    in property <[ChangeMark]> marks;
+    // The line that says how to reach a panel without the keyboard; empty for none.
+    in property <string> go-to;
     in property <bool> used-backup;
     in property <bool> too-long;
     in property <bool> clipboard-lost;
@@ -71,6 +81,11 @@ export component PanelWindow inherits Window {
     callback act();
     // The content needs another height, for example because a search left fewer rows.
     callback resized();
+    // Cmd+C, before a text box sees it: the text of the box with the keyboard, and the two ends of its
+    // selection in bytes. No such box: "", 0, 0. False: the key is not ours.
+    callback copy-key(string, int, int) -> bool;
+    // "Changes" has another text or width, and is laid out: the marks need new places.
+    callback measure-changes();
     callback search-edited(string);
     // Counts in `rows`.
     callback pick-row(int);
@@ -85,6 +100,10 @@ export component PanelWindow inherits Window {
         }
     }
     public function choose(row: int) { list.choose(row); }
+    // Selects from one byte to another and gives that box the keyboard, as a mouse would: in "Changes", and
+    // in "New version" or the only box. They do nothing yet.
+    public function select-changes(from: int, to: int) { }
+    public function select-body(from: int, to: int) { }
 
     // Keys of the list, before the search box sees them.
     function list-key(event: KeyEvent) -> EventResult {

@@ -1,6 +1,7 @@
 //! Fix My Words in Rust, a proof of concept: one app for Mac and Windows.
 
 pub mod app;
+pub mod changes;
 pub mod commands_tab;
 pub mod commands_window;
 pub mod controller;
@@ -14,6 +15,7 @@ pub mod log;
 pub mod platform;
 pub mod settings;
 pub mod settings_window;
+pub mod spot;
 pub mod start;
 pub mod start_window;
 pub mod store;

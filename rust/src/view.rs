@@ -43,6 +43,23 @@ pub fn place(
     }
 }
 
+/// Which of `screens` holds `rect`: the one with its centre, else the one it overlaps most, else the first.
+/// None only when there are no screens. So a panel that was dragged half off a screen still belongs to it.
+pub fn screen_of(_rect: Rect, _screens: &[Rect]) -> Option<usize> {
+    todo!()
+}
+
+/// "Press ⌘⇧W to go to this panel.", with the shortcut as `shortcut` writes it. Only for a refused paste
+/// (`NotPasted`) in a panel that does not have the keyboard as it is shown, and only if there is a shortcut:
+/// None or an empty text gives no line.
+pub fn go_to_line(
+    _state: &PanelState,
+    _has_keyboard: bool,
+    _shortcut: Option<&str>,
+) -> Option<String> {
+    todo!()
+}
+
 /// Removed words in red and struck through, added words in green. The user's text is escaped, so none of
 /// it can act as markup. Only the picture changes: the pasted text never passes through here.
 pub fn markup(spans: &[DiffSpan]) -> StyledText {

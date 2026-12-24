@@ -234,6 +234,16 @@ mod tests {
         assert_eq!(window.get_history_question_title(), "");
         assert!(window.get_commands_question() == CommandsQuestion::None);
 
+        // Closing Settings and Quit end a recording, so that the shortcuts come back.
+        window.invoke_shortcut_record(false);
+        assert!(window.get_shortcut_recording());
+        window.window().dispatch_event(WindowEvent::CloseRequested);
+        assert!(!window.get_shortcut_recording(), "closed");
+        window.invoke_shortcut_record(false);
+        assert!(window.get_shortcut_recording());
+        app.quit();
+        assert!(!window.get_shortcut_recording(), "quit");
+
         APP.with(|slot| slot.borrow_mut().take());
     }
 }

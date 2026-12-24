@@ -80,6 +80,12 @@ impl CommandsScreen {
         screen
     }
 
+    /// `then` runs after each thing the person does on the tab, so that the shortcuts are compared again.
+    #[allow(unused_variables)] // until the body is written
+    pub fn on_changed(&self, then: impl Fn() + 'static) {
+        todo!()
+    }
+
     /// `CommandsTab::save_now`, for Quit.
     pub fn save_now(&self) {
         self.tab.borrow_mut().save_now();

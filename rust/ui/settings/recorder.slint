@@ -1,0 +1,19 @@
+// One shortcut box. It is not a text box: a text box would hold back accent keys such as Option+E. The keys
+// do not come through Slint; the app reads them while `recording`. Not drawn yet.
+
+export component Recorder {
+    // What the box is called to a screen reader, such as "Hotkey".
+    in property <string> label;
+    // The shortcut as shown; empty: none, and no ✕.
+    in property <string> shortcut;
+    // True: shows "Press shortcut…" and the help.
+    in property <bool> recording;
+    // The sentence under the box; empty: none.
+    in property <string> problem;
+    // The box was clicked.
+    callback record();
+    // The ✕.
+    callback clear();
+    // A click elsewhere while recording.
+    callback left();
+}

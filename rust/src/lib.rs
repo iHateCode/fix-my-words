@@ -14,6 +14,7 @@ pub mod log;
 pub mod platform;
 pub mod settings;
 pub mod settings_window;
+pub mod shortcuts;
 pub mod start;
 pub mod start_window;
 pub mod store;

@@ -3,7 +3,7 @@
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
-use super::on_window_thread;
+use super::{App, on_window_thread};
 use crate::controller::Command;
 
 /// The same shortcut handling on both systems; only the keys differ.
@@ -28,4 +28,13 @@ pub(super) fn register_shortcut() -> Result<GlobalHotKeyManager, global_hotkey::
         }
     }));
     Ok(manager)
+}
+
+impl App {
+    /// The main shortcut as the person reads it, such as "⇧⌘W". None: pressing it would not open the list,
+    /// so a line that names it is left out. `Shortcuts::opens_list`.
+    #[allow(dead_code)] // until the panel asks
+    pub(super) fn shown_main_shortcut(&self) -> Option<String> {
+        todo!()
+    }
 }

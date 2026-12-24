@@ -45,7 +45,7 @@ cat > "$app/Contents/Info.plist" <<END
     <key>CFBundleVersion</key><string>$number</string>
     <key>FMWBuild</key><string>$version</string>
     <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>
-    <key>LSMinimumSystemVersion</key><string>26.6</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>

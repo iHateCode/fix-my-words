@@ -9,6 +9,7 @@ use super::{App, on_window_thread};
 use crate::controller::Command;
 use crate::core::commands::CommandList;
 use crate::core::preferences::Preferences;
+use crate::core::shortcut::Slot;
 use crate::log;
 use crate::shortcuts::Shortcuts;
 use crate::shortcuts_window::ShortcutsScreen;
@@ -28,15 +29,20 @@ pub(super) fn manager() -> Option<GlobalHotKeyManager> {
                     return;
                 };
                 let had_keyboard = app.had_keyboard();
-                app.send_exclusive(Command::Shortcut {
-                    had_keyboard,
-                    has_keyboard: app.has_keyboard(),
-                    command: slot.command(),
-                });
+                app.send_exclusive(press(slot, had_keyboard, app.has_keyboard()));
             });
         }
     }));
     Some(manager)
+}
+
+/// What a press of `slot`'s shortcut asks of the worker.
+fn press(slot: Slot, had_keyboard: bool, has_keyboard: bool) -> Command {
+    Command::Shortcut {
+        had_keyboard,
+        has_keyboard,
+        command: slot.command(),
+    }
 }
 
 /// Registers what is saved. `manager` None registers nothing.
@@ -72,5 +78,20 @@ impl App {
     #[allow(dead_code)] // until the panel asks
     pub(super) fn shown_main_shortcut(&self) -> Option<String> {
         self.shortcuts.opens_list()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::commands::CommandId;
+
+    #[test]
+    fn a_press_carries_the_command_of_its_slot() {
+        let id = CommandId(uuid::Uuid::from_u128(1));
+        for (slot, wanted) in [(Slot::Main, None), (Slot::Command(id), Some(id))] {
+            let pressed = press(slot, false, false);
+            assert!(matches!(pressed, Command::Shortcut { command, .. } if command == wanted));
+        }
     }
 }

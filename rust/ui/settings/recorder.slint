@@ -14,6 +14,8 @@ export component Recorder inherits VerticalLayout {
     in property <string> help;
     // The sentence under the box; empty: none.
     in property <string> problem;
+    // False: the box only shows the shortcut.
+    in property <bool> enabled: true;
     // The box was clicked.
     callback record();
     // The ✕.
@@ -36,7 +38,13 @@ export component Recorder inherits VerticalLayout {
             accessible-role: button;
             accessible-label: root.label;
             accessible-value: root.recording ? "Press Shortcut" : root.shortcut == "" ? "Record Shortcut" : root.shortcut;
-            accessible-action-default => { root.record(); }
+            accessible-enabled: root.enabled;
+            accessible-action-default => {
+                if root.enabled {
+                    keys.focus();
+                    root.record();
+                }
+            }
 
             FocusRing {
                 width: 100%;
@@ -54,16 +62,17 @@ export component Recorder inherits VerticalLayout {
                 height: 100%;
                 horizontal-alignment: center;
                 text: root.recording ? "Press Shortcut" : root.shortcut == "" ? "Record Shortcut" : root.shortcut;
-                color: root.recording || root.shortcut == "" ? Look.faint : Look.text;
+                color: !root.enabled ? Look.disabled : root.recording || root.shortcut == "" ? Look.faint : Look.text;
                 accessible-role: none;
             }
             TouchArea {
+                enabled: root.enabled;
                 clicked => {
                     keys.focus();
                     root.record();
                 }
             }
-            if root.shortcut != "" && !root.recording: Rectangle {
+            if root.shortcut != "" && !root.recording && root.enabled: Rectangle {
                 x: parent.width - self.width - 5px;
                 y: 5px;
                 width: 14px;
@@ -86,6 +95,7 @@ export component Recorder inherits VerticalLayout {
                 TouchArea { clicked => { root.clear(); } }
             }
             keys := FocusScope {
+                enabled: root.enabled;
                 focus-on-click: false;
                 changed has-focus => {
                     if !self.has-focus && root.recording { root.left(); }

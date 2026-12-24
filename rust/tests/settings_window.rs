@@ -224,14 +224,6 @@ fn without_a_list_the_backup_id_can_be_typed() {
     assert_eq!(models.primary, resources::models().primary);
 }
 
-#[test]
-fn a_taken_shortcut_is_shown_on_the_general_tab() {
-    let rig = open(None);
-    rig.screen.show_shortcut_problem("It is taken.");
-    assert!(rig.screen.window().get_tab() == SettingsTab::General);
-    assert_eq!(rig.all("It is taken.").len(), 1);
-}
-
 impl Rig {
     fn close(&self) {
         let window = self.screen.window().window();

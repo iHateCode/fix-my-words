@@ -1,7 +1,7 @@
 //! The two shortcut rows of the Settings window, without a screen: their labels, what they show, and what
 //! ends a recording. The keys and the system are stand-ins.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -30,11 +30,12 @@ const HOTKEY: &str = "Hotkey:";
 type Listener = Rc<dyn Fn(Heard)>;
 
 #[derive(Clone, Default)]
-struct Keys(Rc<RefCell<Option<Listener>>>);
+struct Keys(Rc<RefCell<Option<Listener>>>, Rc<Cell<usize>>);
 
 impl KeySource for Keys {
     fn listen(&self, heard: Box<dyn Fn(Heard)>) {
         *self.0.borrow_mut() = Some(heard.into());
+        self.1.set(self.1.get() + 1);
     }
     fn stop(&self) {
         self.0.borrow_mut().take();
@@ -217,4 +218,27 @@ fn a_click_into_a_text_box_ends_a_recording() {
     rig.click(&name.expect("the Name box"));
     assert!(!rig.keys.listening());
     assert_eq!(rig.system.held(), sorted_ids([standard()]));
+}
+
+#[test]
+fn asking_a_recording_box_to_record_listens_anew() {
+    // The winit keys end a recording after a click, unless the click made them listen again.
+    let rig = open();
+    rig.press(MAIN);
+    let before = rig.keys.1.get();
+    rig.press(MAIN);
+    assert!(rig.keys.1.get() > before);
+}
+
+#[test]
+fn the_hotkey_row_is_off_while_the_commands_cannot_be_changed() {
+    let rig = open();
+    rig.commands_tab();
+    rig.press(HOTKEY);
+    rig.keys.hear(press(Code::Digit1));
+    rig.window.set_commands_enabled(false);
+    assert_eq!(rig.one(HOTKEY).accessible_enabled(), Some(false));
+    rig.press(HOTKEY);
+    assert!(!rig.keys.listening());
+    assert!(rig.all("Clear shortcut").is_empty());
 }

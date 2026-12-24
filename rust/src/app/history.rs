@@ -77,6 +77,7 @@ mod tests {
 
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
+    use crate::app::tray;
     use crate::app::{APP, close_together, commands, start};
     use crate::controller::Keeper;
     use crate::core::resources;
@@ -243,6 +244,22 @@ mod tests {
         assert!(window.get_shortcut_recording());
         app.quit();
         assert!(!window.get_shortcut_recording(), "quit");
+
+        // A change on the Commands tab reaches the shortcuts: the recording command is deleted.
+        window.invoke_command_picked(0);
+        window.invoke_shortcut_record(true);
+        assert!(window.get_command_shortcut_recording());
+        window.invoke_command_delete();
+        window.invoke_command_picked(0);
+        assert!(!window.get_command_shortcut_recording(), "deleted");
+
+        // The menu's Pause. No turn of the event loop follows, so no menu bar icon is made.
+        let tray = crate::ui::Tray::new().unwrap();
+        tray::connect(&tray);
+        tray.invoke_pause_toggled(true);
+        assert!(app.shortcuts.paused());
+        tray.invoke_pause_toggled(false);
+        assert!(!app.shortcuts.paused());
 
         APP.with(|slot| slot.borrow_mut().take());
     }

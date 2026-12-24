@@ -174,9 +174,11 @@ fn main() {
                     screen.answer(Answer::KeyChecked(Err(AiError::Unauthorized)));
                 }
                 "general" => window.set_tab(SettingsTab::General),
-                "general-taken" => screen.show_shortcut_problem(
-                    "The shortcut is already taken by another program, so it does nothing.",
-                ),
+                "general-taken" => {
+                    window.set_tab(SettingsTab::General);
+                    let problem = "The shortcut is already taken by another program.";
+                    window.set_shortcut_problem(problem.into());
+                }
                 _ => {}
             }
             if let Some((page, state)) = name

@@ -185,6 +185,18 @@ impl<R: Registrar> Shortcuts<R> {
             commands,
             problems: BTreeMap::new(),
         };
+        // Only here: the file is read at start, and `refresh` runs at every change.
+        let saved = shortcuts.preferences.get();
+        let texts = saved
+            .main_shortcut
+            .iter()
+            .chain(saved.command_shortcuts.values());
+        if texts
+            .map(|text| shortcut::parse(text))
+            .any(|key| key.is_none())
+        {
+            log::event("shortcut.unreadable", &[]);
+        }
         shortcuts.refresh();
         shortcuts
     }

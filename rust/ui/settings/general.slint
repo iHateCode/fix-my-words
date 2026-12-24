@@ -1,4 +1,5 @@
-import { Label, Row, Section, Separator, StatusText } from "../form.slint";
+import { Section } from "../form.slint";
+import { Recorder } from "recorder.slint";
 import { GeneralLogin } from "general_login.slint";
 import { Support } from "support.slint";
 import { GeneralHistory } from "general_history.slint";
@@ -6,23 +7,26 @@ import { GeneralHistory } from "general_history.slint";
 export component GeneralPage inherits Section {
     in property <string> shortcut;
     in property <string> shortcut-problem;
+    in property <bool> shortcut-recording;
+    in property <string> shortcut-help;
+    callback shortcut-record();
+    callback shortcut-clear();
+    callback shortcut-left();
     in property <bool> history-shown;
     in property <bool> history-on;
     callback history-toggled(bool);
     callback history-clear();
 
     inset: 0px;
-    Row {
-        label: "Fix the selected text:";
-        Label {
-            text: root.shortcut;
-            horizontal-alignment: right;
-        }
-    }
-    if root.shortcut-problem != "": Separator { }
-    if root.shortcut-problem != "": VerticalLayout {
-        padding: 10px;
-        StatusText { status: { testing: false, ok: false, text: root.shortcut-problem }; }
+    Recorder {
+        label: "Open command list:";
+        shortcut: root.shortcut;
+        recording: root.shortcut-recording;
+        help: root.shortcut-help;
+        problem: root.shortcut-problem;
+        record => { root.shortcut-record(); }
+        clear => { root.shortcut-clear(); }
+        left => { root.shortcut-left(); }
     }
     if Support.login-shown: GeneralLogin { }
     if root.history-shown: GeneralHistory {

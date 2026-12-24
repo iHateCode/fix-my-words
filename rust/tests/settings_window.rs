@@ -131,10 +131,10 @@ fn without_a_key_the_ai_tab_opens_and_a_typed_key_can_be_added() {
 fn with_a_key_the_general_tab_opens_first() {
     let rig = open(Some(OLD));
     assert!(rig.screen.window().get_tab() == SettingsTab::General);
-    assert_eq!(rig.all("Fix the selected text:").len(), 1);
+    assert_eq!(rig.all("Open command list:").len(), 1);
     rig.press("AI");
     assert_eq!(rig.all("Saved key ending in old1").len(), 1);
-    assert!(rig.all("Fix the selected text:").is_empty());
+    assert!(rig.all("Open command list:").is_empty());
 }
 
 #[test]

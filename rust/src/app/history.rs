@@ -104,13 +104,27 @@ mod tests {
         };
         let settings = Settings::new(SystemKeyStore, true, keep);
         let settings = SettingsScreen::new(settings, |_| {}, || {}).unwrap();
+        let shortcut_preferences = preferences.clone();
+        let shortcut_commands = commands_file.clone();
         let commands_tab =
             commands::connect(settings.window(), commands_file, preferences.clone(), None);
         let history_switch = SwitchScreen::new(
             settings.window(),
             HistorySwitch::new(history.clone(), preferences),
         );
-        close_together(&settings, commands_tab.clone(), history_switch.clone());
+        // No manager: this test never registers a shortcut.
+        let shortcuts = crate::app::shortcuts::connect(
+            settings.window(),
+            None,
+            shortcut_preferences,
+            shortcut_commands,
+        );
+        close_together(
+            &settings,
+            commands_tab.clone(),
+            history_switch.clone(),
+            shortcuts.clone(),
+        );
         // A made-up system: this test never asks the real one for anything.
         let start = start::Start::new(
             Rc::new(start::tests::Made::default()),
@@ -127,6 +141,7 @@ mod tests {
             list,
             settings,
             commands_tab,
+            shortcuts,
             start,
             about: AboutWindow::new().unwrap(),
             history,
@@ -218,6 +233,16 @@ mod tests {
         window.window().dispatch_event(WindowEvent::CloseRequested);
         assert_eq!(window.get_history_question_title(), "");
         assert!(window.get_commands_question() == CommandsQuestion::None);
+
+        // Closing Settings and Quit end a recording, so that the shortcuts come back.
+        window.invoke_shortcut_record(false);
+        assert!(window.get_shortcut_recording());
+        window.window().dispatch_event(WindowEvent::CloseRequested);
+        assert!(!window.get_shortcut_recording(), "closed");
+        window.invoke_shortcut_record(false);
+        assert!(window.get_shortcut_recording());
+        app.quit();
+        assert!(!window.get_shortcut_recording(), "quit");
 
         APP.with(|slot| slot.borrow_mut().take());
     }

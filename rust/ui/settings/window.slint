@@ -64,6 +64,15 @@ export component SettingsWindow inherits Window {
     // General
     in property <string> shortcut;
     in property <string> shortcut-problem;
+    in property <bool> shortcut-recording;
+    in property <string> shortcut-help;
+    in property <string> command-shortcut;          // the selected command's
+    in property <bool> command-shortcut-recording;
+    in property <string> command-shortcut-problem;
+    // The value: is it the selected command's box, not the main one?
+    callback shortcut-record(bool);
+    callback shortcut-clear(bool);
+    callback shortcut-left();                       // stop recording: a click elsewhere, or another tab
     in property <bool> history-shown;               // false hides the history part
     in property <bool> history-on;
     in property <string> history-question-title;    // empty: no question
@@ -179,6 +188,7 @@ export component SettingsWindow inherits Window {
                     selected: root.tab == info.tab;
                     clicked => {
                         if root.tab != info.tab {
+                            root.shortcut-left();
                             if root.tab == SettingsTab.commands { root.commands-left(); }
                             root.tab = info.tab;
                             if info.tab == SettingsTab.ai { root.ai-shown(); }
@@ -199,6 +209,13 @@ export component SettingsWindow inherits Window {
             instruction <=> root.command-instruction;
             count: root.command-count;
             instantly: root.command-instantly;
+            shortcut: root.command-shortcut;
+            shortcut-recording: root.command-shortcut-recording;
+            shortcut-help: root.shortcut-help;
+            shortcut-problem: root.command-shortcut-problem;
+            shortcut-record => { root.shortcut-record(true); }
+            shortcut-clear => { root.shortcut-clear(true); }
+            shortcut-left => { root.shortcut-left(); }
             built-in: root.command-built-in;
             enabled: root.commands-enabled;
             stopped: root.commands-stopped;
@@ -232,6 +249,11 @@ export component SettingsWindow inherits Window {
                 if root.tab == SettingsTab.general: general-page := GeneralPage {
                     shortcut: root.shortcut;
                     shortcut-problem: root.shortcut-problem;
+                    shortcut-recording: root.shortcut-recording;
+                    shortcut-help: root.shortcut-help;
+                    shortcut-record => { root.shortcut-record(false); }
+                    shortcut-clear => { root.shortcut-clear(false); }
+                    shortcut-left => { root.shortcut-left(); }
                     history-shown: root.history-shown;
                     history-on: root.history-on;
                     history-toggled(on) => { root.history-toggled(on); }

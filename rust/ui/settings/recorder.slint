@@ -1,0 +1,119 @@
+import { Caption, FocusRing, Label, Look, StatusText } from "../form.slint";
+
+// One shortcut box and its row. It is not a text box: a text box would hold back accent keys such as
+// Option+E. The keys do not come through Slint; the app reads them while `recording`. It looks and reads
+// as the Mac app's recorder.
+
+export component Recorder inherits VerticalLayout {
+    // The row's name, and what the box is called to a screen reader, such as "Hotkey:".
+    in property <string> label;
+    // The shortcut as shown; empty: none, and no ✕. No ✕ while recording either.
+    in property <string> shortcut;
+    // True: shows "Press Shortcut" and the help.
+    in property <bool> recording;
+    in property <string> help;
+    // The sentence under the box; empty: none.
+    in property <string> problem;
+    // The box was clicked.
+    callback record();
+    // The ✕.
+    callback clear();
+    // A click elsewhere while recording.
+    callback left();
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        Label {
+            text: root.label;
+            horizontal-stretch: 1;
+            accessible-role: none;                  // the box says it
+        }
+        box := Rectangle {
+            width: 130px;
+            height: 24px;
+            forward-focus: keys;
+            accessible-role: button;
+            accessible-label: root.label;
+            accessible-value: root.recording ? "Press Shortcut" : root.shortcut == "" ? "Record Shortcut" : root.shortcut;
+            accessible-action-default => { root.record(); }
+
+            FocusRing {
+                width: 100%;
+                height: 100%;
+                shown: root.recording || keys.has-focus;
+            }
+            Rectangle {
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Look.field-border;
+                background: Look.field;
+            }
+            Label {
+                width: 100%;
+                height: 100%;
+                horizontal-alignment: center;
+                text: root.recording ? "Press Shortcut" : root.shortcut == "" ? "Record Shortcut" : root.shortcut;
+                color: root.recording || root.shortcut == "" ? Look.faint : Look.text;
+                accessible-role: none;
+            }
+            TouchArea {
+                clicked => {
+                    keys.focus();
+                    root.record();
+                }
+            }
+            if root.shortcut != "" && !root.recording: Rectangle {
+                x: parent.width - self.width - 5px;
+                y: 5px;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: Look.faint;
+                accessible-role: button;
+                accessible-label: "Clear shortcut";
+                accessible-action-default => { root.clear(); }
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: "×";
+                    color: Look.field;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-role: none;
+                }
+                TouchArea { clicked => { root.clear(); } }
+            }
+            keys := FocusScope {
+                focus-on-click: false;
+                changed has-focus => {
+                    if !self.has-focus && root.recording { root.left(); }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Space || event.text == Key.Return {
+                        root.record();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+    if root.recording: HorizontalLayout {
+        padding: 10px;
+        padding-top: 0px;
+        Caption {
+            text: root.help;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+            height: self.preferred-height;
+        }
+    }
+    if root.problem != "": VerticalLayout {
+        padding: 10px;
+        padding-top: 0px;
+        alignment: start;
+        StatusText { status: { testing: false, ok: false, text: root.problem }; }
+    }
+}

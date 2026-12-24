@@ -24,14 +24,6 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
         open_link: impl Fn() + 'static,
     ) -> Result<Rc<SettingsScreen<K>>, slint::PlatformError> {
         let window = SettingsWindow::new()?;
-        window.set_shortcut(
-            if cfg!(target_os = "macos") {
-                "⇧⌘W"
-            } else {
-                "Ctrl+Shift+F9"
-            }
-            .into(),
-        );
         window.set_key_place(
             if cfg!(target_os = "macos") {
                 ". It is stored in this Mac's Keychain."

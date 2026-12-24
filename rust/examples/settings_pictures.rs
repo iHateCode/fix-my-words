@@ -5,9 +5,11 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use fix_my_words_poc::core::commands::built_in;
 use fix_my_words_poc::core::{catalogue, resources};
 use fix_my_words_poc::settings::{Answer, Keep, Settings};
 use fix_my_words_poc::settings_window::SettingsScreen;
+use fix_my_words_poc::shortcuts::HELP;
 use fix_my_words_poc::store::{Kept, Store};
 use fix_my_words_poc::types::*;
 use fix_my_words_poc::ui::SettingsTab;
@@ -15,7 +17,9 @@ use i_slint_core::items::ColorScheme;
 use i_slint_core::window::WindowInner;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
+use slint::{
+    ComponentHandle, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer, VecModel,
+};
 
 #[allow(dead_code)]
 #[path = "stub_openrouter.rs"]
@@ -24,6 +28,40 @@ mod stub;
 const WIDTH: u32 = 620;
 const HEIGHT: u32 = 576;
 const SCALE: u32 = 2;
+
+/// The states of a shortcut box: the shortcut, whether it records, and the sentence under it.
+const BOXES: [(&str, &str, bool, &str); 10] = [
+    ("empty", "", false, ""),
+    ("set", "⇧⌘W", false, ""),
+    ("recording", "", true, ""),
+    ("recording-set", "⇧⌘W", true, ""),
+    (
+        "clash-main",
+        "",
+        false,
+        "This shortcut already opens the command list.",
+    ),
+    (
+        "clash-command",
+        "⇧⌘W",
+        false,
+        "This shortcut is already used by “More professional”.",
+    ),
+    ("modifier", "⇧⌘W", false, "Add ⌘, ⌃ or ⌥ to that key."),
+    (
+        "reserved",
+        "",
+        false,
+        "Fix My Words needs that shortcut itself.",
+    ),
+    (
+        "taken",
+        "⌃⌥⇧⌘F12",
+        false,
+        "The shortcut is already taken by another program.",
+    ),
+    ("not-saved", "⇧⌘W", false, "Couldn't save your settings."),
+];
 
 struct Memory(Rc<MinimalSoftwareWindow>);
 impl Platform for Memory {
@@ -69,6 +107,10 @@ fn main() {
 
     let key = |text: &str| Ok(ApiKey::new(text));
     let list = || Answer::ModelsLoaded(Ok(catalogue::parse_models(stub::MODELS_JSON).unwrap()));
+    let boxes = ["general", "commands"]
+        .iter()
+        .flat_map(|page| BOXES.map(|state| format!("keys-{page}-{}", state.0)))
+        .collect::<Vec<_>>();
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         for name in [
             "ai-no-key",
@@ -82,7 +124,10 @@ fn main() {
             "ai-focused-list",
             "general",
             "general-taken",
-        ] {
+        ]
+        .into_iter()
+        .chain(boxes.iter().map(String::as_str))
+        {
             let store = OneKey(match name {
                 "ai-no-key" | "general" | "general-taken" => key(""),
                 "ai-unreadable" => Err(KeyStoreError::Locked),
@@ -133,6 +178,34 @@ fn main() {
                     "The shortcut is already taken by another program, so it does nothing.",
                 ),
                 _ => {}
+            }
+            if let Some((page, state)) = name
+                .strip_prefix("keys-")
+                .and_then(|name| name.split_once('-'))
+            {
+                let (_, shortcut, recording, problem) =
+                    BOXES.into_iter().find(|one| one.0 == state).unwrap();
+                window.set_shortcut_help(HELP.into());
+                if page == "general" {
+                    window.set_tab(SettingsTab::General);
+                    window.set_shortcut(shortcut.into());
+                    window.set_shortcut_recording(recording);
+                    window.set_shortcut_problem(problem.into());
+                } else {
+                    window.set_tab(SettingsTab::Commands);
+                    let names = built_in().into_iter().map(|one| one.name.into());
+                    window.set_command_names(ModelRc::new(VecModel::from_iter(names)));
+                    let first = built_in().remove(0);
+                    window.set_command_selected(0);
+                    window.set_command_name(first.name.into());
+                    window.set_command_count("83 / 4,000".into());
+                    window.set_command_instruction(first.instruction.into());
+                    window.set_command_built_in(true);
+                    window.set_commands_has_files(true);
+                    window.set_command_shortcut(shortcut.into());
+                    window.set_command_shortcut_recording(recording);
+                    window.set_command_shortcut_problem(problem.into());
+                }
             }
             let mut picture = SharedPixelBuffer::<Rgb8Pixel>::new(size.width, size.height);
             for pass in 0..2 {

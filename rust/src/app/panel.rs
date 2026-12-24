@@ -273,7 +273,12 @@ impl App {
             PanelState::Closed => closes_after = two_seconds,
         }
 
-        let was_list = panel.get_kind() == PanelKind::List;
+        let buttons = (kind, has_copy, action.is_some());
+        let had = (
+            panel.get_kind(),
+            panel.get_has_copy(),
+            !panel.get_action().is_empty(),
+        );
         panel.set_kind(kind);
         panel.set_message(message.into());
         panel.set_wanted_width(match kind {
@@ -295,8 +300,8 @@ impl App {
         } else {
             // The list sets its own.
             panel.set_heading(update.title.as_str().into());
-            if was_list {
-                // From the search box, which has gone.
+            // A button or search box that has gone must not keep the keys: Return and Esc would reach nobody.
+            if buttons != had && !panel.get_reading() {
                 panel.invoke_take_keys();
             }
         }
@@ -501,6 +506,36 @@ mod tests {
             self.app.spot.borrow().by_hand()
         }
 
+        fn key(&self, text: impl Into<SharedString>) {
+            let text = text.into();
+            let window = &self.window.window;
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+
+        /// What the panel's keys ask for from now on.
+        fn asked(&self) -> Rc<RefCell<Vec<&'static str>>> {
+            let asked: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+            let note = |what: &'static str| {
+                let asked = asked.clone();
+                move || asked.borrow_mut().push(what)
+            };
+            self.app.panel.on_replace(note("replace"));
+            self.app.panel.on_dismiss(note("dismiss"));
+            self.app.panel.on_act(note("act"));
+            asked
+        }
+
+        /// A review that is too long to highlight, so its box is the one that was there before.
+        fn long_review(&self) {
+            let state = PanelState::Review {
+                result: "the cat".into(),
+                diff: vec![],
+                used_backup: false,
+            };
+            self.show(state, true);
+        }
+
         fn command_c(&self) {
             let window = &self.window.window;
             window.dispatch_event(WindowEvent::WindowActiveChanged(true));
@@ -610,5 +645,68 @@ mod tests {
         rig.app.hide();
         assert_eq!(rig.app.panel.get_body(), "");
         assert!(rig.app.panel.get_kind() != PanelKind::Working);
+    }
+
+    #[test]
+    fn esc_cancels_after_the_retry_button_was_pressed_with_the_keyboard() {
+        let rig = Rig::new();
+        let asked = rig.asked();
+        rig.show(
+            PanelState::Failed(Failure {
+                message: "No connection.".into(),
+                button: Some(Button::Retry),
+            }),
+            true,
+        );
+        rig.key(Key::Tab);
+        rig.key(Key::Space);
+        assert_eq!(asked.take(), ["act"]);
+        rig.show(
+            PanelState::Working {
+                partial: String::new(),
+            },
+            true,
+        );
+        rig.key(Key::Escape);
+        assert_eq!(asked.take(), ["dismiss"]);
+    }
+
+    #[test]
+    fn the_keys_work_after_the_button_that_had_them_has_gone() {
+        let rig = Rig::new();
+        let asked = rig.asked();
+        rig.working(3);
+        // Past the text box, to Cancel.
+        rig.key(Key::Tab);
+        rig.key(Key::Tab);
+        rig.long_review();
+        rig.key(Key::Return);
+        rig.key(Key::Escape);
+        assert_eq!(asked.take(), ["replace", "dismiss"]);
+        // From a button of the review to a message, and to the list.
+        for _ in 0..3 {
+            rig.key(Key::Tab);
+        }
+        rig.refused(true);
+        rig.key(Key::Escape);
+        assert_eq!(asked.take(), ["dismiss"]);
+        rig.key(Key::Tab);
+        rig.key(Key::Tab);
+        rig.show(PanelState::List { commands: vec![] }, true);
+        rig.key("a");
+        assert_eq!(rig.app.panel.get_search(), "a");
+        rig.working(3);
+        rig.key(Key::Escape);
+        assert_eq!(asked.take(), ["dismiss"]);
+    }
+
+    #[test]
+    fn a_selection_stays_when_the_buttons_under_it_change() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.app.panel.invoke_select_body(0, 3);
+        rig.long_review();
+        rig.command_c();
+        assert_eq!(*rig.copied.lock().unwrap(), [("the".into(), false)]);
     }
 }

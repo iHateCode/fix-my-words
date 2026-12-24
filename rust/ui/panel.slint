@@ -141,6 +141,9 @@ export component PanelWindow inherits Window {
     out property <length> largest-height: 500px;
     out property <length> wanted-height: root.kind == PanelKind.list ? list.preferred-height : page.preferred-height;
 
+    // A text box has the keyboard, or had it when the window lost it.
+    out property <bool> reading: changes-box.has-focus || changes-box.has-selection || body-box.has-focus || body-box.has-selection;
+
     callback replace();
     callback copy();
     callback dismiss();

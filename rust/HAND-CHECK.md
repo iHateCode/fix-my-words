@@ -18,7 +18,10 @@ icon, About.
    after it: you get your word back.
 
 3. **Clicked away.** Do a fix, and before you press Replace click somewhere else in the same document. The text
-   must not land in the wrong place. If nothing is pasted, the panel says why and offers Copy.
+   must not land in the wrong place. If nothing is pasted, the panel says why and offers Copy. Do the same in Slack
+   or Teams, but open another conversation before you press Replace: nothing is pasted there. After a refusal,
+   click in another app and press the shortcut of a single command, if you gave one a shortcut (step 6): the
+   panel with the result comes forward, and only a second press starts a new fix.
 
 4. **Spotlight during a paste.** In Settings, Commands, switch on "Apply instantly" for Shorter. Select text, use
    Shorter, and at once press ⌘Space to open Spotlight. Nothing may be typed into Spotlight. Press Esc, and see

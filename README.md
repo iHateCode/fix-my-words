@@ -57,7 +57,7 @@ You need:
 3. **Models.** On the same tab, pick a main model and a backup model.
 4. **Start at login.** The Release build from [Build from source](#build-from-source) adds itself as a login item on first launch. Turn this off in Settings → General → Start at login.
 
-<img src="docs/images/settings-ai.png" width="400" alt="Settings, AI tab: the key field says a key is saved, with Save and Test key buttons, and pickers for the main model, the backup model and each one's thinking level (example models)"> <img src="docs/images/settings-commands.png" width="400" alt="Settings, Commands tab: the command list on the left, and Proofread's name, instruction, Apply instantly switch and hotkey recorder on the right">
+<img src="docs/images/settings-ai.png" width="400" alt="Settings, AI tab: a saved key with only its last characters shown, Test key and Remove buttons, a field to replace the key, and pickers for the main model, the backup model and each one's thinking level (example models)"> <img src="docs/images/settings-commands.png" width="400" alt="Settings, Commands tab: the command list on the left, and Proofread's name, instruction, Apply instantly switch and hotkey recorder on the right">
 
 *Settings → AI (example models) and Settings → Commands.*
 

@@ -1447,12 +1447,13 @@ async fn a_panel_that_lost_the_keyboard_pastes_only_over_the_same_text() {
             let from = rig.events();
             rig.accept_after_losing_the_keyboard();
             rig.flag_is_cleared().await;
-            let state = rig.desktop.state();
-            assert_eq!(state.direct_reads, 2);
-            assert_eq!(state.brought_to_front.first(), Some(&TARGET));
-            assert_eq!(state.text().as_deref(), Some("old"));
-            assert_eq!(state.pasted.len(), usize::from(pasted));
-            drop(state);
+            {
+                let state = rig.desktop.state();
+                assert_eq!(state.direct_reads, 2);
+                assert_eq!(state.brought_to_front.first(), Some(&TARGET));
+                assert_eq!(state.text().as_deref(), Some("old"));
+                assert_eq!(state.pasted.len(), usize::from(pasted));
+            }
             if !pasted {
                 rig.shows(from, "refused", refused_after_reading_again)
                     .await;
@@ -1583,4 +1584,95 @@ async fn a_clipboard_lost_by_the_second_read_is_said() {
         .await;
     })
     .await;
+}
+
+// ---- A crash of the worker ----
+
+/// Runs a fix with the worker in a thread of its own, as in the app. `on_send` crashes it.
+fn crash(start: &Start, on_send: impl Fn(&FakeDesktop, Chord) + Send + 'static) {
+    let ai = FakeAi::default();
+    ai.reply(&["the cat"], Some(Ok(())));
+    let (commands, receiver) = unbounded_channel();
+    let in_use = Arc::new(AtomicBool::new(true));
+    let fake = start.desktop.clone();
+    let setup = Setup {
+        desktop: Box::new(Watched {
+            fake: fake.clone(),
+            on_send: Box::new(move |chord| on_send(&fake, chord)),
+            noted: Noted::default(),
+        }),
+        ai,
+        keys: start.keys.clone(),
+        screen: Recorder {
+            events: Arc::default(),
+            desktop: start.desktop.clone(),
+            noted: Noted::default(),
+        },
+        test_server: false,
+        in_use: in_use.clone(),
+        retry_pause: Duration::ZERO,
+        models: start.models.clone(),
+        library: Box::new(BuiltIns),
+        keeper: Box::new(KeepNothing),
+    };
+    let worker = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(run(setup, receiver));
+    });
+    let _ = commands.send(Command::Shortcut {
+        had_keyboard: false,
+        has_keyboard: false,
+        command: Some(proofread().id),
+    });
+    // The first ones may come before the review is there.
+    for _ in 0..500 {
+        if worker.is_finished() {
+            break;
+        }
+        let _ = commands.send(Command::Accept { had_keyboard: true });
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(worker.join().is_err(), "the worker did not crash");
+    assert!(!in_use.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_crash_in_a_paste_puts_the_clipboard_back() {
+    let start = start();
+    crash(&start, |_, chord| assert!(chord != Chord::Paste));
+    let state = start.desktop.state();
+    assert_eq!(state.text().as_deref(), Some("old"));
+    // The keys may have gone out, and the app reads the clipboard some time after them.
+    assert!(state.now >= Duration::from_millis(600));
+}
+
+#[test]
+fn a_crash_in_a_read_puts_the_clipboard_back() {
+    let start = start();
+    copy_only(&start, 20);
+    crash(&start, |fake, _| {
+        fake.state().write(Contents::text("teh cat"));
+        panic!("a test crashes here");
+    });
+    assert_eq!(start.desktop.state().text().as_deref(), Some("old"));
+}
+
+#[test]
+fn after_a_crash_nothing_newer_is_replaced_and_no_password_goes_back() {
+    let newer = start();
+    crash(&newer, |fake, chord| {
+        if chord == Chord::Paste {
+            fake.state().write(Contents::text("newer"));
+            panic!("a test crashes here");
+        }
+    });
+    assert_eq!(newer.desktop.state().text().as_deref(), Some("newer"));
+
+    let secret = start();
+    secret.desktop.state().clipboard.secret = true;
+    crash(&secret, |_, chord| assert!(chord != Chord::Paste));
+    assert_eq!(secret.desktop.state().text().as_deref(), Some("the cat"));
 }

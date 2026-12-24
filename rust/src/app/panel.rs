@@ -389,9 +389,11 @@ mod tests {
     };
     use slint::{WindowPosition, WindowSize};
 
+    use tokio::sync::mpsc::UnboundedReceiver;
+
     use super::*;
-    use crate::app::APP;
     use crate::app::history::tests::{Clipboard, app as made_app};
+    use crate::app::{APP, STOPPED, notice, watch};
     use crate::core::preferences::Preferences;
     use crate::core::shortcut;
     use crate::store::Kept;
@@ -517,10 +519,13 @@ mod tests {
         window: Rc<Pretend>,
         copied: Clipboard,
         preferences: Arc<Kept<Preferences>>,
+        /// What the worker would get. None: it has crashed.
+        sent: RefCell<Option<UnboundedReceiver<Command>>>,
     }
     impl Drop for Rig {
         fn drop(&mut self) {
             APP.with(|slot| slot.borrow_mut().take());
+            notice::drop_open();
             MADE.with(|all| all.borrow_mut().clear());
         }
     }
@@ -537,7 +542,7 @@ mod tests {
         fn new() -> Rig {
             slint::platform::set_platform(Box::new(NoScreen)).unwrap();
             let copied: Clipboard = Arc::new(Mutex::default());
-            let (app, preferences) = made_app(copied.clone());
+            let (app, preferences, sent) = made_app(copied.clone());
             APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
             drag(&app.panel, |_| DRAGS.set(DRAGS.get() + 1));
             let window = MADE.with(|all| {
@@ -550,6 +555,7 @@ mod tests {
                 window,
                 copied,
                 preferences,
+                sent: RefCell::new(Some(sent)),
             }
         }
 
@@ -920,5 +926,49 @@ mod tests {
         screen::KEYBOARD.set(false);
         rig.working(1);
         assert_ne!(rig.window.size.get(), after);
+    }
+
+    #[test]
+    fn a_crash_of_the_worker_closes_the_panel_and_is_said_once_and_at_each_press() {
+        let rig = Rig::new();
+        rig.working(3);
+        // A command that was waiting when the worker crashed.
+        rig.press();
+        assert!(rig.app.in_use.load(Ordering::SeqCst));
+        rig.sent.take();
+        rig.app.worker_crashed();
+        assert!(rig.app.spot.borrow().at().is_none());
+        assert_eq!(notice::open_text().as_deref(), Some(STOPPED));
+        assert!(!rig.app.in_use.load(Ordering::SeqCst));
+        for _ in 0..2 {
+            notice::drop_open();
+            rig.press();
+            assert_eq!(notice::open_text().as_deref(), Some(STOPPED));
+        }
+    }
+
+    #[test]
+    fn a_press_that_finds_the_crash_first_says_it_and_the_crash_does_not_say_it_again() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.sent.take();
+        rig.press();
+        assert!(rig.app.spot.borrow().at().is_none());
+        assert_eq!(notice::open_text().as_deref(), Some(STOPPED));
+        notice::drop_open();
+        rig.app.worker_crashed();
+        assert_eq!(notice::open_text(), None);
+    }
+
+    #[test]
+    fn only_a_crash_counts_as_one() {
+        for crashes in [false, true] {
+            let told = Cell::new(false);
+            watch(
+                || assert!(!crashes, "a test crashes here"),
+                || told.set(true),
+            );
+            assert_eq!(told.get(), crashes);
+        }
     }
 }

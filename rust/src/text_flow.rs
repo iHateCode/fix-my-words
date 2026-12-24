@@ -3,6 +3,8 @@
 //! - no keys are sent unless the clipboard was saved, or was read and found empty;
 //! - the old clipboard goes back only if nobody else has written to the clipboard since we last did.
 
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 use crate::log;
@@ -61,10 +63,16 @@ fn read_by_copy(desktop: &dyn Desktop, target: Target) -> ReadOutcome {
     if desktop.clipboard_count() != count {
         return untouched(ReadResult::ClipboardUnsafe);
     }
+    let crashed = IfCrashed {
+        desktop,
+        saved: &saved,
+        held: Cell::new(Held::Since(count)),
+    };
     if desktop.send(Chord::Copy) == Sent::None {
         return untouched(nothing_selected());
     }
     if !wait_until(desktop, COPY_LIMIT, || desktop.clipboard_count() != count) {
+        drop(crashed);
         let unanswered = Some(UnansweredCopy { saved, count });
         return untouched(ReadResult::NothingSelected { unanswered });
     }
@@ -110,6 +118,11 @@ pub fn paste(desktop: &dyn Desktop, target: Target, text: &str) -> PasteOutcome 
     }
 
     let before = desktop.clipboard_count();
+    let crashed = IfCrashed {
+        desktop,
+        saved: &saved,
+        held: Cell::new(Held::Since(before)),
+    };
     if let Err(error) = desktop.set_clipboard_text(text, true) {
         // It can fail after the old contents are gone.
         let back = error == SetTextError::Overtaken
@@ -118,6 +131,7 @@ pub fn paste(desktop: &dyn Desktop, target: Target, text: &str) -> PasteOutcome 
         return refused(NotPasted::ClipboardUnsafe, back);
     }
     let mut ours = desktop.clipboard_count();
+    crashed.held.set(Held::Ours(ours));
     if !desktop.is_focused(target) {
         let back = put_back_if_ours(desktop, &saved, ours);
         return refused(NotPasted::TargetChanged, back);
@@ -134,6 +148,7 @@ pub fn paste(desktop: &dyn Desktop, target: Target, text: &str) -> PasteOutcome 
         ours = now;
     }
 
+    crashed.held.set(Held::Sent(ours));
     let result = match desktop.send(Chord::Paste) {
         Sent::None => {
             let back = put_back_if_ours(desktop, &saved, ours);
@@ -143,12 +158,53 @@ pub fn paste(desktop: &dyn Desktop, target: Target, text: &str) -> PasteOutcome 
         Sent::Partly => PasteResult::MayHavePasted,
     };
     desktop.pause(AFTER_PASTE);
-    // A slow app could still paste what is on the clipboard now, so a password never goes back.
-    let secret = matches!(&saved, Saved::Kept { snapshot, .. } if snapshot.secret);
-    let clipboard_back = secret || put_back_if_ours(desktop, &saved, ours);
+    let clipboard_back = put_back_after_paste(desktop, &saved, ours);
     PasteOutcome {
         result,
         clipboard_back,
+    }
+}
+
+/// What may be on the clipboard instead of the person's own. Each holds a count of the clipboard.
+#[derive(Clone, Copy)]
+enum Held {
+    /// Ours, or the answer to our Copy, once the count is no longer this.
+    Since(u64),
+    /// Ours, while the count is this.
+    Ours(u64),
+    /// The same, and Paste may have been sent.
+    Sent(u64),
+}
+
+/// Puts the person's clipboard back if the thread crashes in the middle of a read or a paste.
+struct IfCrashed<'a> {
+    desktop: &'a dyn Desktop,
+    saved: &'a Saved,
+    held: Cell<Held>,
+}
+
+impl Drop for IfCrashed<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let (desktop, saved) = (self.desktop, self.saved);
+        // A second crash that left this function would end the whole app at once.
+        let _ = catch_unwind(AssertUnwindSafe(|| match self.held.get() {
+            Held::Since(count) => {
+                if wait_until(desktop, COPY_LIMIT, || desktop.clipboard_count() != count) {
+                    wait_until_still(desktop);
+                    put_back(desktop, saved);
+                }
+            }
+            Held::Ours(count) => {
+                put_back_if_ours(desktop, saved, count);
+            }
+            Held::Sent(count) => {
+                desktop.pause(AFTER_PASTE);
+                put_back_after_paste(desktop, saved, count);
+            }
+        }));
     }
 }
 
@@ -210,6 +266,12 @@ fn save(desktop: &dyn Desktop) -> Saved {
 /// False only when it was tried and failed.
 fn put_back_if_ours(desktop: &dyn Desktop, saved: &Saved, ours: u64) -> bool {
     desktop.clipboard_count() != ours || put_back(desktop, saved)
+}
+
+/// A slow app could still paste what is on the clipboard now, so a password never goes back.
+fn put_back_after_paste(desktop: &dyn Desktop, saved: &Saved, ours: u64) -> bool {
+    let secret = matches!(saved, Saved::Kept { snapshot, .. } if snapshot.secret);
+    secret || put_back_if_ours(desktop, saved, ours)
 }
 
 fn put_back(desktop: &dyn Desktop, saved: &Saved) -> bool {

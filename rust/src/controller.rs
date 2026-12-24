@@ -310,9 +310,9 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         })
     }
 
-    /// "Nothing was pasted" is open, and the person is typing elsewhere. The first press of the main shortcut
-    /// gives that panel the keyboard, so that Copy can be reached. Only the first, or the shortcut would look
-    /// stuck.
+    /// "Nothing was pasted" is open, and the person is typing elsewhere. The first press of any shortcut gives
+    /// that panel the keyboard, so that Copy can be reached: the result is kept nowhere else. Only the first,
+    /// or the shortcut would look stuck.
     fn bring_forward(&mut self) -> bool {
         match self.open.as_mut().map(|open| &mut open.shown) {
             Some(Shown::NotPasted {
@@ -334,7 +334,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         has_keyboard: bool,
         wanted: Option<CommandId>,
     ) -> Option<FixJob> {
-        if wanted.is_none() && !had_keyboard && !has_keyboard && self.bring_forward() {
+        if !had_keyboard && !has_keyboard && self.bring_forward() {
             return None;
         }
         log::set_run(Some(log::Run::random()));

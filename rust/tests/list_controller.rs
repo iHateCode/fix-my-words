@@ -1238,15 +1238,21 @@ fn focuses(rig: &Rig, from: usize) -> usize {
     rig.count(from, |e| matches!(e, Event::FocusPanel))
 }
 
-/// Test 5: the first press brings the panel forward, the second starts a fix.
+/// Test 5: the first press of any shortcut brings the panel forward, the second starts a fix.
 #[tokio::test(flavor = "current_thread")]
 async fn a_refused_panel_without_the_keyboard_is_brought_forward_once() {
-    for second_had_keyboard in [false, true] {
+    for (first, second, second_had_keyboard) in [
+        (None, None, false),
+        (None, None, true),
+        (Some(reviewed()), None, false),
+        (None, Some(reviewed()), false),
+        (Some(reviewed()), Some(reviewed()), true),
+    ] {
         with(start(), async |rig| {
             rig.refused_panel().await;
             let from = rig.events();
             let before = (rig.reads(), rig.requests());
-            rig.press(None);
+            rig.press(first);
             rig.until("focus", |events| {
                 events[from..]
                     .iter()
@@ -1260,8 +1266,13 @@ async fn a_refused_panel_without_the_keyboard_is_brought_forward_once() {
             assert!((rig.reads(), rig.requests()) == before);
 
             // `had_keyboard` may still be false: the panel only now came forward.
-            rig.press_as(second_had_keyboard, false, None);
-            rig.list(from).await;
+            rig.ok("the cat");
+            rig.press_as(second_had_keyboard, false, second);
+            if second.is_some() {
+                rig.review(from).await;
+            } else {
+                rig.list(from).await;
+            }
             assert!(rig.reads() == before.0 + 1);
             assert!(focuses(rig, from) == 1);
         })
@@ -1271,27 +1282,24 @@ async fn a_refused_panel_without_the_keyboard_is_brought_forward_once() {
 
 /// Test 5.
 #[tokio::test(flavor = "current_thread")]
-async fn a_refused_panel_with_the_keyboard_or_a_commands_own_shortcut_starts_at_once() {
-    for (had, has, command) in [
-        (false, true, None),
-        (true, false, None),
-        (true, true, None),
-        (false, false, Some(reviewed())),
-    ] {
-        with(start(), async |rig| {
-            rig.refused_panel().await;
-            let from = rig.events();
-            rig.ok("the cat");
-            rig.press_as(had, has, command);
-            if command.is_some() {
-                rig.review(from).await;
-            } else {
-                rig.list(from).await;
-            }
-            assert!(focuses(rig, 0) == 0);
-            assert!(rig.reads() == 2);
-        })
-        .await;
+async fn a_refused_panel_with_the_keyboard_starts_at_once() {
+    for command in [None, Some(reviewed())] {
+        for (had, has) in [(false, true), (true, false), (true, true)] {
+            with(start(), async |rig| {
+                rig.refused_panel().await;
+                let from = rig.events();
+                rig.ok("the cat");
+                rig.press_as(had, has, command);
+                if command.is_some() {
+                    rig.review(from).await;
+                } else {
+                    rig.list(from).await;
+                }
+                assert!(focuses(rig, 0) == 0);
+                assert!(rig.reads() == 2);
+            })
+            .await;
+        }
     }
 }
 

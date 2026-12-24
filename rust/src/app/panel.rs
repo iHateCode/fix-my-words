@@ -394,7 +394,7 @@ mod tests {
 
     use super::*;
     use crate::app::history::tests::{Clipboard, app as made_app};
-    use crate::app::{APP, STOPPED, notice, watch};
+    use crate::app::{APP, STOPPED, connect, notice, watch};
     use crate::core::preferences::Preferences;
     use crate::core::shortcut;
     use crate::store::Kept;
@@ -971,5 +971,57 @@ mod tests {
             );
             assert_eq!(told.get(), crashes);
         }
+    }
+
+    /// The button by the mouse, and Return. What the worker does with it is in tests/controller.rs.
+    #[test]
+    fn replace_and_return_both_say_whether_the_panel_kept_the_keyboard() {
+        let rig = Rig::new();
+        connect(&rig.app);
+        for lost in [false, true] {
+            for by_mouse in [false, true] {
+                rig.app.hide();
+                rig.app.in_use.store(false, Ordering::SeqCst);
+                rig.long_review();
+                if lost {
+                    rig.app
+                        .window_event(&winit::event::WindowEvent::Focused(false));
+                }
+                // By now the click has given it the keyboard back.
+                assert!(rig.app.has_keyboard());
+                if by_mouse {
+                    let size = rig.window.size.get();
+                    let position =
+                        LogicalPosition::new(size.width as f32 - 40., size.height as f32 - 26.);
+                    let button = PointerEventButton::Left;
+                    let window = &rig.window.window;
+                    window.dispatch_event(WindowEvent::PointerMoved { position });
+                    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+                } else {
+                    rig.key(Key::Return);
+                }
+                let sent = rig.sent.borrow_mut().as_mut().unwrap().try_recv();
+                let had_keyboard = !lost;
+                assert_eq!(sent, Ok(Command::Accept { had_keyboard }), "{by_mouse}");
+            }
+        }
+    }
+
+    /// In a process of its own, because all tests in this one share a log.
+    #[test]
+    fn a_crash_is_logged_once_in_a_fixed_line() {
+        let crash = "app::panel::tests::a_crash_of_the_worker_closes_the_panel_and_is_said_once_and_at_each_press";
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([crash, "--exact", "--nocapture"])
+            .output()
+            .unwrap();
+        assert!(ran.status.success());
+        let log = String::from_utf8(ran.stderr).unwrap();
+        let lines = log.lines().filter(|line| line.contains("worker"));
+        let ends: Vec<_> = lines
+            .map(|line| line.split(' ').skip(1).collect::<Vec<_>>())
+            .collect();
+        assert_eq!(ends, [["------", "worker.stopped"]], "{log}");
     }
 }

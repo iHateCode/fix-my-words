@@ -9,6 +9,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::core::commands::{CommandId, CommandList, FixCommand, shown_name};
 use crate::core::{endpoint, failure, session};
+use crate::log::{self, Safe, step};
 use crate::platform::Desktop;
 use crate::store::Kept;
 use crate::text_flow;
@@ -318,6 +319,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         if wanted.is_none() && !had_keyboard && !has_keyboard && self.bring_forward() {
             return None;
         }
+        log::set_run(Some(log::Run::random()));
         let previous = self.open.as_ref().map(|open| open.target);
         let put_back = self.settle(had_keyboard);
         // A lost clipboard is said even when this press opens no panel of its own.
@@ -325,6 +327,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         self.setup.screen.hide();
         // With no key, or a key store that cannot be read, Settings says so. Nothing is read.
         let Some(key) = self.key() else {
+            log::event(step::SHORTCUT, &[("no_key", 1)]);
             if let Some(previous) = lost {
                 self.show_lost(previous);
             }
@@ -333,13 +336,25 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         };
         self.setup.desktop.pause(Duration::from_millis(50));
         let Some(target) = self.setup.desktop.front_target() else {
+            log::event(step::SHORTCUT, &[("no_target", 1)]);
             if let Some(previous) = lost {
                 self.show_lost(previous);
             }
             return None;
         };
         let desktop = &*self.setup.desktop;
+        let app = Safe::app(desktop.app_id(target).as_deref());
+        log::event_with(step::SHORTCUT, &[("app", app)], &[]);
         let outcome = text_flow::read_selection(desktop, target);
+        log::event(
+            step::READ,
+            &[match &outcome.result {
+                ReadResult::Text(text) => ("chars", text.chars().count() as i64),
+                ReadResult::NothingSelected { .. } => ("nothing_selected", 1),
+                ReadResult::NoAccess(_) => ("no_access", 1),
+                ReadResult::ClipboardUnsafe => ("clipboard_unsafe", 1),
+            }],
+        );
         let mut open = Open {
             target,
             anchor: desktop.anchor(target),
@@ -450,7 +465,10 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                             command @ (Command::Shortcut { .. }
                             | Command::Dismiss { .. }
                             | Command::Quit { .. }),
-                        ) => return Some(command),
+                        ) => {
+                            log::event(step::END, &[("cancelled", 1)]);
+                            return Some(command);
+                        }
                         Some(Command::Accept { .. } | Command::AcceptInstant { .. }) => {
                             self.setup.in_use.store(false, Ordering::SeqCst);
                         }
@@ -461,6 +479,22 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                 }
             }
         };
+        match &state {
+            PanelState::Review {
+                result,
+                used_backup,
+                ..
+            } => log::event(
+                step::REVIEW,
+                &[
+                    ("chars", result.chars().count() as i64),
+                    ("backup", i64::from(*used_backup)),
+                    ("instant", i64::from(instantly)),
+                ],
+            ),
+            PanelState::NoChanges => log::event(step::END, &[("no_changes", 1)]),
+            _ => {}
+        }
         let shown = match &state {
             PanelState::Review { result, .. } if instantly => {
                 self.instant_results += 1;
@@ -520,6 +554,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         if had_keyboard {
             return self.paste(result);
         }
+        log::event(step::PASTE, &[("lost_keyboard", 1)]);
         open.shown = Shown::NotPasted {
             result: result.clone(),
             brought_forward: false,
@@ -532,6 +567,18 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         let Some(open) = &mut self.open else { return };
         self.setup.screen.hide();
         let outcome = text_flow::paste(&*self.setup.desktop, open.target, &result);
+        log::event(
+            step::PASTE,
+            &[match outcome.result {
+                PasteResult::Pasted => ("pasted", 1),
+                PasteResult::Refused(NotPasted::TargetChanged) => ("target_changed", 1),
+                PasteResult::Refused(NotPasted::LostKeyboard) => ("lost_keyboard", 1),
+                PasteResult::Refused(NotPasted::KeysHeld) => ("keys_held", 1),
+                PasteResult::Refused(NotPasted::KeysRefused) => ("keys_refused", 1),
+                PasteResult::Refused(NotPasted::ClipboardUnsafe) => ("clipboard_unsafe", 1),
+                PasteResult::MayHavePasted => ("may_have_pasted", 1),
+            }],
+        );
         open.clipboard_lost = !outcome.clipboard_back;
         if outcome.result == PasteResult::Pasted {
             open.keep(&*self.setup.keeper, &result);
@@ -572,6 +619,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         // A busy clipboard leaves the panel open, so the person can press Copy again. An ordinary copy: the
         // person asked for it, and expects to find it in a clipboard manager.
         if self.setup.desktop.set_clipboard_text(result, false).is_ok() {
+            log::event(step::REVIEW, &[("copied", 1)]);
             open.keep(&*self.setup.keeper, result);
             let target = open.target;
             self.open = None;
@@ -592,6 +640,13 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         let Some(target) = self.open.as_ref().map(|open| open.target) else {
             return;
         };
+        // Closing the list, a fix that is still working or an error is not a dismissed review.
+        if matches!(
+            self.open.as_ref().map(|open| &open.shown),
+            Some(Shown::Review { .. } | Shown::NotPasted { .. })
+        ) {
+            log::event(step::REVIEW, &[("dismissed", 1)]);
+        }
         let put_back = self.settle(had_keyboard);
         self.setup.screen.hide();
         self.give_back(target, had_keyboard);

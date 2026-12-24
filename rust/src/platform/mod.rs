@@ -7,6 +7,10 @@ use std::time::Duration;
 /// A call that cannot get an answer in time gives the careful answer noted beside it.
 pub trait Desktop: Send {
     fn front_target(&self) -> Option<Target>; // None
+    /// The bundle id of the app that `target` is in, only to be logged through `log::Safe::app`.
+    fn app_id(&self, _target: Target) -> Option<String> {
+        None
+    }
     fn access(&self, target: Target) -> Access; // Blocked
     fn anchor(&self, target: Target) -> Rect; // selection, caret, or else the pointer
     fn read_direct(&self, target: Target) -> DirectRead; // Password if the box gives no answer (800 ms limit), so nothing is copied

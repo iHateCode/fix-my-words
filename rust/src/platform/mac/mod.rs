@@ -5,11 +5,13 @@ mod clipboard;
 mod files;
 mod icon;
 mod keys;
+mod start;
 mod text;
 mod window;
 
 pub use files::*;
 pub use icon::*;
+pub use start::*;
 pub use window::*;
 
 use std::sync::mpsc;
@@ -41,6 +43,9 @@ struct MacDesktop {
 impl Desktop for MacDesktop {
     fn front_target(&self) -> Option<Target> {
         autoreleasepool(|_| self.boxes.front())
+    }
+    fn app_id(&self, target: Target) -> Option<String> {
+        autoreleasepool(|_| self.boxes.app_id(target))
     }
     fn access(&self, target: Target) -> Access {
         self.boxes.access(target)

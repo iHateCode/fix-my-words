@@ -1,0 +1,64 @@
+import { FormButton, Label, Look } from "form.slint";
+
+// The first-start window that explains the Mac's permission: `PermissionView` of the Mac app. Made only when
+// the permission is missing, and dropped when it closes. Cmd+W and Esc close it.
+export component PermissionWindow inherits Window {
+    // The button "Open System Settings", also pressed by Return.
+    callback open-system-settings();
+    // Esc or Cmd+W.
+    callback dismissed();
+    // The name under which macOS lists the running app.
+    in property <string> app-name: "Fix My Words";
+
+    title: "Fix My Words";
+    // The title bar on Windows. A Mac window shows none.
+    icon: @image-url("../assets/window-icon.png");
+    background: Look.window;
+    default-font-size: 13px;
+    preferred-width: 440px;
+    min-width: 440px;
+    max-width: 440px;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        // Cmd+W on the Mac: Slint calls the Command key Control.
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape || ((event.text == "w" || event.text == "W") && event.modifiers.control) {
+                root.dismissed();
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.open-system-settings();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            alignment: start;
+            Label {
+                text: "Fix My Words needs Accessibility permission";
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            Label {
+                text: "It uses Accessibility to read the text you select, to check that you are still in the same text box, and to paste the fixed text back. Nothing is read until you press the shortcut.";
+                wrap: word-wrap;
+            }
+            Label {
+                text: "Turn on " + root.app-name + " in System Settings → Privacy & Security → Accessibility. This window closes by itself once it's on.";
+                color: Look.faint;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                FormButton {
+                    text: "Open System Settings";
+                    primary: true;
+                    clicked => { root.open-system-settings(); }
+                }
+            }
+        }
+    }
+}

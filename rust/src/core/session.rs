@@ -1,6 +1,9 @@
 //! Runs one proofreading session with quiet-retry and backup-model fallback rules.
 
+use std::time::Instant;
+
 use crate::core::{diff, failure, prompt};
+use crate::log::{self, Safe, step};
 use crate::types::{Ai, AiError, Ask, FixJob, PanelState};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,6 +26,39 @@ fn next_action(error: &AiError) -> Next {
     }
 }
 
+fn kind(error: &AiError) -> (&'static str, i64) {
+    match error {
+        AiError::NoKey => ("no_key", 1),
+        AiError::Unauthorized => ("unauthorized", 1),
+        AiError::OutOfCredit => ("out_of_credit", 1),
+        AiError::BadRequest(_) => ("bad_request", 1),
+        AiError::Blocked(_) => ("blocked", 1),
+        AiError::RateLimited => ("rate_limited", 1),
+        AiError::Server(code) => ("server", i64::from(*code)),
+        AiError::TimedOut => ("timed_out", 1),
+        AiError::Network => ("network", 1),
+        AiError::EmptyAnswer => ("empty_answer", 1),
+        AiError::Incomplete => ("incomplete", 1),
+        AiError::BadResponse => ("bad_response", 1),
+    }
+}
+
+/// The thinking level as a fixed name. The saved one is a free text, so it is never printed itself.
+fn thinking(level: Option<&str>) -> (&'static str, i64) {
+    let name = match level {
+        None => "thinking_not_sent",
+        Some("max") => "thinking_max",
+        Some("xhigh") => "thinking_xhigh",
+        Some("high") => "thinking_high",
+        Some("medium") => "thinking_medium",
+        Some("low") => "thinking_low",
+        Some("minimal") => "thinking_minimal",
+        Some("none") => "thinking_off",
+        Some(_) => "thinking_custom",
+    };
+    (name, 1)
+}
+
 /// Runs one fix to its end. `on_partial` gets the whole answer so far, and "" when an attempt starts.
 /// Returns `Review`, `NoChanges` or `Failed`, never another state. Dropping the future cancels it.
 pub async fn run(ai: &impl Ai, job: &FixJob, on_partial: &mut dyn FnMut(&str)) -> PanelState {
@@ -40,12 +76,31 @@ pub async fn run(ai: &impl Ai, job: &FixJob, on_partial: &mut dyn FnMut(&str)) -
             instruction: &job.instruction,
             model,
         };
+        log::event_with(
+            step::REQUEST,
+            &[("model", Safe::model(&model.id))],
+            &[
+                thinking(model.effort.as_deref()),
+                ("chars", edges.core.chars().count() as i64),
+                ("backup", i64::from(using_backup)),
+            ],
+        );
+        let sent = Instant::now();
+        let elapsed = || ("ms", sent.elapsed().as_millis() as i64);
         let outcome = ai
             .fix(ask, &mut |piece| {
+                if answer.is_empty() {
+                    log::event(step::FIRST_TEXT, &[elapsed()]);
+                }
                 answer.push_str(piece);
                 on_partial(&answer);
             })
             .await;
+        match &outcome {
+            Ok(()) => log::event(step::END, &[elapsed()]),
+            // The kind only: a server's words can quote the text.
+            Err(error) => log::event(step::FAILURE, &[kind(error), elapsed()]),
+        }
 
         match outcome {
             Ok(()) => {

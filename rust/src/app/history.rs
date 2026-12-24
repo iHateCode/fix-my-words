@@ -77,7 +77,7 @@ mod tests {
 
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
-    use crate::app::{APP, close_together, commands};
+    use crate::app::{APP, close_together, commands, start};
     use crate::controller::Keeper;
     use crate::core::resources;
     use crate::history::HistorySwitch;
@@ -111,6 +111,15 @@ mod tests {
             HistorySwitch::new(history.clone(), preferences),
         );
         close_together(&settings, commands_tab.clone(), history_switch.clone());
+        // A made-up system: this test never asks the real one for anything.
+        let start = start::Start::new(
+            Rc::new(start::tests::Made::default()),
+            settings.window(),
+            None,
+            Arc::new(Mutex::new(resources::models())),
+            true,
+            Arc::default(),
+        );
         let panel = PanelWindow::new().unwrap();
         let list = ListScreen::new(&panel, |_| {});
         Rc::new(App {
@@ -118,6 +127,7 @@ mod tests {
             list,
             settings,
             commands_tab,
+            start,
             about: AboutWindow::new().unwrap(),
             history,
             history_switch,

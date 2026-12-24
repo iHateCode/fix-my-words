@@ -6,6 +6,7 @@ pub mod keyboard;
 mod notice;
 mod panel;
 mod shortcuts;
+mod start;
 mod tray;
 
 use std::cell::{Cell, RefCell};
@@ -46,6 +47,7 @@ struct App {
     settings: Rc<SettingsScreen<SystemKeyStore>>,
     commands_tab: Rc<CommandsScreen>,
     about: AboutWindow,
+    start: start::Start,
     history: Arc<History>,
     history_switch: Rc<SwitchScreen>,
     history_window: RefCell<Option<history::Open>>,
@@ -151,6 +153,7 @@ impl App {
     }
 
     fn open_settings(&self) {
+        self.start.refresh();
         self.history_switch.refresh();
         self.settings.open();
         bring_up(self.settings.window());
@@ -272,6 +275,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
     let store = Arc::new(store);
+    if let Some(folder) = store.folder() {
+        log::write_to(folder);
+    }
     let preferences = Arc::new(Kept::open(store.clone()));
     let commands_file = Arc::new(Kept::<CommandList>::open(store.clone()));
     let history = Arc::new(History::open(store.clone(), preferences.clone()));
@@ -303,6 +309,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         preferences.clone(),
         folder,
     );
+    let history_on = crate::history::AVAILABLE && preferences.get().keep_history;
     let history_switch = SwitchScreen::new(
         settings.window(),
         HistorySwitch::new(history.clone(), preferences),
@@ -312,6 +319,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
     let panel = platform::as_panel(PanelWindow::new)?;
+    let start = start::Start::new(
+        platform::start_system().into(),
+        settings.window(),
+        store.folder().map(Path::to_path_buf),
+        models.clone(),
+        test_server,
+        in_use.clone(),
+    );
+    let about = AboutWindow::new()?;
+    about.set_version(env!("CARGO_PKG_VERSION").into());
     let list = ListScreen::new(&panel, |id| {
         if let Some(app) = app() {
             app.send(Command::Pick(id));
@@ -322,10 +339,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         list,
         settings,
         commands_tab,
-        about: AboutWindow::new()?,
         history: history.clone(),
         history_switch,
         history_window: RefCell::new(None),
+        about,
+        start,
         commands,
         in_use: in_use.clone(),
         at: RefCell::new(None),
@@ -345,6 +363,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     connect(&app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
+    let key_missing = start::log_start(history_on, || !test_server && !start::key_stored());
+
     // Kept until the end: dropping it gives the shortcut back.
     let shortcut = shortcuts::register_shortcut();
     if shortcut.is_err() {
@@ -353,6 +373,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         app.settings.show_shortcut_problem(
             "The shortcut is already taken by another program, so it does nothing.",
         );
+        start::focus_settings_later();
     }
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -376,6 +397,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             runtime.block_on(controller::run(setup, receiver));
         })?;
 
+    app.ask_for_permission(key_missing);
+
     // Last, so that it is in front.
     if !problem.is_empty() && notice::show(&problem, || {}).is_err() {
         log::event("notice_not_shown", &[]);
@@ -386,6 +409,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Again, for what was typed while the worker finished.
     app.commands_tab.save_now();
     drop(worker);
+    log::event(log::step::EXIT, &[]);
+    app.start.drop_open();
     notice::drop_open();
     APP.with(|slot| slot.borrow_mut().take());
     Ok(())

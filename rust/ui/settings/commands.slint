@@ -320,6 +320,13 @@ export component CommandsPage inherits VerticalLayout {
                         clicked => { root.export(); }
                     }
                 }
+                // Says why the page is off.
+                if root.picking: Label {
+                    text: "Choose a file in the open dialog to continue.";
+                    color: Look.faint;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
                 HorizontalLayout {
                     alignment: end;
                     BarButton {

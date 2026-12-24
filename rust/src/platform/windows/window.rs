@@ -212,6 +212,15 @@ pub fn show_over_full_screen(_window: &slint::Window) {}
 /// Windows draws the corners and the shadow itself.
 pub fn refresh_shadow(_window: &slint::Window) {}
 
+/// Lets Windows move the window until the button is let go. Call it while the press is handled.
+pub fn drag_window(window: &slint::Window) {
+    window.with_winit_window(|window| {
+        if window.drag_window().is_err() {
+            crate::log::event("panel_drag_failed", &[]);
+        }
+    });
+}
+
 /// Only the Mac needs to know: Windows holds our loop while the person drags a window.
 pub fn mouse_is_down() -> bool {
     false

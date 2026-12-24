@@ -8,8 +8,6 @@ use std::time::Duration;
 use fix_my_words_poc::changes::PanelText;
 use fix_my_words_poc::core::diff;
 use fix_my_words_poc::ui::{PanelKind, PanelWindow};
-use i_slint_core::InternalToken;
-use i_slint_core::window::WindowAdapterInternal;
 use slint::platform::software_renderer::{RepaintBufferType, SoftwareRenderer};
 use slint::platform::{Key, Platform, PointerEventButton, Renderer, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel};
@@ -23,7 +21,6 @@ thread_local! {
 struct Pretend {
     window: Window,
     renderer: SoftwareRenderer,
-    drags: Cell<usize>,
     redraw: Cell<bool>,
 }
 impl WindowAdapter for Pretend {
@@ -39,14 +36,6 @@ impl WindowAdapter for Pretend {
     fn request_redraw(&self) {
         self.redraw.set(true);
     }
-    fn internal(&self, _: InternalToken) -> Option<&dyn WindowAdapterInternal> {
-        Some(self)
-    }
-}
-impl WindowAdapterInternal for Pretend {
-    fn start_window_move(&self) {
-        self.drags.set(self.drags.get() + 1);
-    }
 }
 
 struct Memory;
@@ -55,7 +44,6 @@ impl Platform for Memory {
         let made = Rc::new_cyclic(|this: &Weak<Pretend>| Pretend {
             window: Window::new(this.clone()),
             renderer: SoftwareRenderer::new_with_repaint_buffer_type(RepaintBufferType::NewBuffer),
-            drags: Cell::new(0),
             redraw: Cell::new(false),
         });
         MADE.with(|slot| *slot.borrow_mut() = Some(made.clone()));
@@ -75,6 +63,7 @@ struct Rig {
     window: Rc<Pretend>,
     parts: Rc<RefCell<Vec<String>>>,
     seen: Rc<RefCell<Vec<&'static str>>>,
+    drags: Rc<Cell<usize>>,
 }
 
 impl Rig {
@@ -91,6 +80,9 @@ impl Rig {
             let seen = seen.clone();
             move || seen.borrow_mut().push(what)
         };
+        let drags: Rc<Cell<usize>> = Rc::default();
+        let count = drags.clone();
+        panel.on_drag(move || count.set(count.get() + 1));
         panel.on_copy(note("copy"));
         panel.on_replace(note("replace"));
         panel.on_dismiss(note("dismiss"));
@@ -108,6 +100,7 @@ impl Rig {
             window,
             parts,
             seen,
+            drags,
         };
         rig.turn(1);
         rig
@@ -186,6 +179,26 @@ impl Rig {
         self.turn(1);
     }
 
+    /// Presses the mouse, holds it still for a second, and only then selects.
+    fn slow_drag(&self, from: (f32, f32), to: (f32, f32)) {
+        let window = &self.window.window;
+        let at = |(x, y)| LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(from) });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: at(from),
+            button,
+        });
+        self.turn(100);
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(to) });
+        self.turn(100);
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: at(to),
+            button,
+        });
+        self.turn(1);
+    }
+
     fn take_seen(&self) -> Vec<&'static str> {
         self.seen.take()
     }
@@ -199,7 +212,7 @@ fn a_mouse_selects_in_a_box_and_drags_the_panel_by_its_header_and_edges() {
     let rig = Rig::new();
     rig.review();
     rig.drag((16., LINE), (120., LINE));
-    assert_eq!(rig.window.drags.get(), 0, "a text box moved the panel");
+    assert_eq!(rig.drags.get(), 0, "a text box moved the panel");
     rig.command_c();
     let parts = rig.parts.take();
     assert_eq!(parts.len(), 1);
@@ -207,15 +220,50 @@ fn a_mouse_selects_in_a_box_and_drags_the_panel_by_its_header_and_edges() {
     assert!(rig.take_seen().is_empty());
 
     for (count, from) in [(1, (200., 20.)), (2, (5., 60.)), (3, (300., LINE + 40.))] {
-        // Downwards: a drag that enters a text box within its first 8 points does not start.
-        rig.drag(from, (from.0, from.1 + 30.));
-        assert_eq!(rig.window.drags.get(), count, "from {from:?}");
+        rig.drag(from, (from.0 + 40., from.1 + 5.));
+        assert_eq!(rig.drags.get(), count, "from {from:?}");
     }
-    // A click on the header, and one on the close button.
-    rig.drag((200., 20.), (200., 20.));
-    assert_eq!(rig.window.drags.get(), 3);
+    // The close button does not move the panel.
     rig.drag((818., 22.), (818., 22.));
+    assert_eq!(rig.drags.get(), 3);
     assert_eq!(rig.take_seen(), ["dismiss"]);
+}
+
+#[test]
+fn command_c_copies_the_last_selection_also_after_a_slow_press() {
+    let rig = Rig::new();
+    rig.review();
+    rig.slow_drag((16., LINE), (120., LINE));
+    rig.command_c();
+    let parts = rig.parts.take();
+    assert_eq!(parts.len(), 1);
+    assert!(parts[0].contains("hashave"), "{parts:?}");
+    // In "New version", quickly.
+    rig.drag((430., LINE), (530., LINE));
+    rig.command_c();
+    let parts = rig.parts.take();
+    assert_eq!(parts.len(), 1);
+    assert!(NEW.contains(&parts[0]), "{parts:?}");
+}
+
+#[test]
+fn a_click_beside_the_text_ends_the_selection() {
+    let rig = Rig::new();
+    rig.review();
+    // The header, the margin, a label, and the space under the text.
+    for beside in [(200., 20.), (5., 60.), (30., 48.), (300., LINE + 40.)] {
+        for select in [
+            PanelWindow::invoke_select_changes as fn(&PanelWindow, i32, i32),
+            PanelWindow::invoke_select_body,
+        ] {
+            select(&rig.panel, 0, 5);
+            rig.turn(1);
+            rig.drag(beside, beside);
+            rig.command_c();
+            assert_eq!(rig.take_seen(), ["copy"], "{beside:?}");
+            assert!(rig.parts.take().is_empty());
+        }
+    }
 }
 
 #[test]
@@ -225,7 +273,7 @@ fn the_lists_header_drags_too() {
     rig.panel.set_wanted_width(280.);
     rig.turn(1);
     rig.drag((100., 18.), (140., 25.));
-    assert_eq!(rig.window.drags.get(), 1);
+    assert_eq!(rig.drags.get(), 1);
 }
 
 #[test]

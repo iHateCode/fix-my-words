@@ -72,6 +72,13 @@ component TextBox inherits Rectangle {
                 selection-background-color: Look.accent;
                 selection-foreground-color: Look.on-accent;
                 accessible-role: none;
+                // Slint ends the selection of a box only when the box loses the keyboard. So a box with a
+                // selection must have it, also when it went back in the middle of a slow press.
+                changed has-selection => {
+                    if self.has-selection && !self.has-focus {
+                        self.focus();
+                    }
+                }
                 // Selecting past the edge scrolls.
                 cursor-position-changed(at) => {
                     view.content-y = min(0px, clamp(view.content-y, -at.y, root.height - at.y - 16px));
@@ -148,6 +155,8 @@ export component PanelWindow inherits Window {
     callback copy();
     callback dismiss();
     callback act();
+    // The mouse went down beside the text and the buttons: from here on it moves the panel.
+    callback drag();
     // The content needs another height, for example because a search left fewer rows.
     callback resized();
     // Cmd+C, before a text box sees it: the text of the box with a selection, and the two ends of the
@@ -252,7 +261,16 @@ export component PanelWindow inherits Window {
         }
 
         // Behind everything, so a drag starts on the header or an empty edge, never in a text or on a button.
-        WindowMoveArea {}
+        // Not a WindowMoveArea: that waits for 8 points of movement, and macOS wants the press itself.
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    // A click beside the text ends its selection.
+                    root.take-keys();
+                    root.drag();
+                }
+            }
+        }
 
         list := CommandList {
             visible: root.kind == PanelKind.list;

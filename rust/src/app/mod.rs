@@ -338,6 +338,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let text = panel::text(&panel, platform::desktop(), in_use.clone());
+    panel::drag(&panel, platform::drag_window);
     let app = Rc::new(App {
         panel,
         list,

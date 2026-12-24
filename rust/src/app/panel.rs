@@ -45,6 +45,31 @@ pub(super) fn text(
     })
 }
 
+/// Lets the person drag the panel. `start` tells the system that the mouse button went down for it; the
+/// system then moves the window by itself.
+pub(super) fn drag(panel: &PanelWindow, start: impl Fn(&slint::Window) + 'static) {
+    let weak = panel.as_weak();
+    panel.on_drag(move || {
+        let Some(panel) = weak.upgrade() else {
+            return;
+        };
+        start(panel.window());
+        // macOS may keep the release of the button to itself. The next click would then be taken for a part
+        // of this press. A second release does nothing.
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            if let Some(panel) = weak.upgrade() {
+                panel
+                    .window()
+                    .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+                        position: slint::LogicalPosition::default(),
+                        button: slint::platform::PointerEventButton::Left,
+                    });
+            }
+        });
+    });
+}
+
 impl App {
     pub(super) fn had_keyboard(&self) -> bool {
         self.keyboard.kept(self.has_keyboard())
@@ -351,8 +376,12 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use slint::platform::software_renderer::SoftwareRenderer;
-    use slint::platform::{Key, Platform, Renderer, WindowAdapter, WindowEvent};
-    use slint::{PhysicalPosition, PhysicalSize, PlatformError, SharedString, Window};
+    use slint::platform::{
+        Key, Platform, PointerEventButton, Renderer, WindowAdapter, WindowEvent,
+    };
+    use slint::{
+        LogicalPosition, PhysicalPosition, PhysicalSize, PlatformError, SharedString, Window,
+    };
     use slint::{WindowPosition, WindowSize};
 
     use super::*;
@@ -426,6 +455,8 @@ mod tests {
         }
     }
 
+    thread_local!(static DRAGS: Cell<usize> = const { Cell::new(0) });
+
     struct Rig {
         app: Rc<App>,
         window: Rc<Pretend>,
@@ -453,6 +484,7 @@ mod tests {
             let copied: Clipboard = Arc::new(Mutex::default());
             let app = made_app(copied.clone());
             APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+            drag(&app.panel, |_| DRAGS.set(DRAGS.get() + 1));
             let window = MADE.with(|all| {
                 let all = all.borrow();
                 let panel = |made: &&Rc<Pretend>| std::ptr::eq(app.panel.window(), &made.window);
@@ -708,5 +740,29 @@ mod tests {
         rig.long_review();
         rig.command_c();
         assert_eq!(*rig.copied.lock().unwrap(), [("the".into(), false)]);
+    }
+
+    /// macOS moves the window itself, and may never say that the button was let go.
+    #[test]
+    fn a_drag_starts_at_the_press_and_the_next_click_works_without_a_release() {
+        let rig = Rig::new();
+        let asked = rig.asked();
+        rig.working(3);
+        let window = &rig.window.window;
+        let button = PointerEventButton::Left;
+        let press = |x, y| {
+            let position = LogicalPosition::new(x, y);
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            position
+        };
+        press(200., 20.);
+        assert_eq!(DRAGS.get(), 1);
+        rig.turn();
+        // The close button.
+        let position = press(418., 22.);
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(DRAGS.get(), 1);
+        assert_eq!(asked.take(), ["dismiss"]);
     }
 }

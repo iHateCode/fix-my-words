@@ -135,6 +135,16 @@ pub fn refresh_shadow(window: &slint::Window) {
     });
 }
 
+/// Hands the window to the window server, which moves it until the button is let go. Call it while the press
+/// of the mouse button is handled: AppKit wants that event, and winit passes on the current one.
+pub fn drag_window(window: &slint::Window) {
+    window.with_winit_window(|window| {
+        if window.drag_window().is_err() {
+            crate::log::event("panel_drag_failed", &[]);
+        }
+    });
+}
+
 /// Whether the left mouse button is held, in any app.
 pub fn mouse_is_down() -> bool {
     NSEvent::pressedMouseButtons() & 1 != 0

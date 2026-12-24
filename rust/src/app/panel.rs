@@ -286,7 +286,8 @@ impl App {
             }
             PanelState::ClipboardUnsafe => {
                 message =
-                    "Your clipboard couldn't be saved, so nothing was copied. Try again.".into();
+                    "Your clipboard couldn't be saved, so nothing was copied. Copy something small, then try again."
+                        .into();
                 closes_after = two_seconds;
             }
             PanelState::Closed => closes_after = two_seconds,

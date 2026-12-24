@@ -70,17 +70,18 @@ impl App {
 pub(super) mod tests {
     use std::cell::{Cell, RefCell};
     use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     use global_hotkey::hotkey::HotKey;
     use slint::platform::WindowEvent;
     use slint::{Model, Timer};
-    use tokio::sync::mpsc::unbounded_channel;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
-    use crate::app::{APP, close_together, commands, panel, start, tray};
-    use crate::controller::Keeper;
+    use crate::app::{APP, close_together, commands, notice, panel, start, tray};
+    use crate::controller::{Command, Keeper};
     use crate::core::preferences::Preferences;
     use crate::core::resources;
     use crate::history::HistorySwitch;
@@ -155,9 +156,12 @@ pub(super) mod tests {
         fn unregister(&mut self, _: HotKey) {}
     }
 
-    /// The app without its tray and worker, over a new folder, and its settings file. The saved key is never
+    /// The app without its tray and worker, over a new folder, its settings file, and the commands that the
+    /// worker would get: without them the worker counts as crashed. The saved key is never
     /// read: that happens when Settings opens, and it is not opened here.
-    pub fn app(clipboard: Clipboard) -> (Rc<App>, Arc<Kept<Preferences>>) {
+    pub fn app(
+        clipboard: Clipboard,
+    ) -> (Rc<App>, Arc<Kept<Preferences>>, UnboundedReceiver<Command>) {
         let folder = std::env::temp_dir().join(format!("fmw-app-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::open(Some(folder)).unwrap());
         let preferences = Arc::new(Kept::open(store.clone()));
@@ -201,7 +205,9 @@ pub(super) mod tests {
         let panel = PanelWindow::new().unwrap();
         let list = ListScreen::new(&panel, |_| {});
         let in_use: Arc<AtomicBool> = Arc::default();
-        let text = panel::text(&panel, Box::new(OnlyClipboard(clipboard)), in_use.clone());
+        let (commands, sent) = unbounded_channel();
+        let desktop = Box::new(OnlyClipboard(clipboard));
+        let text = panel::text(&panel, desktop, in_use.clone(), commands.clone());
         let app = App {
             panel,
             list,
@@ -213,8 +219,9 @@ pub(super) mod tests {
             history,
             history_switch,
             history_window: RefCell::new(None),
-            commands: unbounded_channel().0,
+            commands,
             in_use,
+            stopped: Cell::new(false),
             text,
             spot: RefCell::default(),
             anchor: Cell::new(Rect {
@@ -229,7 +236,7 @@ pub(super) mod tests {
             settle_timer: Timer::default(),
             quit_timer: Timer::default(),
         };
-        (Rc::new(app), shortcut_preferences)
+        (Rc::new(app), shortcut_preferences, sent)
     }
 
     /// Runs what was left for the event loop.
@@ -250,7 +257,7 @@ pub(super) mod tests {
     #[test]
     fn the_windows_in_the_running_app() {
         i_slint_backend_testing::init_integration_test_with_mock_time();
-        let (app, _) = app(Arc::default());
+        let (app, _, sent) = app(Arc::default());
         APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
         // A fix made while the window is open appears in it, and opening again keeps the window.
@@ -312,6 +319,24 @@ pub(super) mod tests {
         app.quit();
         assert!(!window.get_shortcut_recording(), "quit");
 
+        // If the worker crashes before it gets to Quit, the app ends at once and says nothing.
+        assert!(app.quit_timer.running());
+        drop(sent);
+        app.worker_crashed();
+        let late = Arc::new(AtomicBool::new(false));
+        let set_late = late.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(5));
+            set_late.store(true, Ordering::SeqCst);
+            let _ = slint::quit_event_loop();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+        assert!(
+            !late.load(Ordering::SeqCst),
+            "the crash did not end the loop"
+        );
+        assert_eq!(notice::open_text(), None);
+
         // A change on the Commands tab reaches the shortcuts: the recording command is deleted.
         window.invoke_command_picked(0);
         window.invoke_shortcut_record(true);
@@ -327,6 +352,24 @@ pub(super) mod tests {
         assert!(app.shortcuts.paused());
         tray.invoke_pause_toggled(false);
         assert!(!app.shortcuts.paused());
+
+        // A clipboard that cannot be saved: the refusal says what helps.
+        let anchor = Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        };
+        let refusal = PanelUpdate {
+            state: PanelState::ClipboardUnsafe,
+            clipboard_lost: false,
+            title: String::new(),
+        };
+        app.show(refusal, anchor, false);
+        assert_eq!(
+            app.panel.get_message(),
+            "Your clipboard couldn't be saved, so nothing was copied. Copy something small, then try again."
+        );
 
         APP.with(|slot| slot.borrow_mut().take());
     }

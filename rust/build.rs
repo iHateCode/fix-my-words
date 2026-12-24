@@ -1,4 +1,8 @@
+#[path = "build_version.rs"]
+mod build_version;
+
 fn main() {
+    version();
     // tests/settings_window.rs finds buttons by their labels, which needs Slint's debug information.
     let debug = std::env::var("PROFILE").is_ok_and(|profile| profile == "debug");
     let config = slint_build::CompilerConfiguration::new().with_debug_info(debug);
@@ -6,6 +10,43 @@ fn main() {
     slint_build::compile_with_config("ui/app.slint", config)
         .expect("the .slint files must compile");
     exe_icon();
+}
+
+/// Sets `FMW_VERSION` and `FMW_BUILD_NUMBER`, and says when to read them again.
+fn version() {
+    let here = std::path::Path::new(".");
+    // What goes into the app.
+    let sources = [
+        "assets",
+        "build.rs",
+        "build_version.rs",
+        "Cargo.lock",
+        "Cargo.toml",
+        "patches",
+        "src",
+        "ui",
+        "../shared",
+    ];
+    let (version, number) = build_version::read(here, env!("CARGO_PKG_VERSION"), &sources);
+    println!("cargo:rustc-env=FMW_VERSION={version}");
+    println!("cargo:rustc-env=FMW_BUILD_NUMBER={number}");
+    // A commit or a switch of branch, and a change to the sources.
+    let git = |name: &str| build_version::git(here, &["rev-parse", "--git-path", name]);
+    let branch = build_version::git(here, &["symbolic-ref", "-q", "HEAD"]);
+    let inside = [
+        "HEAD",
+        "index",
+        "packed-refs",
+        branch.as_deref().unwrap_or("HEAD"),
+    ]
+    .into_iter()
+    .filter_map(git);
+    for path in inside.chain(sources.map(String::from)) {
+        // A path that is not there would make every build read the version again.
+        if std::path::Path::new(&path).exists() {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    }
 }
 
 /// Puts `assets/FixMyWords.ico` into the Windows `.exe`. The Microsoft linker takes a compiled resource

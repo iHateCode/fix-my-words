@@ -46,7 +46,7 @@ impl Start {
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             diagnostics::text(&Facts {
-                version: env!("CARGO_PKG_VERSION"),
+                version: crate::VERSION,
                 os: &os.os_version(),
                 processor: std::env::consts::ARCH,
                 models: &models,

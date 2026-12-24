@@ -283,7 +283,7 @@ fn the_controls_of_the_general_tab_are_there_and_work() {
     let rig = one();
     let general = general(&rig);
     let window = &general.window;
-    let note = "Clipboard managers may record text copied from apps that Fix My Words can't read directly.";
+    let note = "Clipboard managers may record text copied from apps that Fix My Words can't read directly. Clipboard items over 50 MB can't be restored: with a large picture or text there, nothing is copied or pasted.";
     assert!(
         ElementHandle::find_by_accessible_label(window, note)
             .next()

@@ -39,6 +39,12 @@ pub enum Command {
     Copy {
         had_keyboard: bool,
     },
+    /// The person has copied a selected part of the panel.
+    PartCopied,
+    /// A refused panel has been open for two seconds: time to look for a late answer to our own Copy.
+    LookForLateCopy {
+        had_keyboard: bool,
+    },
     Retry,
     Dismiss {
         had_keyboard: bool,
@@ -141,9 +147,9 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
                     next = worker.fix(job, &mut commands).await;
                 }
             }
-            Command::Accept { .. } => {
+            Command::Accept { had_keyboard } => {
                 let _free = Free(worker.setup.in_use.clone());
-                worker.accept();
+                worker.accept(had_keyboard);
             }
             Command::Pick(id) => {
                 if let Some(job) = worker.pick(id) {
@@ -158,6 +164,13 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
                 worker.accept_instant(number, had_keyboard);
             }
             Command::Copy { had_keyboard } => worker.copy(had_keyboard),
+            Command::PartCopied => {
+                worker.late_copy();
+            }
+            Command::LookForLateCopy { had_keyboard } => {
+                let _free = Free(worker.setup.in_use.clone());
+                worker.look_for_late_copy(had_keyboard);
+            }
             Command::Retry => {
                 if let Some(job) = worker.retry_job() {
                     next = worker.fix(job, &mut commands).await;
@@ -179,6 +192,18 @@ struct Free(Arc<AtomicBool>);
 impl Drop for Free {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// For the log.
+fn why_name(why: NotPasted) -> &'static str {
+    match why {
+        NotPasted::TargetChanged => "target_changed",
+        NotPasted::LostKeyboard => "lost_keyboard",
+        NotPasted::SelectionChanged => "selection_changed",
+        NotPasted::KeysHeld => "keys_held",
+        NotPasted::KeysRefused => "keys_refused",
+        NotPasted::ClipboardUnsafe => "clipboard_unsafe",
     }
 }
 
@@ -212,6 +237,9 @@ enum Shown {
         result: String,
         /// The shortcut has already given this panel the keyboard once.
         brought_forward: bool,
+        /// Of the second read, if its Copy was the reason. Looked at once, two seconds after the refusal, and
+        /// never when the panel closes: by then the person may have copied something. It may hold a password.
+        unanswered: Option<UnansweredCopy>,
     },
     /// A failure with a button.
     Failed,
@@ -266,6 +294,27 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         }
     }
 
+    /// Takes the unanswered Copy out of a refused panel, so that it is forgotten.
+    fn late_copy(&mut self) -> Option<UnansweredCopy> {
+        match &mut self.open.as_mut()?.shown {
+            Shown::NotPasted { unanswered, .. } => unanswered.take(),
+            _ => None,
+        }
+    }
+
+    fn look_for_late_copy(&mut self, had_keyboard: bool) {
+        let Some(copy) = self.late_copy() else { return };
+        if text_flow::settle_unanswered(&*self.setup.desktop, copy, had_keyboard) {
+            return;
+        }
+        let Some(open) = &mut self.open else { return };
+        open.clipboard_lost = true;
+        if let Shown::NotPasted { result, .. } = &open.shown {
+            let (result, why) = (result.clone(), NotPasted::SelectionChanged);
+            self.show(PanelState::NotPasted { result, why }, false);
+        }
+    }
+
     fn key(&self) -> Option<ApiKey> {
         if self.setup.test_server {
             ApiKey::new(endpoint::STUB_KEY)
@@ -292,15 +341,19 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         })
     }
 
-    /// "Nothing was pasted" is open, and the person is typing elsewhere. The first press of the main shortcut
-    /// gives that panel the keyboard, so that Copy can be reached. Only the first, or the shortcut would look
-    /// stuck.
+    /// "Nothing was pasted" is open, and the person is typing elsewhere. The first press of any shortcut gives
+    /// that panel the keyboard, so that Copy can be reached: the result is kept nowhere else. Only the first,
+    /// or the shortcut would look stuck.
     fn bring_forward(&mut self) -> bool {
         match self.open.as_mut().map(|open| &mut open.shown) {
             Some(Shown::NotPasted {
-                brought_forward, ..
+                brought_forward,
+                unanswered,
+                ..
             }) if !*brought_forward => {
                 *brought_forward = true;
+                // The panel has lost the keyboard, so a change of the clipboard may be the person's own.
+                *unanswered = None;
                 self.setup.screen.focus_panel();
                 true
             }
@@ -316,7 +369,7 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         has_keyboard: bool,
         wanted: Option<CommandId>,
     ) -> Option<FixJob> {
-        if wanted.is_none() && !had_keyboard && !has_keyboard && self.bring_forward() {
+        if !had_keyboard && !has_keyboard && self.bring_forward() {
             return None;
         }
         log::set_run(Some(log::Run::random()));
@@ -469,7 +522,11 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                             log::event(step::END, &[("cancelled", 1)]);
                             return Some(command);
                         }
-                        Some(Command::Accept { .. } | Command::AcceptInstant { .. }) => {
+                        Some(
+                            Command::Accept { .. }
+                            | Command::AcceptInstant { .. }
+                            | Command::LookForLateCopy { .. },
+                        ) => {
                             self.setup.in_use.store(false, Ordering::SeqCst);
                         }
                         Some(_) => {}
@@ -531,16 +588,58 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
     }
 
     /// The Replace button. An instant result does not pass here, so a stray press cannot paste it unchecked.
-    fn accept(&mut self) {
-        if let Some(Shown::Review { result }) = self.open.as_ref().map(|open| &open.shown) {
-            self.paste(result.clone());
+    ///
+    /// The checks in `text_flow` confirm the same text box, not the same selection. A panel that lost the
+    /// keyboard may have lost it to a click in that box, and the result would land beside the old text. So
+    /// then the selection is read again, and must be the same text.
+    fn accept(&mut self, had_keyboard: bool) {
+        let Some(open) = &self.open else { return };
+        let Shown::Review { result } = &open.shown else {
+            return;
+        };
+        let result = result.clone();
+        if had_keyboard {
+            return self.paste(result, true);
         }
+        self.setup.screen.hide();
+        let again = text_flow::read_again(&*self.setup.desktop, open.target);
+        let (why, unanswered) = match again.result {
+            ReadResult::Text(text) if text == open.selection => {
+                return self.paste(result, again.clipboard_back);
+            }
+            ReadResult::NothingSelected { unanswered } => (NotPasted::SelectionChanged, unanswered),
+            ReadResult::ClipboardUnsafe => (NotPasted::ClipboardUnsafe, None),
+            ReadResult::Text(_) | ReadResult::NoAccess(_) => (NotPasted::SelectionChanged, None),
+        };
+        log::event(step::PASTE, &[(why_name(why), 1)]);
+        self.not_pasted(result, why, again.clipboard_back, unanswered);
+    }
+
+    /// Shows the result again, to be copied.
+    fn not_pasted(
+        &mut self,
+        result: String,
+        why: NotPasted,
+        clipboard_back: bool,
+        unanswered: Option<UnansweredCopy>,
+    ) {
+        let Some(open) = &mut self.open else { return };
+        open.clipboard_lost = !clipboard_back;
+        open.shown = Shown::NotPasted {
+            result: result.clone(),
+            brought_forward: false,
+            unanswered,
+        };
+        // After a changed target the person is typing elsewhere: a stray Esc must not discard. After an
+        // instant result too, because the panel had already lost the keyboard.
+        let take_keyboard = !matches!(why, NotPasted::TargetChanged | NotPasted::LostKeyboard);
+        self.show(PanelState::NotPasted { result, why }, take_keyboard);
     }
 
     /// Only for the instant result with this number: a late answer must not paste a text that waits for
     /// review, or the result of a later fix.
     fn accept_instant(&mut self, number: u64, had_keyboard: bool) {
-        let Some(open) = &mut self.open else { return };
+        let Some(open) = &self.open else { return };
         let result = match &open.shown {
             Shown::Instant {
                 number: now,
@@ -552,18 +651,15 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
         // box removes the selection, and a click on the panel gives it the keyboard back: the result would
         // land beside the old text. So the panel must have kept the keyboard, not just have it now.
         if had_keyboard {
-            return self.paste(result);
+            return self.paste(result, true);
         }
-        log::event(step::PASTE, &[("lost_keyboard", 1)]);
-        open.shown = Shown::NotPasted {
-            result: result.clone(),
-            brought_forward: false,
-        };
-        let why = NotPasted::LostKeyboard;
-        self.show(PanelState::NotPasted { result, why }, false);
+        let (why, back) = (NotPasted::LostKeyboard, !open.clipboard_lost);
+        log::event(step::PASTE, &[(why_name(why), 1)]);
+        self.not_pasted(result, why, back, None);
     }
 
-    fn paste(&mut self, result: String) {
+    /// `clipboard_back`: false if a read just before this lost the person's clipboard.
+    fn paste(&mut self, result: String, clipboard_back: bool) {
         let Some(open) = &mut self.open else { return };
         self.setup.screen.hide();
         let outcome = text_flow::paste(&*self.setup.desktop, open.target, &result);
@@ -571,44 +667,33 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
             step::PASTE,
             &[match outcome.result {
                 PasteResult::Pasted => ("pasted", 1),
-                PasteResult::Refused(NotPasted::TargetChanged) => ("target_changed", 1),
-                PasteResult::Refused(NotPasted::LostKeyboard) => ("lost_keyboard", 1),
-                PasteResult::Refused(NotPasted::KeysHeld) => ("keys_held", 1),
-                PasteResult::Refused(NotPasted::KeysRefused) => ("keys_refused", 1),
-                PasteResult::Refused(NotPasted::ClipboardUnsafe) => ("clipboard_unsafe", 1),
+                PasteResult::Refused(why) => (why_name(why), 1),
                 PasteResult::MayHavePasted => ("may_have_pasted", 1),
             }],
         );
-        open.clipboard_lost = !outcome.clipboard_back;
+        let clipboard_back = clipboard_back && outcome.clipboard_back;
+        open.clipboard_lost = !clipboard_back;
         if outcome.result == PasteResult::Pasted {
             open.keep(&*self.setup.keeper, &result);
         }
-        let (state, take_keyboard) = match outcome.result {
-            PasteResult::Pasted if outcome.clipboard_back => {
+        let state = match outcome.result {
+            PasteResult::Pasted if clipboard_back => {
                 self.open = None;
                 return;
             }
             PasteResult::Pasted => {
                 open.shown = Shown::Message;
-                (PanelState::Closed, false)
+                PanelState::Closed
             }
             PasteResult::Refused(why) => {
-                open.shown = Shown::NotPasted {
-                    result: result.clone(),
-                    brought_forward: false,
-                };
-                // After a changed target the person is typing elsewhere: a stray Esc must not discard.
-                (
-                    PanelState::NotPasted { result, why },
-                    why != NotPasted::TargetChanged,
-                )
+                return self.not_pasted(result, why, clipboard_back, None);
             }
             PasteResult::MayHavePasted => {
                 open.shown = Shown::Message;
-                (PanelState::MayHavePasted, false)
+                PanelState::MayHavePasted
             }
         };
-        self.show(state, take_keyboard);
+        self.show(state, false);
     }
 
     fn copy(&mut self, had_keyboard: bool) {

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use slint::ComponentHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::{App, app};
 use crate::changes::PanelText;
@@ -26,14 +27,18 @@ use tests::screen;
 const WIDEST: f32 = 840.;
 
 /// The text boxes of the panel. A copied part is an ordinary copy, and is dropped while a read or a paste
-/// holds the clipboard.
+/// holds the clipboard. The worker hears of it.
 pub(super) fn text(
     panel: &PanelWindow,
     desktop: Box<dyn Desktop>,
     in_use: Arc<AtomicBool>,
+    commands: UnboundedSender<Command>,
 ) -> Rc<PanelText> {
     PanelText::new(panel, move |part| {
-        if !copy_kept(&*desktop, &in_use, part) {
+        if copy_kept(&*desktop, &in_use, part) {
+            // Fails only after a crash, which is said by itself.
+            let _ = commands.send(Command::PartCopied);
+        } else {
             log::event("part_not_copied", &[]);
         }
     })
@@ -75,6 +80,10 @@ impl App {
     }
 
     pub(super) fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
+        if self.stopped.get() {
+            // Sent before the crash. Nobody is left to close it.
+            return;
+        }
         let has_keyboard = if self.spot.borrow().at().is_some() {
             self.has_keyboard()
         } else {
@@ -268,6 +277,9 @@ impl App {
                     NotPasted::LostKeyboard => {
                         "Nothing was pasted, because you left this panel."
                     }
+                    NotPasted::SelectionChanged => {
+                        "Nothing was pasted, because the selected text changed or couldn't be read."
+                    }
                     NotPasted::KeysHeld => "Nothing was pasted, because a key was held down.",
                     NotPasted::KeysRefused => {
                         "Nothing was pasted, because the system didn't take the key presses."
@@ -286,7 +298,8 @@ impl App {
             }
             PanelState::ClipboardUnsafe => {
                 message =
-                    "Your clipboard couldn't be saved, so nothing was copied. Try again.".into();
+                    "Your clipboard couldn't be saved, so nothing was copied. Copy something small, then try again."
+                        .into();
                 closes_after = two_seconds;
             }
             PanelState::Closed => closes_after = two_seconds,
@@ -339,6 +352,23 @@ impl App {
                         app.send(Command::MessageClosed { had_keyboard });
                     }
                 }),
+            // The only refusal that can follow a Copy without an answer.
+            None if matches!(
+                update.state,
+                PanelState::NotPasted {
+                    why: NotPasted::SelectionChanged,
+                    ..
+                }
+            ) =>
+            {
+                self.close_timer
+                    .start(slint::TimerMode::SingleShot, Duration::from_secs(2), || {
+                        if let Some(app) = app() {
+                            let had_keyboard = app.had_keyboard();
+                            app.send_exclusive(Command::LookForLateCopy { had_keyboard });
+                        }
+                    })
+            }
             None => self.close_timer.stop(),
         }
     }
@@ -386,9 +416,11 @@ mod tests {
     };
     use slint::{WindowPosition, WindowSize};
 
+    use tokio::sync::mpsc::UnboundedReceiver;
+
     use super::*;
-    use crate::app::APP;
     use crate::app::history::tests::{Clipboard, app as made_app};
+    use crate::app::{APP, STOPPED, connect, notice, watch};
     use crate::core::preferences::Preferences;
     use crate::core::shortcut;
     use crate::store::Kept;
@@ -514,10 +546,13 @@ mod tests {
         window: Rc<Pretend>,
         copied: Clipboard,
         preferences: Arc<Kept<Preferences>>,
+        /// What the worker would get. None: it has crashed.
+        sent: RefCell<Option<UnboundedReceiver<Command>>>,
     }
     impl Drop for Rig {
         fn drop(&mut self) {
             APP.with(|slot| slot.borrow_mut().take());
+            notice::drop_open();
             MADE.with(|all| all.borrow_mut().clear());
         }
     }
@@ -534,7 +569,7 @@ mod tests {
         fn new() -> Rig {
             slint::platform::set_platform(Box::new(NoScreen)).unwrap();
             let copied: Clipboard = Arc::new(Mutex::default());
-            let (app, preferences) = made_app(copied.clone());
+            let (app, preferences, sent) = made_app(copied.clone());
             APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
             drag(&app.panel, |_| DRAGS.set(DRAGS.get() + 1));
             let window = MADE.with(|all| {
@@ -547,6 +582,7 @@ mod tests {
                 window,
                 copied,
                 preferences,
+                sent: RefCell::new(Some(sent)),
             }
         }
 
@@ -917,5 +953,166 @@ mod tests {
         screen::KEYBOARD.set(false);
         rig.working(1);
         assert_ne!(rig.window.size.get(), after);
+    }
+
+    #[test]
+    fn a_crash_of_the_worker_closes_the_panel_and_is_said_once_and_at_each_press() {
+        let rig = Rig::new();
+        rig.working(3);
+        // A command that was waiting when the worker crashed.
+        rig.press();
+        assert!(rig.app.in_use.load(Ordering::SeqCst));
+        rig.sent.take();
+        rig.app.worker_crashed();
+        assert!(rig.app.spot.borrow().at().is_none());
+        assert_eq!(notice::open_text().as_deref(), Some(STOPPED));
+        assert!(!rig.app.in_use.load(Ordering::SeqCst));
+        for _ in 0..2 {
+            notice::drop_open();
+            rig.press();
+            assert_eq!(notice::open_text().as_deref(), Some(STOPPED));
+        }
+    }
+
+    #[test]
+    fn a_press_that_finds_the_crash_first_says_it_and_the_crash_does_not_say_it_again() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.sent.take();
+        rig.press();
+        assert!(rig.app.spot.borrow().at().is_none());
+        assert_eq!(notice::open_text().as_deref(), Some(STOPPED));
+        notice::drop_open();
+        rig.app.worker_crashed();
+        assert_eq!(notice::open_text(), None);
+    }
+
+    #[test]
+    fn only_a_crash_counts_as_one() {
+        for crashes in [false, true] {
+            let told = Cell::new(false);
+            watch(
+                || assert!(!crashes, "a test crashes here"),
+                || told.set(true),
+            );
+            assert_eq!(told.get(), crashes);
+        }
+    }
+
+    /// The button by the mouse, and Return. What the worker does with it is in tests/controller.rs.
+    #[test]
+    fn replace_and_return_both_say_whether_the_panel_kept_the_keyboard() {
+        let rig = Rig::new();
+        connect(&rig.app);
+        for lost in [false, true] {
+            for by_mouse in [false, true] {
+                rig.app.hide();
+                rig.app.in_use.store(false, Ordering::SeqCst);
+                rig.long_review();
+                if lost {
+                    rig.app
+                        .window_event(&winit::event::WindowEvent::Focused(false));
+                }
+                // By now the click has given it the keyboard back.
+                assert!(rig.app.has_keyboard());
+                if by_mouse {
+                    let size = rig.window.size.get();
+                    let position =
+                        LogicalPosition::new(size.width as f32 - 40., size.height as f32 - 26.);
+                    let button = PointerEventButton::Left;
+                    let window = &rig.window.window;
+                    window.dispatch_event(WindowEvent::PointerMoved { position });
+                    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+                } else {
+                    rig.key(Key::Return);
+                }
+                let sent = rig.sent.borrow_mut().as_mut().unwrap().try_recv();
+                let had_keyboard = !lost;
+                assert_eq!(sent, Ok(Command::Accept { had_keyboard }), "{by_mouse}");
+            }
+        }
+    }
+
+    /// In a process of its own, because all tests in this one share a log.
+    #[test]
+    fn a_crash_is_logged_once_in_a_fixed_line() {
+        let crash = "app::panel::tests::a_crash_of_the_worker_closes_the_panel_and_is_said_once_and_at_each_press";
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([crash, "--exact", "--nocapture"])
+            .output()
+            .unwrap();
+        assert!(ran.status.success());
+        let log = String::from_utf8(ran.stderr).unwrap();
+        let lines = log.lines().filter(|line| line.contains("worker"));
+        let ends: Vec<_> = lines
+            .map(|line| line.split(' ').skip(1).collect::<Vec<_>>())
+            .collect();
+        assert_eq!(ends, [["------", "worker.stopped"]], "{log}");
+    }
+
+    #[test]
+    fn a_panel_that_was_on_its_way_at_the_crash_does_not_open() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.sent.take();
+        rig.press();
+        // What the worker had asked for just before it crashed arrives now.
+        rig.working(3);
+        rig.app.worker_crashed();
+        rig.press();
+        assert!(rig.app.spot.borrow().at().is_none(), "the panel stays open");
+    }
+
+    #[test]
+    fn a_refused_second_read_is_looked_at_once_after_two_seconds_while_it_is_open() {
+        let rig = Rig::new();
+        let sent = || rig.sent.borrow_mut().as_mut().unwrap().try_recv().ok();
+        let refused = || {
+            rig.app.in_use.store(false, Ordering::SeqCst);
+            let state = PanelState::NotPasted {
+                result: "the cat".into(),
+                why: NotPasted::SelectionChanged,
+            };
+            rig.show(state, true);
+        };
+        let turns = |count| (0..count).for_each(|_| rig.turn());
+        refused();
+        turns(18);
+        assert_eq!(sent(), None);
+        turns(3);
+        let had_keyboard = true;
+        assert_eq!(sent(), Some(Command::LookForLateCopy { had_keyboard }));
+        assert!(rig.app.in_use.load(Ordering::SeqCst));
+        assert!(rig.app.spot.borrow().at().is_some(), "it stays open");
+        turns(30);
+        assert_eq!(sent(), None);
+        // Closed, or closed by a press, before the two seconds are over.
+        for press in [false, true] {
+            refused();
+            if press {
+                rig.press();
+                assert!(matches!(sent(), Some(Command::Shortcut { .. })));
+                rig.app.in_use.store(false, Ordering::SeqCst);
+            } else {
+                rig.app.hide();
+            }
+            turns(30);
+            assert_eq!(sent(), None, "press: {press}");
+        }
+    }
+
+    #[test]
+    fn the_worker_hears_of_a_copied_part_but_not_of_one_that_was_dropped() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.app.panel.invoke_select_body(0, 4);
+        let sent = || rig.sent.borrow_mut().as_mut().unwrap().try_recv().ok();
+        rig.app.in_use.store(true, Ordering::SeqCst);
+        rig.command_c();
+        assert_eq!(sent(), None);
+        rig.app.in_use.store(false, Ordering::SeqCst);
+        rig.command_c();
+        assert_eq!(sent(), Some(Command::PartCopied));
     }
 }

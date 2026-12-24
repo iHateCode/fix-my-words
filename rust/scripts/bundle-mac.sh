@@ -19,7 +19,15 @@ if [ -e "$app" ] && [ "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2
     exit 1
 fi
 scripts/check-winit.sh
-cargo build --locked --profile "$profile" --bin fix-my-words-poc
+built=$(cargo build --locked --profile "$profile" --bin fix-my-words-poc --message-format=json-render-diagnostics)
+# What build.rs made, so that the bundle says what the app says.
+from_build() { printf '%s\n' "$built" | sed -n "s/.*\[\"$1\",\"\([^\"]*\)\"\].*/\1/p" | head -1; }
+version=$(from_build FMW_VERSION)
+number=$(from_build FMW_BUILD_NUMBER)
+if [ -z "$version" ] || [ -z "$number" ]; then
+    echo "the build did not name its version" >&2
+    exit 1
+fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 iconutil --convert icns --output "$app/Contents/Resources/AppIcon.icns" assets/AppIcon.iconset
@@ -33,10 +41,11 @@ cat > "$app/Contents/Info.plist" <<END
     <key>CFBundleName</key><string>Fix My Words POC</string>
     <key>CFBundleExecutable</key><string>fix-my-words-poc</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.0.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${version%%+*}</string>
+    <key>CFBundleVersion</key><string>$number</string>
+    <key>FMWBuild</key><string>$version</string>
     <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>
-    <key>LSMinimumSystemVersion</key><string>26.6</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>

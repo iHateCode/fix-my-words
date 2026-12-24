@@ -10,6 +10,7 @@ mod start;
 mod tray;
 
 use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process;
 use std::rc::Rc;
@@ -43,6 +44,10 @@ use crate::{log, platform};
 /// The variable that names a stub server. Release builds ignore it.
 const SERVER_VARIABLE: &str = "FMW_POC_OPENROUTER_BASE_URL";
 
+/// Said when the worker has crashed: without it nothing is read, fixed or pasted.
+const STOPPED: &str =
+    "Fix My Words has stopped working. Quit it from its menu, and then start it again.";
+
 struct App {
     panel: PanelWindow,
     list: Rc<ListScreen>,
@@ -56,6 +61,8 @@ struct App {
     history_window: RefCell<Option<history::Open>>,
     commands: UnboundedSender<Command>,
     in_use: Arc<AtomicBool>,
+    /// The worker has crashed, and the person was told.
+    stopped: Cell<bool>,
     text: Rc<PanelText>,
     spot: RefCell<Spot>,
     /// What the panel is placed against.
@@ -118,12 +125,41 @@ impl Screen for WindowScreen {
 
 impl App {
     fn send(&self, command: Command) {
-        // Fails only if the worker has died. Quit then ends the loop itself.
-        let _ = self.commands.send(command);
+        if self.commands.send(command).is_err() {
+            self.say_stopped();
+        }
+    }
+
+    /// The worker thread has crashed. A press may have found out before this message came.
+    fn worker_crashed(&self) {
+        if !self.stopped.get() {
+            self.say_stopped();
+        }
+    }
+
+    /// Closes the panel, which the worker can no longer do, and says what happened. Again at each press.
+    fn say_stopped(&self) {
+        if self.quit_timer.running() {
+            // The person asked to quit. There is nobody left to wait for.
+            let _ = slint::quit_event_loop();
+            return;
+        }
+        if !self.stopped.replace(true) {
+            log::event("worker.stopped", &[]);
+            self.hide();
+            // For Copy in the history, which looks at it too. A command that was still waiting left it set.
+            self.in_use.store(false, Ordering::SeqCst);
+        }
+        if notice::show(STOPPED, || {}).is_err() {
+            log::event("notice_not_shown", &[]);
+        }
     }
 
     /// Queues a command that uses the clipboard. A press while it is in use is dropped.
     fn send_exclusive(&self, command: Command) {
+        if self.stopped.get() {
+            return self.say_stopped();
+        }
         if !self.in_use.swap(true, Ordering::SeqCst) {
             // An old message's timer must not close what this press opens.
             if matches!(command, Command::Shortcut { .. }) {
@@ -253,6 +289,14 @@ fn close_together(
     });
 }
 
+/// Runs the worker to its end. `crashed` is called unless it ended by itself.
+fn watch(work: impl FnOnce(), crashed: impl FnOnce()) {
+    // Nothing that the crash left half done is used again. src/log.rs hides the message of the crash.
+    if catch_unwind(AssertUnwindSafe(work)).is_err() {
+        crashed();
+    }
+}
+
 /// Runs a request from Settings on a thread of its own, away from the worker, which may be busy with a fix.
 fn ask_openrouter(server: &Server, request: Request) {
     let failed = settings::no_answer(&request);
@@ -354,13 +398,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         in_use.clone(),
     );
     let about = AboutWindow::new()?;
-    about.set_version(env!("CARGO_PKG_VERSION").into());
+    about.set_version(crate::VERSION.into());
     let list = ListScreen::new(&panel, |id| {
         if let Some(app) = app() {
             app.send(Command::Pick(id));
         }
     });
-    let text = panel::text(&panel, platform::desktop(), in_use.clone());
+    let text = panel::text(
+        &panel,
+        platform::desktop(),
+        in_use.clone(),
+        commands.clone(),
+    );
     panel::drag(&panel, platform::drag_window);
     let app = Rc::new(App {
         panel,
@@ -375,6 +424,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         start,
         commands,
         in_use: in_use.clone(),
+        stopped: Cell::new(false),
         text,
         spot: RefCell::default(),
         anchor: Cell::new(Rect {
@@ -419,7 +469,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 library: Box::new(commands_file),
                 keeper: Box::new(history),
             };
-            runtime.block_on(controller::run(setup, receiver));
+            watch(
+                || runtime.block_on(controller::run(setup, receiver)),
+                || on_window_thread(App::worker_crashed),
+            );
         })?;
 
     app.ask_for_permission(key_missing);

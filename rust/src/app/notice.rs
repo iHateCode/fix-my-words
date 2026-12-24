@@ -62,6 +62,11 @@ pub(super) fn drop_open() {
 }
 
 #[cfg(test)]
+pub(super) fn open_text() -> Option<String> {
+    OPEN.with(|open| Some(open.borrow().as_ref()?.get_text().into()))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};

@@ -15,20 +15,7 @@ fn main() {
 /// Sets `FMW_VERSION` and `FMW_BUILD_NUMBER`, and says when to read them again.
 fn version() {
     let here = std::path::Path::new(".");
-    let (version, number) = build_version::read(here, env!("CARGO_PKG_VERSION"));
-    println!("cargo:rustc-env=FMW_VERSION={version}");
-    println!("cargo:rustc-env=FMW_BUILD_NUMBER={number}");
-    // A commit or a switch of branch, and a change to what goes into the app.
-    let git = |name: &str| build_version::git(here, &["rev-parse", "--git-path", name]);
-    let branch = build_version::git(here, &["symbolic-ref", "-q", "HEAD"]);
-    let inside = [
-        "HEAD",
-        "index",
-        "packed-refs",
-        branch.as_deref().unwrap_or("HEAD"),
-    ]
-    .into_iter()
-    .filter_map(git);
+    // What goes into the app.
     let sources = [
         "assets",
         "build.rs",
@@ -40,6 +27,20 @@ fn version() {
         "ui",
         "../shared",
     ];
+    let (version, number) = build_version::read(here, env!("CARGO_PKG_VERSION"), &sources);
+    println!("cargo:rustc-env=FMW_VERSION={version}");
+    println!("cargo:rustc-env=FMW_BUILD_NUMBER={number}");
+    // A commit or a switch of branch, and a change to the sources.
+    let git = |name: &str| build_version::git(here, &["rev-parse", "--git-path", name]);
+    let branch = build_version::git(here, &["symbolic-ref", "-q", "HEAD"]);
+    let inside = [
+        "HEAD",
+        "index",
+        "packed-refs",
+        branch.as_deref().unwrap_or("HEAD"),
+    ]
+    .into_iter()
+    .filter_map(git);
     for path in inside.chain(sources.map(String::from)) {
         // A path that is not there would make every build read the version again.
         if std::path::Path::new(&path).exists() {

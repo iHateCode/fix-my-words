@@ -18,7 +18,10 @@ fn folder() -> PathBuf {
 
 #[test]
 fn without_git_the_version_is_the_crates_own() {
-    assert_eq!(read(&folder(), "0.1.0"), ("0.1.0".into(), "1".into()));
+    assert_eq!(
+        read(&folder(), "0.1.0", &["a"]),
+        ("0.1.0".into(), "1".into())
+    );
 }
 
 #[test]
@@ -33,11 +36,26 @@ fn a_commit_is_named_and_changed_files_are_marked() {
     run(&[&who[..], &commit[..]].concat());
     let short = run(&["rev-parse", "--short", "HEAD"]);
     assert_eq!(
-        read(&folder, "0.1.0"),
+        read(&folder, "0.1.0", &["a", "b"]),
         (format!("0.1.0+{short}"), "1".into())
     );
+    // A test or a document does not go into the app.
+    fs::write(folder.join("notes"), "one").unwrap();
+    assert_eq!(
+        read(&folder, "0.1.0", &["a", "b"]).0,
+        format!("0.1.0+{short}")
+    );
+    fs::write(folder.join("b"), "new").unwrap();
+    assert_eq!(
+        read(&folder, "0.1.0", &["a", "b"]).0,
+        format!("0.1.0+{short}.changed")
+    );
+    fs::remove_file(folder.join("b")).unwrap();
     fs::write(folder.join("a"), "two").unwrap();
-    assert_eq!(read(&folder, "0.1.0").0, format!("0.1.0+{short}.changed"));
+    assert_eq!(
+        read(&folder, "0.1.0", &["a", "b"]).0,
+        format!("0.1.0+{short}.changed")
+    );
 }
 
 #[test]

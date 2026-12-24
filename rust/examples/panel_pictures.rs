@@ -155,7 +155,7 @@ fn pictures(folder: &Path, memory: &Rc<MinimalSoftwareWindow>) {
                         result: NEW.into(),
                         why: NotPasted::TargetChanged,
                     };
-                    let line = go_to_line(&state, false, Some("⌘⇧W"));
+                    let line = go_to_line(&state, false, Some("⇧⌘W"));
                     panel.set_go_to(line.unwrap().into());
                     panel.set_kind(PanelKind::Message);
                     rig.text.show(None, Some(NEW));

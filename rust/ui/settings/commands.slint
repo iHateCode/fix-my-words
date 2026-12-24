@@ -1,4 +1,5 @@
 import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Recorder } from "recorder.slint";
 import { Caption, Field, FocusRing, FormButton, Label, Look, Row, Section, Separator, StatusText } from "../form.slint";
 
 // The Commands tab of Settings: the list on the left, the chosen command on the right.
@@ -241,6 +242,13 @@ export component CommandsPage inherits VerticalLayout {
     in-out property <string> instruction;
     in property <string> count;
     in property <bool> instantly;
+    in property <string> shortcut;
+    in property <bool> shortcut-recording;
+    in property <string> shortcut-help;
+    in property <string> shortcut-problem;
+    callback shortcut-record();
+    callback shortcut-clear();
+    callback shortcut-left();
     in property <bool> built-in;
     in property <bool> enabled;
     in property <string> stopped;
@@ -398,6 +406,18 @@ export component CommandsPage inherits VerticalLayout {
                             toggled(on) => { root.instantly-toggled(on); }
                         }
                     }
+                }
+                Separator { }
+                Recorder {
+                    label: "Hotkey:";
+                    shortcut: root.shortcut;
+                    recording: root.shortcut-recording;
+                    help: root.shortcut-help;
+                    problem: root.shortcut-problem;
+                    enabled: root.enabled;
+                    record => { root.shortcut-record(); }
+                    clear => { root.shortcut-clear(); }
+                    left => { root.shortcut-left(); }
                 }
                 if root.built-in: Separator { }
                 if root.built-in: HorizontalLayout {

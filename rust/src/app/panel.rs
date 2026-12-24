@@ -25,17 +25,6 @@ use tests::screen;
 /// The widest the panel gets, in logical pixels.
 const WIDEST: f32 = 840.;
 
-/// The shortcut that opens the panel, as a person reads it. None: there is none.
-/// The shortcuts of piece 5 replace this body with the one that is in use.
-fn shown_shortcut() -> Option<String> {
-    let shown = if cfg!(target_os = "macos") {
-        "⌘⇧W"
-    } else {
-        "Ctrl+Shift+F9"
-    };
-    Some(shown.into())
-}
-
 /// The text boxes of the panel. A copied part is an ordinary copy, and is dropped while a read or a paste
 /// holds the clipboard.
 pub(super) fn text(
@@ -316,7 +305,11 @@ impl App {
             _ if changes.is_some() => WIDEST,
             _ => 440.,
         });
-        let go_to = view::go_to_line(&update.state, has_keyboard, shown_shortcut().as_deref());
+        let go_to = view::go_to_line(
+            &update.state,
+            has_keyboard,
+            self.shown_main_shortcut().as_deref(),
+        );
         panel.set_go_to(go_to.unwrap_or_default().into());
         panel.set_used_backup(used_backup);
         panel.set_too_long(too_long);
@@ -396,6 +389,9 @@ mod tests {
     use super::*;
     use crate::app::APP;
     use crate::app::history::tests::{Clipboard, app as made_app};
+    use crate::core::preferences::Preferences;
+    use crate::core::shortcut;
+    use crate::store::Kept;
 
     thread_local! {
         static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
@@ -517,6 +513,7 @@ mod tests {
         app: Rc<App>,
         window: Rc<Pretend>,
         copied: Clipboard,
+        preferences: Arc<Kept<Preferences>>,
     }
     impl Drop for Rig {
         fn drop(&mut self) {
@@ -537,7 +534,7 @@ mod tests {
         fn new() -> Rig {
             slint::platform::set_platform(Box::new(NoScreen)).unwrap();
             let copied: Clipboard = Arc::new(Mutex::default());
-            let app = made_app(copied.clone());
+            let (app, preferences) = made_app(copied.clone());
             APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
             drag(&app.panel, |_| DRAGS.set(DRAGS.get() + 1));
             let window = MADE.with(|all| {
@@ -549,6 +546,7 @@ mod tests {
                 app,
                 window,
                 copied,
+                preferences,
             }
         }
 
@@ -718,11 +716,46 @@ mod tests {
     fn the_line_about_the_shortcut_is_there_only_without_the_keyboard() {
         let rig = Rig::new();
         rig.refused(false);
-        let line = format!("Press {} to go to this panel.", shown_shortcut().unwrap());
-        assert_eq!(rig.app.panel.get_go_to(), line);
+        assert_ne!(rig.app.panel.get_go_to(), "");
         rig.app.hide();
         rig.refused(true);
         assert_eq!(rig.app.panel.get_go_to(), "");
+    }
+
+    #[test]
+    fn the_line_names_the_shortcut_in_use() {
+        let rig = Rig::new();
+        let line = || {
+            rig.app.hide();
+            rig.refused(false);
+            rig.app.panel.get_go_to().to_string()
+        };
+        let naming = |text: &str| {
+            let shown = shortcut::shown(&shortcut::parse(text).unwrap());
+            format!("Press {shown} to go to this panel.")
+        };
+        let save = |text: Option<&str>| {
+            let text = text.map(String::from);
+            assert!(
+                rig.preferences
+                    .update(|all| all.main_shortcut = text)
+                    .is_ok()
+            );
+            rig.app.shortcuts.refresh();
+        };
+        let first = rig.preferences.get().main_shortcut.unwrap();
+        assert_eq!(line(), naming(&first));
+        // Changed, paused and on again, and cleared.
+        let other = "control+alt+KeyK";
+        save(Some(other));
+        assert_ne!(naming(other), naming(&first));
+        assert_eq!(line(), naming(other));
+        rig.app.set_paused(true);
+        assert_eq!(line(), "");
+        rig.app.set_paused(false);
+        assert_eq!(line(), naming(other));
+        save(None);
+        assert_eq!(line(), "");
     }
 
     #[test]

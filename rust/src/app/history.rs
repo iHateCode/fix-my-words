@@ -72,14 +72,16 @@ pub(super) mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
+    use global_hotkey::hotkey::HotKey;
     use slint::platform::WindowEvent;
     use slint::{Model, Timer};
     use tokio::sync::mpsc::unbounded_channel;
 
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
-    use crate::app::{APP, close_together, commands, panel, start};
+    use crate::app::{APP, close_together, commands, panel, start, tray};
     use crate::controller::Keeper;
+    use crate::core::preferences::Preferences;
     use crate::core::resources;
     use crate::history::HistorySwitch;
     use crate::history_window::SwitchScreen;
@@ -88,6 +90,7 @@ pub(super) mod tests {
     use crate::platform::Desktop;
     use crate::settings::{Keep, Settings};
     use crate::settings_window::SettingsScreen;
+    use crate::shortcuts::{Refused, Registrar};
     use crate::store::{Kept, Store};
     use crate::types::*;
     use crate::ui::{AboutWindow, CommandsQuestion, PanelWindow};
@@ -143,9 +146,18 @@ pub(super) mod tests {
         fn pause(&self, _: Duration) {}
     }
 
-    /// The app without its tray, shortcut and worker, over a new folder. The saved key is never read:
-    /// that happens when Settings opens, and it is not opened here.
-    pub fn app(clipboard: Clipboard) -> Rc<App> {
+    /// Grants every shortcut and asks the real system for none.
+    struct Granted;
+    impl Registrar for Granted {
+        fn register(&mut self, _: HotKey) -> Result<(), Refused> {
+            Ok(())
+        }
+        fn unregister(&mut self, _: HotKey) {}
+    }
+
+    /// The app without its tray and worker, over a new folder, and its settings file. The saved key is never
+    /// read: that happens when Settings opens, and it is not opened here.
+    pub fn app(clipboard: Clipboard) -> (Rc<App>, Arc<Kept<Preferences>>) {
         let folder = std::env::temp_dir().join(format!("fmw-app-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::open(Some(folder)).unwrap());
         let preferences = Arc::new(Kept::open(store.clone()));
@@ -157,13 +169,26 @@ pub(super) mod tests {
         };
         let settings = Settings::new(SystemKeyStore, true, keep);
         let settings = SettingsScreen::new(settings, |_| {}, || {}).unwrap();
+        let shortcut_preferences = preferences.clone();
+        let shortcut_commands = commands_file.clone();
         let commands_tab =
             commands::connect(settings.window(), commands_file, preferences.clone(), None);
         let history_switch = SwitchScreen::new(
             settings.window(),
             HistorySwitch::new(history.clone(), preferences),
         );
-        close_together(&settings, commands_tab.clone(), history_switch.clone());
+        let shortcuts = crate::app::shortcuts::connect(
+            settings.window(),
+            Granted,
+            shortcut_preferences.clone(),
+            shortcut_commands,
+        );
+        close_together(
+            &settings,
+            commands_tab.clone(),
+            history_switch.clone(),
+            shortcuts.clone(),
+        );
         // A made-up system: this test never asks the real one for anything.
         let start = start::Start::new(
             Rc::new(start::tests::Made::default()),
@@ -177,11 +202,12 @@ pub(super) mod tests {
         let list = ListScreen::new(&panel, |_| {});
         let in_use: Arc<AtomicBool> = Arc::default();
         let text = panel::text(&panel, Box::new(OnlyClipboard(clipboard)), in_use.clone());
-        Rc::new(App {
+        let app = App {
             panel,
             list,
             settings,
             commands_tab,
+            shortcuts,
             start,
             about: AboutWindow::new().unwrap(),
             history,
@@ -202,7 +228,8 @@ pub(super) mod tests {
             close_timer: Timer::default(),
             settle_timer: Timer::default(),
             quit_timer: Timer::default(),
-        })
+        };
+        (Rc::new(app), shortcut_preferences)
     }
 
     /// Runs what was left for the event loop.
@@ -223,7 +250,7 @@ pub(super) mod tests {
     #[test]
     fn the_windows_in_the_running_app() {
         i_slint_backend_testing::init_integration_test_with_mock_time();
-        let app = app(Arc::default());
+        let (app, _) = app(Arc::default());
         APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
         // A fix made while the window is open appears in it, and opening again keeps the window.
@@ -274,6 +301,32 @@ pub(super) mod tests {
         window.window().dispatch_event(WindowEvent::CloseRequested);
         assert_eq!(window.get_history_question_title(), "");
         assert!(window.get_commands_question() == CommandsQuestion::None);
+
+        // Closing Settings and Quit end a recording, so that the shortcuts come back.
+        window.invoke_shortcut_record(false);
+        assert!(window.get_shortcut_recording());
+        window.window().dispatch_event(WindowEvent::CloseRequested);
+        assert!(!window.get_shortcut_recording(), "closed");
+        window.invoke_shortcut_record(false);
+        assert!(window.get_shortcut_recording());
+        app.quit();
+        assert!(!window.get_shortcut_recording(), "quit");
+
+        // A change on the Commands tab reaches the shortcuts: the recording command is deleted.
+        window.invoke_command_picked(0);
+        window.invoke_shortcut_record(true);
+        assert!(window.get_command_shortcut_recording());
+        window.invoke_command_delete();
+        window.invoke_command_picked(0);
+        assert!(!window.get_command_shortcut_recording(), "deleted");
+
+        // The menu's Pause. No turn of the event loop follows, so no menu bar icon is made.
+        let tray = crate::ui::Tray::new().unwrap();
+        tray::connect(&tray);
+        tray.invoke_pause_toggled(true);
+        assert!(app.shortcuts.paused());
+        tray.invoke_pause_toggled(false);
+        assert!(!app.shortcuts.paused());
 
         APP.with(|slot| slot.borrow_mut().take());
     }

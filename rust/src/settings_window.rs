@@ -24,14 +24,6 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
         open_link: impl Fn() + 'static,
     ) -> Result<Rc<SettingsScreen<K>>, slint::PlatformError> {
         let window = SettingsWindow::new()?;
-        window.set_shortcut(
-            if cfg!(target_os = "macos") {
-                "⇧⌘W"
-            } else {
-                "Ctrl+Shift+F9"
-            }
-            .into(),
-        );
         window.set_key_place(
             if cfg!(target_os = "macos") {
                 ". It is stored in this Mac's Keychain."
@@ -81,11 +73,6 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
     /// `then` also runs each time the window is closed, after the AI tab has been told.
     pub fn on_closed(&self, then: impl Fn() + 'static) {
         *self.closed.borrow_mut() = Some(Box::new(then));
-    }
-
-    pub fn show_shortcut_problem(&self, problem: &str) {
-        self.window.set_shortcut_problem(problem.into());
-        self.window.set_tab(SettingsTab::General);
     }
 
     pub fn answer(&self, answer: Answer) {

@@ -12,3 +12,4 @@ pub mod preferences;
 pub mod prompt;
 pub mod resources;
 pub mod session;
+pub mod shortcut;

@@ -4,6 +4,8 @@ export component Tray inherits SystemTrayIcon {
     in property <image> picture;
     in property <bool> history-shown;       // false hides "History…"
 
+    in-out property <bool> paused;          // ticks "Pause"; not saved
+    callback pause-toggled(bool);
     callback open-settings();
     callback open-history();
     callback open-about();
@@ -20,6 +22,12 @@ export component Tray inherits SystemTrayIcon {
         if root.history-shown: MenuItem {
             title: "History…";
             activated => { root.open-history(); }
+        }
+        MenuItem {
+            title: "Pause";
+            checkable: true;
+            checked <=> root.paused;
+            activated => { root.pause-toggled(root.paused); }
         }
         MenuItem {
             title: "About";

@@ -319,6 +319,10 @@ impl PanelText {
 /// Where each letter of the changes is, by its first byte. `ask` takes a few microseconds, too long for each
 /// letter of a long text. So it is asked for whole stretches of plain words, and each letter of a stretch
 /// gets the place of the whole: `marks` joins them to the same rectangle.
+///
+/// Text in other scripts and emoji are asked letter by letter. Filling the panel and placing the marks took
+/// under 50 ms for up to 5,000 letters in every script measured (Latin, Arabic, Hebrew, Thai, Hindi, emoji),
+/// and up to about 90 ms for 20,000 in some, the longest text that gets marks. That is accepted.
 fn places(shown: &Shown, ask: impl Fn(Range<usize>) -> Option<Letter>) -> Vec<(usize, Letter)> {
     let mut places = Vec::new();
     for change in &shown.changes {

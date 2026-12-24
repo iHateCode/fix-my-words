@@ -171,11 +171,21 @@ export component PanelWindow inherits Window {
     callback pick-number(int) -> bool;
 
     public function take-keys() {
+        root.tabbed = false;
+        root.on-close = false;
+        root.close-tip = false;
         if root.kind == PanelKind.list {
             list.take-keys();
         } else {
             keys.focus();
         }
+    }
+    // Slint keeps the text of the last text box that was drawn with the keyboard, until another box to type in
+    // gets it. The search box is the only one here.
+    public function forget-text() {
+        root.search = "";
+        list.take-keys();
+        keys.focus();
     }
     public function choose(row: int) { list.choose(row); }
     // Selects from one byte to another and gives that box the keyboard, as a mouse would: in "Changes", and
@@ -209,6 +219,9 @@ export component PanelWindow inherits Window {
     }
 
     property <bool> tabbed;
+    // The mouse moved onto the close button of the page, and has rested there long enough for the tooltip.
+    property <bool> on-close;
+    property <bool> close-tip;
     property <length> text-width: root.wanted-width - 28px;
     property <length> column-width: (root.text-width - 14px) / 2;
 
@@ -319,8 +332,24 @@ export component PanelWindow inherits Window {
                                 colorize: Look.faint;
                                 accessible-role: none;
                             }
-                            TouchArea { clicked => { root.dismiss(); } }
-                            Tooltip { text: @markdown("Close (Esc)"); }
+                            TouchArea {
+                                clicked => { root.dismiss(); }
+                                // Not `has-hover`: that stays true in a panel that was closed by this button.
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.move {
+                                        root.on-close = true;
+                                    } else {
+                                        root.on-close = false;
+                                        root.close-tip = false;
+                                    }
+                                }
+                                changed has-hover => {
+                                    if !self.has-hover {
+                                        root.on-close = false;
+                                        root.close-tip = false;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -439,12 +468,34 @@ export component PanelWindow inherits Window {
             }
         }
 
-        // The edge that macOS draws around a dark window. src/platform/mac/window.rs rounds the window itself.
+        // Slint's own Tooltip is pushed against the edge of the window.
+        Timer {
+            interval: 500ms;
+            running: root.on-close && !root.close-tip;
+            triggered => { root.close-tip = true; }
+        }
+        if root.close-tip && root.kind != PanelKind.list: Rectangle {
+            x: root.wanted-width - self.width - 8px;
+            y: 35px;
+            width: tip.preferred-width + 12px;
+            height: 19px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Look.field-border;
+            background: Look.dark ? #2d2d2d : #fafafa;
+            tip := Label {
+                text: "Close (Esc)";
+                font-size: 11px;
+                accessible-role: none;
+            }
+        }
+
+        // The thin edge that macOS draws around a window. src/platform/mac/window.rs rounds the window itself.
         Rectangle {
-            visible: Look.mac && Look.dark;
+            visible: Look.mac;
             border-width: 1px;
             border-radius: 16px;
-            border-color: #ffffff26;
+            border-color: Look.dark ? #ffffff26 : #00000033;
         }
     }
 }

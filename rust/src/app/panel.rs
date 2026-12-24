@@ -12,10 +12,15 @@ use super::{App, app};
 use crate::changes::PanelText;
 use crate::controller::Command;
 use crate::history::copy_kept;
+#[cfg(not(test))]
+use crate::platform as screen;
 use crate::platform::Desktop;
 use crate::types::*;
 use crate::ui::{PanelKind, PanelWindow};
-use crate::{log, platform, view};
+use crate::{log, view};
+
+#[cfg(test)]
+use tests::screen;
 
 /// The widest the panel gets, in logical pixels.
 const WIDEST: f32 = 840.;
@@ -77,7 +82,7 @@ impl App {
 
     /// At this moment, whatever happened before.
     pub(super) fn has_keyboard(&self) -> bool {
-        platform::has_keyboard(self.panel.window())
+        screen::has_keyboard(self.panel.window())
     }
 
     pub(super) fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
@@ -134,7 +139,7 @@ impl App {
         let anchor = self.anchor.get();
         let before = self.spot.borrow().at();
         // Moving or resizing the panel under a held mouse would pull it away from the person who drags it.
-        if before.is_some() && platform::mouse_is_down() && platform::has_keyboard(window) {
+        if before.is_some() && screen::mouse_is_down() && screen::has_keyboard(window) {
             return self.fit_after(Duration::from_millis(100));
         }
         // Points on a Mac, physical pixels on Windows.
@@ -156,18 +161,18 @@ impl App {
             anchor,
             (pixels(width), pixels(height)),
             (pixels(widest), pixels(largest_height)),
-            platform::visible_area,
+            screen::visible_area,
         );
         let take = match before {
             Some(before) if before == rect => return,
             // An open panel keeps what it has: an update must not take the keyboard back.
-            Some(_) => platform::has_keyboard(window),
+            Some(_) => screen::has_keyboard(window),
             None => {
                 self.keyboard.opened(take_keyboard);
                 take_keyboard
             }
         };
-        if platform::show_panel(window, rect, take).is_err() {
+        if screen::show_panel(window, rect, take).is_err() {
             // A panel that did not open has not had the keyboard.
             if before.is_none() {
                 self.keyboard.closed();
@@ -183,7 +188,7 @@ impl App {
         // The shadow follows the shape only once the new size is drawn.
         slint::Timer::single_shot(Duration::from_millis(50), || {
             if let Some(app) = app() {
-                platform::refresh_shadow(app.panel.window());
+                screen::refresh_shadow(app.panel.window());
             }
         });
     }
@@ -193,7 +198,7 @@ impl App {
         let Some(at) = self.spot.borrow().at() else {
             return;
         };
-        if platform::show_panel(self.panel.window(), at, true).is_err() {
+        if screen::show_panel(self.panel.window(), at, true).is_err() {
             return log::event("panel_show_failed", &[]);
         }
         self.panel.invoke_take_keys();
@@ -350,12 +355,13 @@ impl App {
         self.keyboard.closed();
         let was_open = self.spot.borrow().at().is_some();
         self.spot.borrow_mut().closed();
-        if was_open && platform::hide_panel(self.panel.window()).is_err() {
+        if was_open && screen::hide_panel(self.panel.window()).is_err() {
             log::event("panel_hide_failed", &[]);
         }
         // A hidden panel must not go on turning its busy sign, or keep a long text.
         self.panel.set_kind(PanelKind::Message);
         self.text.show(None, None);
+        self.panel.invoke_forget_text();
     }
 }
 
@@ -375,6 +381,9 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
 
+    use i_slint_core::InternalToken;
+    use i_slint_core::window::{InputMethodRequest, WindowAdapterInternal};
+    use slint::LogicalSize;
     use slint::platform::software_renderer::SoftwareRenderer;
     use slint::platform::{
         Key, Platform, PointerEventButton, Renderer, WindowAdapter, WindowEvent,
@@ -393,12 +402,47 @@ mod tests {
         static MADE: RefCell<Vec<Rc<Pretend>>> = const { RefCell::new(vec![]) };
     }
 
+    /// The system, as far as the panel asks it: who has the keyboard, and whether the mouse button is held.
+    pub(super) mod screen {
+        use super::*;
+
+        thread_local! {
+            pub static KEYBOARD: Cell<bool> = const { Cell::new(false) };
+            pub static MOUSE: Cell<bool> = const { Cell::new(false) };
+        }
+
+        pub fn has_keyboard(_: &Window) -> bool {
+            KEYBOARD.get()
+        }
+        pub fn mouse_is_down() -> bool {
+            MOUSE.get()
+        }
+        /// So the anchor is also the screen.
+        pub fn visible_area(anchor: Rect) -> Rect {
+            anchor
+        }
+        pub fn show_panel(window: &Window, at: Rect, take: bool) -> Result<(), PlatformError> {
+            window.set_size(LogicalSize::new(at.width as f32, at.height as f32));
+            window.set_position(LogicalPosition::new(at.x as f32, at.y as f32));
+            if take {
+                KEYBOARD.set(true);
+            }
+            window.show()
+        }
+        pub fn hide_panel(window: &Window) -> Result<(), PlatformError> {
+            KEYBOARD.set(false);
+            window.hide()
+        }
+        pub fn refresh_shadow(_: &Window) {}
+    }
+
     /// A window that reports each move at once, and that moves when its size changes, as a Mac's does.
     struct Pretend {
         window: Window,
         renderer: SoftwareRenderer,
         at: Cell<PhysicalPosition>,
         size: Cell<PhysicalSize>,
+        kept: RefCell<SharedString>,
     }
     impl Pretend {
         fn go(&self, at: PhysicalPosition) {
@@ -436,6 +480,17 @@ mod tests {
         fn renderer(&self) -> &dyn Renderer {
             &self.renderer
         }
+        fn internal(&self, _: InternalToken) -> Option<&dyn WindowAdapterInternal> {
+            Some(self)
+        }
+    }
+    impl WindowAdapterInternal for Pretend {
+        /// Slint keeps the text it gives here.
+        fn input_method_request(&self, request: InputMethodRequest) {
+            if let InputMethodRequest::Enable(given) | InputMethodRequest::Update(given) = request {
+                *self.kept.borrow_mut() = given.text;
+            }
+        }
     }
 
     struct NoScreen;
@@ -446,6 +501,7 @@ mod tests {
                 renderer: SoftwareRenderer::new(),
                 at: Cell::default(),
                 size: Cell::new(PhysicalSize::new(440, 100)),
+                kept: RefCell::default(),
             });
             MADE.with(|all| all.borrow_mut().push(made.clone()));
             Ok(made)
@@ -469,7 +525,6 @@ mod tests {
         }
     }
 
-    /// Off the main thread, `visible_area` gives back what it is asked about, so this is also the screen.
     const ANCHOR: Rect = Rect {
         x: 300,
         y: 200,
@@ -764,5 +819,70 @@ mod tests {
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
         assert_eq!(DRAGS.get(), 1);
         assert_eq!(asked.take(), ["dismiss"]);
+    }
+
+    #[test]
+    fn slint_keeps_no_text_of_a_closed_panel() {
+        let rig = Rig::new();
+        rig.working(3);
+        // As Slint does when it draws a box that has the keyboard.
+        *rig.window.kept.borrow_mut() = "word word word ".into();
+        rig.app.hide();
+        assert_eq!(*rig.window.kept.borrow(), "");
+        // And a panel that opens after it still has its keys.
+        let asked = rig.asked();
+        rig.long_review();
+        rig.key(Key::Return);
+        assert_eq!(asked.take(), ["replace"]);
+    }
+
+    #[test]
+    fn an_update_of_an_open_panel_does_not_take_the_keyboard_back() {
+        let rig = Rig::new();
+        rig.working(1);
+        assert!(rig.app.had_keyboard());
+        // The person clicked in another app.
+        screen::KEYBOARD.set(false);
+        rig.app
+            .window_event(&winit::event::WindowEvent::Focused(false));
+        let before = rig.window.size.get();
+        rig.working(80);
+        assert_ne!(rig.window.size.get(), before);
+        assert!(!screen::KEYBOARD.get());
+    }
+
+    #[test]
+    fn a_panel_that_lost_the_keyboard_once_has_not_kept_it() {
+        let rig = Rig::new();
+        rig.working(1);
+        rig.app
+            .window_event(&winit::event::WindowEvent::Focused(false));
+        // It has the keyboard again, by a click.
+        assert!(rig.app.has_keyboard());
+        assert!(!rig.app.had_keyboard());
+        rig.app.hide();
+        rig.working(1);
+        assert!(rig.app.had_keyboard());
+    }
+
+    #[test]
+    fn the_panel_waits_with_its_new_size_while_the_mouse_button_is_held_on_it() {
+        let rig = Rig::new();
+        rig.working(1);
+        let before = rig.window.size.get();
+        screen::MOUSE.set(true);
+        rig.working(80);
+        rig.turn();
+        assert_eq!(rig.window.size.get(), before);
+        screen::MOUSE.set(false);
+        rig.turn();
+        rig.turn();
+        let after = rig.window.size.get();
+        assert_ne!(after, before);
+        // Held in another app: no reason to wait.
+        screen::MOUSE.set(true);
+        screen::KEYBOARD.set(false);
+        rig.working(1);
+        assert_ne!(rig.window.size.get(), after);
     }
 }

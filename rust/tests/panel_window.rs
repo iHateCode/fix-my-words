@@ -338,6 +338,22 @@ fn an_idle_panel_is_not_drawn_again() {
     rig.command_c();
     assert_eq!(rig.take_seen(), ["copy"]);
 
+    // The Tab key keeps a cursor in the box, but only until the panel opens again.
+    rig.key(Key::Tab);
+    rig.panel.invoke_take_keys();
+    rig.drag((60., LINE), (60., LINE));
+    rig.turn(100);
+    assert_eq!(rig.turn(500), 0, "after a click in the next panel");
+    // The tooltip of the close button comes once, and goes.
+    let window = &rig.window.window;
+    let position = LogicalPosition::new(818., 22.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    assert!(rig.turn(100) > 0);
+    assert_eq!(rig.turn(500), 0, "with the tooltip");
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert!(rig.turn(10) > 0);
+    assert_eq!(rig.turn(500), 0, "after the tooltip");
+
     // Working is not idle, but it may draw only as often as the busy sign turns.
     rig.working();
     let drawn = rig.turn(100);

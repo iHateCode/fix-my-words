@@ -35,6 +35,7 @@ cat > "$app/Contents/Info.plist" <<END
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.0.0</string>
     <key>CFBundleVersion</key><string>1</string>
+    <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>
     <key>LSMinimumSystemVersion</key><string>26.6</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

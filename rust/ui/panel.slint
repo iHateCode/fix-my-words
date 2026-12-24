@@ -1,40 +1,117 @@
-import { Button, ScrollView, Palette } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { CommandList, CommandRow } from "list.slint";
+import { Caption, FormButton, Label, Look } from "form.slint";
 
-// Every string that holds the user's text or OpenRouter's words goes into a plain Text. Only `changes`
-// is styled, and view.rs escapes it. No link handler is connected.
+// Every string that holds the user's text or OpenRouter's words goes into a plain Text or TextInput, so
+// none of it can act as markup. Sizes and colours are those of the Mac app's panel.
 
+// A rectangle behind changed words, from the top left corner of the text. Removed words are also struck through.
+export struct ChangeMark { x: length, y: length, width: length, height: length, added: bool }
+
+// Text to read and select. At most 320 points of it show; the rest scrolls. No height without text.
 component TextBox inherits Rectangle {
     in property <string> text;
-    in property <bool> is-styled;
-    in property <styled-text> styled;
+    in property <[ChangeMark]> marks;
+    // The person came with the Tab key, so the box keeps the keyboard and its cursor.
+    in property <bool> tabbed;
+    out property <bool> has-focus: input.has-focus;
+    out property <bool> has-selection: input.has-selection;
+    out property <int> anchor: input.anchor-position-byte-offset;
+    out property <int> cursor: input.cursor-position-byte-offset;
+    // A click selected nothing, so the keyboard goes back: a cursor would blink, and draw, for ever.
+    callback give-back();
 
-    height: min(320px, column.preferred-height);
-    border-width: 1px;
-    border-color: Palette.border;
-    border-radius: 4px;
+    public function select(from: int, to: int) {
+        input.focus();
+        input.set-selection-offsets(from, to);
+    }
 
-    ScrollView {
+    height: root.text == "" ? 0px : min(320px, column.preferred-height);
+
+    Timer {
+        interval: 600ms;
+        running: input.has-focus && !input.has-selection && !root.tabbed;
+        triggered => { root.give-back(); }
+    }
+    // The bar stands beside the text, in the free space that every box has at its right.
+    view := ScrollView {
+        x: 0px;
+        y: 0px;
+        width: root.width + 12px;
+        height: root.height;
+        content-width: root.width;
         content-height: column.preferred-height;
-        column := VerticalLayout {
-            width: parent.visible-width;
-            padding: 8px;
-            if !root.is-styled: Text {
-                text: root.text;
-                wrap: word-wrap;
+        horizontal-scrollbar-policy: always-off;
+
+        // System red and green at 25 %.
+        for mark in root.marks: Rectangle {
+            x: mark.x;
+            y: mark.y;
+            width: mark.width;
+            height: mark.height;
+            background: mark.added ? (Look.dark ? #30d15840 : #34c75940) : (Look.dark ? #ff453a40 : #ff3b3040);
+            if !mark.added: Rectangle {
+                y: parent.height * 0.55;
+                height: 1px;
+                background: Look.text;
             }
-            if root.is-styled: StyledText {
-                text: root.styled;
-                default-color: Palette.foreground;
+        }
+        column := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            alignment: start;
+            input := TextInput {
+                text: root.text;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: 13px;
+                letter-spacing: Look.spacing;
+                color: Look.text;
+                selection-background-color: Look.accent;
+                selection-foreground-color: Look.on-accent;
+                accessible-role: none;
+                // Slint ends the selection of a box only when the box loses the keyboard. So a box with a
+                // selection must have it, also when it went back in the middle of a slow press.
+                changed has-selection => {
+                    if self.has-selection && !self.has-focus {
+                        self.focus();
+                    }
+                }
+                // Selecting past the edge scrolls.
+                cursor-position-changed(at) => {
+                    view.content-y = min(0px, clamp(view.content-y, -at.y, root.height - at.y - 16px));
+                }
             }
         }
     }
 }
 
-component Caption inherits Text {
-    font-size: 11px;
-    color: Palette.foreground.transparentize(35%);
-    wrap: word-wrap;
+// The Mac's small busy sign. Slint's own Spinner draws the whole panel again 60 times a second.
+component BusySign {
+    property <int> step;
+    width: 16px;
+    height: 16px;
+    Timer {
+        interval: 100ms;
+        running: true;
+        triggered => { root.step = mod(root.step + 1, 8); }
+    }
+    for spoke in 8: Path {
+        property <angle> angle: spoke * 45deg;
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: Look.text;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        // The darkest spoke goes round clockwise, with a tail.
+        opacity: 0.75 - 0.08 * mod(root.step - spoke + 8, 8);
+        MoveTo { x: 8 + 3.6 * sin(angle); y: 8 - 3.6 * cos(angle); }
+        LineTo { x: 8 + 6.6 * sin(angle); y: 8 - 6.6 * cos(angle); }
+    }
 }
 
 export enum PanelKind { list, working, review, message }
@@ -45,8 +122,14 @@ export component PanelWindow inherits Window {
     // The text of the only box, or of "New version".
     in property <string> body;
     in property <bool> has-body;
-    in property <styled-text> changes;
     in property <bool> has-changes;
+    // src/changes.rs fills these three. The text of "Changes", removed words included.
+    in property <string> changes-text;
+    // What a screen reader says after "Changes: ".
+    in property <string> changes-spoken;
+    in property <[ChangeMark]> marks;
+    // The line that says how to reach a panel without the keyboard; empty for none.
+    in property <string> go-to;
     in property <bool> used-backup;
     in property <bool> too-long;
     in property <bool> clipboard-lost;
@@ -65,12 +148,22 @@ export component PanelWindow inherits Window {
     out property <length> largest-height: 500px;
     out property <length> wanted-height: root.kind == PanelKind.list ? list.preferred-height : page.preferred-height;
 
+    // A text box has the keyboard, or had it when the window lost it.
+    out property <bool> reading: changes-box.has-focus || changes-box.has-selection || body-box.has-focus || body-box.has-selection;
+
     callback replace();
     callback copy();
     callback dismiss();
     callback act();
+    // The mouse went down beside the text and the buttons: from here on it moves the panel.
+    callback drag();
     // The content needs another height, for example because a search left fewer rows.
     callback resized();
+    // Cmd+C, before a text box sees it: the text of the box with a selection, and the two ends of the
+    // selection in bytes. No such box: "", 0, 0. False: the key is not ours.
+    callback copy-key(string, int, int) -> bool;
+    // "Changes" has another width, so the marks need new places.
+    callback measure-changes();
     callback search-edited(string);
     // Counts in `rows`.
     callback pick-row(int);
@@ -78,13 +171,27 @@ export component PanelWindow inherits Window {
     callback pick-number(int) -> bool;
 
     public function take-keys() {
+        root.tabbed = false;
+        root.on-close = false;
+        root.close-tip = false;
         if root.kind == PanelKind.list {
             list.take-keys();
         } else {
             keys.focus();
         }
     }
+    // Slint keeps the text of the last text box that was drawn with the keyboard, until another box to type in
+    // gets it. The search box is the only one here.
+    public function forget-text() {
+        root.search = "";
+        list.take-keys();
+        keys.focus();
+    }
     public function choose(row: int) { list.choose(row); }
+    // Selects from one byte to another and gives that box the keyboard, as a mouse would: in "Changes", and
+    // in "New version" or the only box.
+    public function select-changes(from: int, to: int) { changes-box.select(from, to); }
+    public function select-body(from: int, to: int) { body-box.select(from, to); }
 
     // Keys of the list, before the search box sees them.
     function list-key(event: KeyEvent) -> EventResult {
@@ -111,12 +218,30 @@ export component PanelWindow inherits Window {
         reject
     }
 
+    property <bool> tabbed;
+    // The mouse moved onto the close button of the page, and has rested there long enough for the tooltip.
+    property <bool> on-close;
+    property <bool> close-tip;
+    property <length> text-width: root.wanted-width - 28px;
+    property <length> column-width: (root.text-width - 14px) / 2;
+
+    function copy-pressed() -> bool {
+        if changes-box.has-selection {
+            return root.copy-key(root.changes-text, changes-box.anchor, changes-box.cursor);
+        }
+        if body-box.has-selection {
+            return root.copy-key(root.body, body-box.anchor, body-box.cursor);
+        }
+        root.copy-key("", 0, 0)
+    }
+
     changed wanted-height => { root.resized(); }
 
     title: "Fix My Words";
     no-frame: true;
     always-on-top: true;
-    background: Palette.background;
+    background: Look.window;
+    default-font-size: 13px;
 
     keys := FocusScope {
         // On a Mac, Slint reports the Command key as `control`.
@@ -139,11 +264,25 @@ export component PanelWindow inherits Window {
                 root.replace();
                 return accept;
             }
-            if ((event.text == "c" || event.text == "C") && event.modifiers.control && (root.kind == PanelKind.review || root.has-copy)) {
-                root.copy();
+            if ((event.text == "c" || event.text == "C") && event.modifiers.control && root.copy-pressed()) {
                 return accept;
             }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                root.tabbed = true;
+            }
             reject
+        }
+
+        // Behind everything, so a drag starts on the header or an empty edge, never in a text or on a button.
+        // Not a WindowMoveArea: that waits for 8 points of movement, and macOS wants the press itself.
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    // A click beside the text ends its selection.
+                    root.take-keys();
+                    root.drag();
+                }
+            }
         }
 
         list := CommandList {
@@ -167,74 +306,129 @@ export component PanelWindow inherits Window {
             spacing: 10px;
             alignment: start;
 
-            HorizontalLayout {
-                Text {
-                    text: root.heading;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    overflow: elide;
-                }
-                Rectangle {
-                    width: 24px;
-                    height: 24px;
-                    border-radius: 12px;
-                    background: close.has-hover ? Palette.border : transparent;
-                    accessible-role: button;
-                    accessible-label: "Close";
-                    accessible-action-default => { root.dismiss(); }
-                    Text { text: "×"; font-size: 18px; }
-                    close := TouchArea { clicked => { root.dismiss(); } }
-                }
-            }
-
-            if root.message != "": Text {
-                text: root.message;
-                width: root.wanted-width - 28px;
-                wrap: word-wrap;
-            }
-
-            if root.has-changes: HorizontalLayout {
-                spacing: 14px;
-                VerticalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    horizontal-stretch: 1;
-                    preferred-width: 0;
-                    Caption { text: "Changes"; }
-                    TextBox {
-                        is-styled: true;
-                        styled: root.changes;
+            // Each part brings its own space above, because the two boxes are always there, also when empty.
+            VerticalLayout {
+                HorizontalLayout {
+                    height: 17px;
+                    Label {
+                        text: root.heading;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 15px;
+                            height: 15px;
+                            accessible-role: button;
+                            accessible-label: "Close";
+                            accessible-action-default => { root.dismiss(); }
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: @image-url("icons/close.svg");
+                                colorize: Look.faint;
+                                accessible-role: none;
+                            }
+                            TouchArea {
+                                clicked => { root.dismiss(); }
+                                // Not `has-hover`: that stays true in a panel that was closed by this button.
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.move {
+                                        root.on-close = true;
+                                    } else {
+                                        root.on-close = false;
+                                        root.close-tip = false;
+                                    }
+                                }
+                                changed has-hover => {
+                                    if !self.has-hover {
+                                        root.on-close = false;
+                                        root.close-tip = false;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                VerticalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    horizontal-stretch: 1;
-                    preferred-width: 0;
-                    Caption { text: "New version"; }
-                    TextBox { text: root.body; }
+                if root.message != "": VerticalLayout {
+                    padding-top: 10px;
+                    Label {
+                        text: root.message;
+                        width: root.text-width;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.go-to != "": VerticalLayout {
+                    padding-top: 6px;
+                    Caption { text: root.go-to; }
+                }
+                Rectangle {
+                    property <length> above: root.has-changes ? 27px : 10px;
+                    height: !root.has-body && !root.has-changes ? 0px : self.above + max(changes-box.height, body-box.height);
+
+                    if root.has-changes: Caption {
+                        x: 0px;
+                        y: 10px;
+                        text: "Changes";
+                    }
+                    if root.has-changes: Caption {
+                        x: root.column-width + 14px;
+                        y: 10px;
+                        text: "New version";
+                    }
+                    changes-box := TextBox {
+                        x: 0px;
+                        y: parent.above;
+                        width: root.column-width;
+                        visible: root.has-changes;
+                        text: root.changes-text;
+                        marks: root.marks;
+                        tabbed: root.tabbed;
+                        // For this role Slint sends a value instead of the label, so the label holds it all.
+                        accessible-role: text;
+                        accessible-label: "Changes: " + root.changes-spoken;
+                        give-back => { keys.focus(); }
+                        changed width => { root.measure-changes(); }
+                    }
+                    body-box := TextBox {
+                        x: root.has-changes ? root.column-width + 14px : 0px;
+                        y: parent.above;
+                        width: root.has-changes ? root.column-width : root.text-width;
+                        visible: root.has-body;
+                        text: root.body;
+                        tabbed: root.tabbed;
+                        accessible-role: text-input;
+                        accessible-label: root.kind == PanelKind.review ? "New version" : "Text";
+                        accessible-value: root.body;
+                        accessible-read-only: true;
+                        give-back => { keys.focus(); }
+                    }
                 }
             }
-            if root.has-body && !root.has-changes: TextBox { text: root.body; }
 
             if root.too-long: Caption { text: "Too long to highlight changes"; }
             if root.used-backup: Caption { text: "Written by the backup model because the main model failed."; }
-            if root.clipboard-lost: Text {
+            if root.clipboard-lost: Label {
                 text: "Your clipboard couldn't be put back.";
-                width: root.wanted-width - 28px;
+                width: root.text-width;
                 wrap: word-wrap;
             }
 
             if root.kind == PanelKind.working: HorizontalLayout {
                 spacing: 8px;
-                Caption {
-                    text: "Working…";
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    BusySign {}
                 }
-                Button {
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Caption { text: "Working…"; }
+                }
+                FormButton {
                     text: "Cancel";
                     clicked => { root.dismiss(); }
                 }
@@ -242,15 +436,15 @@ export component PanelWindow inherits Window {
             if root.kind == PanelKind.review: HorizontalLayout {
                 spacing: 8px;
                 alignment: end;
-                Button {
+                FormButton {
                     text: "Discard";
                     clicked => { root.dismiss(); }
                 }
-                Button {
+                FormButton {
                     text: "Copy";
                     clicked => { root.copy(); }
                 }
-                Button {
+                FormButton {
                     text: "Replace";
                     primary: true;
                     clicked => { root.replace(); }
@@ -258,7 +452,7 @@ export component PanelWindow inherits Window {
             }
             if root.has-copy: HorizontalLayout {
                 alignment: end;
-                Button {
+                FormButton {
                     text: "Copy";
                     primary: true;
                     clicked => { root.copy(); }
@@ -266,12 +460,42 @@ export component PanelWindow inherits Window {
             }
             if root.action != "": HorizontalLayout {
                 alignment: end;
-                Button {
+                FormButton {
                     text: root.action;
                     primary: true;
                     clicked => { root.act(); }
                 }
             }
+        }
+
+        // Slint's own Tooltip is pushed against the edge of the window.
+        Timer {
+            interval: 500ms;
+            running: root.on-close && !root.close-tip;
+            triggered => { root.close-tip = true; }
+        }
+        if root.close-tip && root.kind != PanelKind.list: Rectangle {
+            x: root.wanted-width - self.width - 8px;
+            y: 35px;
+            width: tip.preferred-width + 12px;
+            height: 19px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Look.field-border;
+            background: Look.dark ? #2d2d2d : #fafafa;
+            tip := Label {
+                text: "Close (Esc)";
+                font-size: 11px;
+                accessible-role: none;
+            }
+        }
+
+        // The thin edge that macOS draws around a window. src/platform/mac/window.rs rounds the window itself.
+        Rectangle {
+            visible: Look.mac;
+            border-width: 1px;
+            border-radius: 16px;
+            border-color: Look.dark ? #ffffff26 : #00000033;
         }
     }
 }

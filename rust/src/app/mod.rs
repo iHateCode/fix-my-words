@@ -21,6 +21,7 @@ use slint::{ComponentHandle, Timer};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use self::keyboard::KeptKeyboard;
+use crate::changes::PanelText;
 use crate::commands_window::CommandsScreen;
 use crate::controller::{self, Command, Screen, Setup};
 use crate::core::commands::CommandList;
@@ -33,6 +34,7 @@ use crate::key_store::SystemKeyStore;
 use crate::list::ListScreen;
 use crate::settings::{self, Keep, Request, Settings};
 use crate::settings_window::SettingsScreen;
+use crate::spot::Spot;
 use crate::store::{self, Kept, Store};
 use crate::types::*;
 use crate::ui::{AboutWindow, PanelWindow, SettingsTab};
@@ -54,8 +56,8 @@ struct App {
     history_window: RefCell<Option<history::Open>>,
     commands: UnboundedSender<Command>,
     in_use: Arc<AtomicBool>,
-    /// Where the panel is, while it shows.
-    at: RefCell<Option<Rect>>,
+    text: Rc<PanelText>,
+    spot: RefCell<Spot>,
     /// What the panel is placed against.
     anchor: Cell<Rect>,
     keyboard: KeptKeyboard,
@@ -126,6 +128,7 @@ impl App {
             // An old message's timer must not close what this press opens.
             if matches!(command, Command::Shortcut { .. }) {
                 self.close_timer.stop();
+                self.spot.borrow_mut().pressed();
             }
             self.send(command);
         }
@@ -357,6 +360,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.send(Command::Pick(id));
         }
     });
+    let text = panel::text(&panel, platform::desktop(), in_use.clone());
+    panel::drag(&panel, platform::drag_window);
     let app = Rc::new(App {
         panel,
         list,
@@ -370,7 +375,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         start,
         commands,
         in_use: in_use.clone(),
-        at: RefCell::new(None),
+        text,
+        spot: RefCell::default(),
         anchor: Cell::new(Rect {
             x: 0,
             y: 0,

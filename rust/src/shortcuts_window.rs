@@ -88,6 +88,10 @@ impl<R: Registrar + 'static> ShortcutsScreen<R> {
         self.act(|shortcuts| shortcuts.set_paused(paused));
     }
 
+    pub fn paused(&self) -> bool {
+        self.shortcuts.borrow().paused()
+    }
+
     pub fn pressed(&self, id: u32) -> Option<Slot> {
         self.shortcuts.borrow().pressed(id)
     }

@@ -9,14 +9,15 @@ use super::{App, on_window_thread};
 use crate::controller::Command;
 use crate::core::commands::CommandList;
 use crate::core::preferences::Preferences;
+use crate::core::shortcut::Slot;
 use crate::log;
-use crate::shortcuts::Shortcuts;
+use crate::shortcuts::{Registrar, Shortcuts};
 use crate::shortcuts_window::ShortcutsScreen;
 use crate::store::Kept;
 use crate::ui::SettingsWindow;
 use crate::winit_keys::WinitKeys;
 
-pub(super) type Screen = Rc<ShortcutsScreen<Option<GlobalHotKeyManager>>>;
+pub(super) type Screen = Rc<ShortcutsScreen<Box<dyn Registrar>>>;
 
 /// The system's manager, with its presses joined to the app. None: the system gives none.
 pub(super) fn manager() -> Option<GlobalHotKeyManager> {
@@ -28,27 +29,32 @@ pub(super) fn manager() -> Option<GlobalHotKeyManager> {
                     return;
                 };
                 let had_keyboard = app.had_keyboard();
-                app.send_exclusive(Command::Shortcut {
-                    had_keyboard,
-                    has_keyboard: app.has_keyboard(),
-                    command: slot.command(),
-                });
+                app.send_exclusive(press(slot, had_keyboard, app.has_keyboard()));
             });
         }
     }));
     Some(manager)
 }
 
-/// Registers what is saved. `manager` None registers nothing.
+/// What a press of `slot`'s shortcut asks of the worker.
+fn press(slot: Slot, had_keyboard: bool, has_keyboard: bool) -> Command {
+    Command::Shortcut {
+        had_keyboard,
+        has_keyboard,
+        command: slot.command(),
+    }
+}
+
+/// Registers what is saved. Without a manager, `None`, everything is refused.
 pub(super) fn connect(
     window: &SettingsWindow,
-    manager: Option<GlobalHotKeyManager>,
+    manager: impl Registrar + 'static,
     preferences: Arc<Kept<Preferences>>,
     commands: Arc<Kept<CommandList>>,
 ) -> Screen {
     ShortcutsScreen::new(
         window,
-        Shortcuts::new(manager, preferences, commands),
+        Shortcuts::new(Box::new(manager), preferences, commands),
         Box::new(WinitKeys::new(slint::ComponentHandle::window(window))),
     )
 }
@@ -69,8 +75,22 @@ impl App {
 
     /// The main shortcut as the person reads it, such as "⇧⌘W". None: pressing it would not open the list,
     /// so a line that names it is left out. `Shortcuts::opens_list`.
-    #[allow(dead_code)] // until the panel asks
     pub(super) fn shown_main_shortcut(&self) -> Option<String> {
         self.shortcuts.opens_list()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::commands::CommandId;
+
+    #[test]
+    fn a_press_carries_the_command_of_its_slot() {
+        let id = CommandId(uuid::Uuid::from_u128(1));
+        for (slot, wanted) in [(Slot::Main, None), (Slot::Command(id), Some(id))] {
+            let pressed = press(slot, false, false);
+            assert!(matches!(pressed, Command::Shortcut { command, .. } if command == wanted));
+        }
     }
 }

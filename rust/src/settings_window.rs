@@ -75,11 +75,6 @@ impl<K: KeyStore + 'static> SettingsScreen<K> {
         *self.closed.borrow_mut() = Some(Box::new(then));
     }
 
-    pub fn show_shortcut_problem(&self, problem: &str) {
-        self.window.set_shortcut_problem(problem.into());
-        self.window.set_tab(SettingsTab::General);
-    }
-
     pub fn answer(&self, answer: Answer) {
         self.act(|settings| settings.answer(answer));
     }

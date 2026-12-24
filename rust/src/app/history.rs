@@ -67,32 +67,97 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::cell::{Cell, RefCell};
     use std::sync::Mutex;
+    use std::time::Duration;
 
+    use global_hotkey::hotkey::HotKey;
     use slint::platform::WindowEvent;
     use slint::{Model, Timer};
     use tokio::sync::mpsc::unbounded_channel;
 
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
-    use crate::app::{APP, close_together, commands, start};
+    use crate::app::{APP, close_together, commands, panel, start, tray};
     use crate::controller::Keeper;
+    use crate::core::preferences::Preferences;
     use crate::core::resources;
     use crate::history::HistorySwitch;
     use crate::history_window::SwitchScreen;
     use crate::key_store::SystemKeyStore;
     use crate::list::ListScreen;
+    use crate::platform::Desktop;
     use crate::settings::{Keep, Settings};
     use crate::settings_window::SettingsScreen;
+    use crate::shortcuts::{Refused, Registrar};
     use crate::store::{Kept, Store};
-    use crate::types::Rect;
+    use crate::types::*;
     use crate::ui::{AboutWindow, CommandsQuestion, PanelWindow};
 
-    /// The app without its tray, shortcut and worker, over a new folder. The saved key is never read:
-    /// that happens when Settings opens, and it is not opened here.
-    fn app() -> Rc<App> {
+    /// What was put on the pretend clipboard: the text, and whether it was marked private.
+    pub type Clipboard = Arc<Mutex<Vec<(String, bool)>>>;
+
+    /// A system with nothing but a clipboard that can be written to.
+    struct OnlyClipboard(Clipboard);
+    impl Desktop for OnlyClipboard {
+        fn front_target(&self) -> Option<Target> {
+            None
+        }
+        fn access(&self, _: Target) -> Access {
+            Access::Blocked
+        }
+        fn anchor(&self, _: Target) -> Rect {
+            unreachable!()
+        }
+        fn read_direct(&self, _: Target) -> DirectRead {
+            DirectRead::Password
+        }
+        fn bring_to_front(&self, _: Target) {}
+        fn is_focused(&self, _: Target) -> bool {
+            false
+        }
+        fn modifiers_down(&self) -> bool {
+            true
+        }
+        fn send(&self, _: Chord) -> Sent {
+            Sent::None
+        }
+        fn clipboard_count(&self) -> u64 {
+            0
+        }
+        fn save_clipboard(&self) -> Saved {
+            Saved::Unsafe
+        }
+        fn clipboard_text(&self) -> Result<Option<String>, Busy> {
+            Err(Busy)
+        }
+        fn set_clipboard_text(&self, text: &str, private: bool) -> Result<(), SetTextError> {
+            self.0.lock().unwrap().push((text.into(), private));
+            Ok(())
+        }
+        fn restore_clipboard(&self, _: &Snapshot) -> Result<(), Busy> {
+            Err(Busy)
+        }
+        fn clear_clipboard(&self) -> Result<(), Busy> {
+            Err(Busy)
+        }
+        fn forget_copy(&self, _: &str) {}
+        fn pause(&self, _: Duration) {}
+    }
+
+    /// Grants every shortcut and asks the real system for none.
+    struct Granted;
+    impl Registrar for Granted {
+        fn register(&mut self, _: HotKey) -> Result<(), Refused> {
+            Ok(())
+        }
+        fn unregister(&mut self, _: HotKey) {}
+    }
+
+    /// The app without its tray and worker, over a new folder, and its settings file. The saved key is never
+    /// read: that happens when Settings opens, and it is not opened here.
+    pub fn app(clipboard: Clipboard) -> (Rc<App>, Arc<Kept<Preferences>>) {
         let folder = std::env::temp_dir().join(format!("fmw-app-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::open(Some(folder)).unwrap());
         let preferences = Arc::new(Kept::open(store.clone()));
@@ -112,11 +177,10 @@ mod tests {
             settings.window(),
             HistorySwitch::new(history.clone(), preferences),
         );
-        // No manager: this test never registers a shortcut.
         let shortcuts = crate::app::shortcuts::connect(
             settings.window(),
-            None,
-            shortcut_preferences,
+            Granted,
+            shortcut_preferences.clone(),
             shortcut_commands,
         );
         close_together(
@@ -136,7 +200,9 @@ mod tests {
         );
         let panel = PanelWindow::new().unwrap();
         let list = ListScreen::new(&panel, |_| {});
-        Rc::new(App {
+        let in_use: Arc<AtomicBool> = Arc::default();
+        let text = panel::text(&panel, Box::new(OnlyClipboard(clipboard)), in_use.clone());
+        let app = App {
             panel,
             list,
             settings,
@@ -148,8 +214,9 @@ mod tests {
             history_switch,
             history_window: RefCell::new(None),
             commands: unbounded_channel().0,
-            in_use: Arc::default(),
-            at: RefCell::new(None),
+            in_use,
+            text,
+            spot: RefCell::default(),
             anchor: Cell::new(Rect {
                 x: 0,
                 y: 0,
@@ -161,7 +228,8 @@ mod tests {
             close_timer: Timer::default(),
             settle_timer: Timer::default(),
             quit_timer: Timer::default(),
-        })
+        };
+        (Rc::new(app), shortcut_preferences)
     }
 
     /// Runs what was left for the event loop.
@@ -182,7 +250,7 @@ mod tests {
     #[test]
     fn the_windows_in_the_running_app() {
         i_slint_backend_testing::init_integration_test_with_mock_time();
-        let app = app();
+        let (app, _) = app(Arc::default());
         APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
         // A fix made while the window is open appears in it, and opening again keeps the window.
@@ -243,6 +311,22 @@ mod tests {
         assert!(window.get_shortcut_recording());
         app.quit();
         assert!(!window.get_shortcut_recording(), "quit");
+
+        // A change on the Commands tab reaches the shortcuts: the recording command is deleted.
+        window.invoke_command_picked(0);
+        window.invoke_shortcut_record(true);
+        assert!(window.get_command_shortcut_recording());
+        window.invoke_command_delete();
+        window.invoke_command_picked(0);
+        assert!(!window.get_command_shortcut_recording(), "deleted");
+
+        // The menu's Pause. No turn of the event loop follows, so no menu bar icon is made.
+        let tray = crate::ui::Tray::new().unwrap();
+        tray::connect(&tray);
+        tray.invoke_pause_toggled(true);
+        assert!(app.shortcuts.paused());
+        tray.invoke_pause_toggled(false);
+        assert!(!app.shortcuts.paused());
 
         APP.with(|slot| slot.borrow_mut().take());
     }

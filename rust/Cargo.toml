@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 global-hotkey = "=0.11.0"
+i-slint-core = "=1.19.1"      # already part of `slint`; src/changes.rs asks it where a letter is
 keyring-core = "=1.1.0"
 raw-window-handle = "0.6"
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "charset", "http2", "system-proxy"] }
@@ -30,7 +31,6 @@ slint-build = "=1.19.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"      # tests/settings_window.rs presses the buttons
-i-slint-core = "=1.19.1"      # tests/view.rs reads the visible text back
 tokio = { version = "=1.55.0", features = ["net", "io-util", "test-util"] }   # examples/stub_openrouter.rs; tests of time limits
 
 [target.'cfg(target_os = "macos")'.dependencies]

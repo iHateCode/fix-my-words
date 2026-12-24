@@ -12,6 +12,11 @@ pub(super) fn show() -> Result<Tray, Box<dyn std::error::Error>> {
     tray.on_open_history(with(App::open_history));
     tray.on_open_settings(with(App::open_settings));
     tray.on_open_about(with(|app| bring_up(&app.about)));
+    tray.on_pause_toggled(|paused| {
+        if let Some(app) = super::app() {
+            app.set_paused(paused);
+        }
+    });
     tray.on_quit(with(App::quit));
     Ok(tray)
 }

@@ -46,6 +46,7 @@ struct App {
     list: Rc<ListScreen>,
     settings: Rc<SettingsScreen<SystemKeyStore>>,
     commands_tab: Rc<CommandsScreen>,
+    shortcuts: shortcuts::Screen,
     about: AboutWindow,
     start: start::Start,
     history: Arc<History>,
@@ -153,6 +154,7 @@ impl App {
     }
 
     fn open_settings(&self) {
+        self.shortcuts.stop_recording();
         self.start.refresh();
         self.history_switch.refresh();
         self.settings.open();
@@ -160,6 +162,7 @@ impl App {
     }
 
     fn quit(&self) {
+        self.shortcuts.stop_recording();
         self.commands_tab.save_now(); // now, should the app be ended before its loop is
         let command = Command::Quit {
             had_keyboard: self.had_keyboard(),
@@ -232,8 +235,16 @@ fn close_together(
     settings: &SettingsScreen<SystemKeyStore>,
     tab: Rc<CommandsScreen>,
     switch: Rc<SwitchScreen>,
+    shortcuts: shortcuts::Screen,
 ) {
+    let weak = Rc::downgrade(&shortcuts);
+    tab.on_changed(move || {
+        if let Some(shortcuts) = weak.upgrade() {
+            shortcuts.refresh();
+        }
+    });
     settings.on_closed(move || {
+        shortcuts.close();
         tab.close();
         switch.close();
     });
@@ -303,6 +314,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         move |request| ask_openrouter(&settings_server, request),
         || open_address("https://openrouter.ai/keys"),
     )?;
+    // Kept with the app until the end: dropping the manager gives the shortcuts back.
+    let shortcuts = shortcuts::connect(
+        settings.window(),
+        shortcuts::manager(),
+        preferences.clone(),
+        commands_file.clone(),
+    );
     let commands_tab = commands::connect(
         settings.window(),
         commands_file.clone(),
@@ -314,7 +332,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings.window(),
         HistorySwitch::new(history.clone(), preferences),
     );
-    close_together(&settings, commands_tab.clone(), history_switch.clone());
+    close_together(
+        &settings,
+        commands_tab.clone(),
+        history_switch.clone(),
+        shortcuts.clone(),
+    );
     history.on_changed(|| on_window_thread(App::refresh_history));
     let (commands, receiver) = unbounded_channel();
     let in_use = Arc::new(AtomicBool::new(false));
@@ -339,6 +362,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         list,
         settings,
         commands_tab,
+        shortcuts,
         history: history.clone(),
         history_switch,
         history_window: RefCell::new(None),
@@ -365,14 +389,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let key_missing = start::log_start(history_on, || !test_server && !start::key_stored());
 
-    // Kept until the end: dropping it gives the shortcut back.
-    let shortcut = shortcuts::register_shortcut();
-    if shortcut.is_err() {
-        log::event("shortcut_taken", &[]);
+    if app.main_shortcut_refused() {
         app.open_settings();
-        app.settings.show_shortcut_problem(
-            "The shortcut is already taken by another program, so it does nothing.",
-        );
+        app.settings.window().set_tab(SettingsTab::General);
         start::focus_settings_later();
     }
 

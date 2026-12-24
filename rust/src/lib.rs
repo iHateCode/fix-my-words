@@ -15,12 +15,14 @@ pub mod platform;
 pub mod settings;
 pub mod settings_window;
 pub mod shortcuts;
+pub mod shortcuts_window;
 pub mod start;
 pub mod start_window;
 pub mod store;
 pub mod text_flow;
 pub mod types;
 pub mod view;
+pub mod winit_keys;
 
 /// The windows and the tray, generated from `ui/app.slint`.
 pub mod ui {

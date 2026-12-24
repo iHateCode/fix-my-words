@@ -26,6 +26,7 @@ pub struct CommandsScreen {
     dialogs: Option<Box<dyn FileDialogs>>,
     /// The names in the list. Changed row by row, so that typing a name does not rebuild it.
     names: Rc<VecModel<SharedString>>,
+    changed: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 struct Wait {
@@ -71,6 +72,7 @@ impl CommandsScreen {
                 tab: RefCell::new(CommandsTab::new(commands, preferences, folder, wait)),
                 dialogs,
                 names: Rc::default(),
+                changed: RefCell::new(None),
             }
         });
         window.set_command_names(ModelRc::from(screen.names.clone()));
@@ -81,26 +83,32 @@ impl CommandsScreen {
     }
 
     /// `then` runs after each thing the person does on the tab, so that the shortcuts are compared again.
-    #[allow(unused_variables)] // until the body is written
     pub fn on_changed(&self, then: impl Fn() + 'static) {
-        todo!()
+        *self.changed.borrow_mut() = Some(Box::new(then));
+    }
+
+    fn done(&self) {
+        self.fill();
+        if let Some(then) = &*self.changed.borrow() {
+            then();
+        }
     }
 
     /// `CommandsTab::save_now`, for Quit.
     pub fn save_now(&self) {
         self.tab.borrow_mut().save_now();
-        self.fill();
+        self.done();
     }
 
     /// `CommandsTab::close`, for the window closing.
     pub fn close(&self) {
         self.tab.borrow_mut().close();
-        self.fill();
+        self.done();
     }
 
     fn act(self: &Rc<Self>, step: impl FnOnce(&mut CommandsTab) -> Option<Request>) {
         let request = step(&mut self.tab.borrow_mut());
-        self.fill();
+        self.done();
         if let Some(request) = request {
             self.ask(request);
         }

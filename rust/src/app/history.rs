@@ -352,6 +352,24 @@ pub(super) mod tests {
         tray.invoke_pause_toggled(false);
         assert!(!app.shortcuts.paused());
 
+        // A clipboard that cannot be saved: the refusal says what helps.
+        let anchor = Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        };
+        let refusal = PanelUpdate {
+            state: PanelState::ClipboardUnsafe,
+            clipboard_lost: false,
+            title: String::new(),
+        };
+        app.show(refusal, anchor, false);
+        assert_eq!(
+            app.panel.get_message(),
+            "Your clipboard couldn't be saved, so nothing was copied. Copy something small, then try again."
+        );
+
         APP.with(|slot| slot.borrow_mut().take());
     }
 }

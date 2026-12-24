@@ -1,5 +1,8 @@
 //! Fix My Words in Rust, a proof of concept: one app for Mac and Windows.
 
+/// The crate's version and the commit: see `build_version.rs`.
+pub const VERSION: &str = env!("FMW_VERSION");
+
 pub mod app;
 pub mod changes;
 pub mod commands_tab;

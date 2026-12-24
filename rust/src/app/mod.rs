@@ -398,7 +398,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         in_use.clone(),
     );
     let about = AboutWindow::new()?;
-    about.set_version(env!("CARGO_PKG_VERSION").into());
+    about.set_version(crate::VERSION.into());
     let list = ListScreen::new(&panel, |id| {
         if let Some(app) = app() {
             app.send(Command::Pick(id));

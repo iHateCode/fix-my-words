@@ -26,7 +26,7 @@ You can also:
 - Give any command its own keyboard shortcut, which skips the command list.
 - Turn on **Apply instantly** for a command, so its result is pasted without the review step.
 - Look back at earlier fixes in a searchable History window. Entries older than 30 days are removed over time, and Clear deletes them all.
-- Pick a main model and a backup model from OpenRouter's model list, each with its own thinking level. If the main model fails with a temporary error, Fix My Words retries it once, then asks the backup model. Key and credit errors stop with a message instead.
+- Pick a main model and a backup model from OpenRouter's model list, each with its own thinking level. If the main model fails with a temporary error, Fix My Words retries it once, then asks the backup model. After a time-out or a refused request, it asks the backup model straight away. Key and credit errors stop with a message instead.
 
 ## How it works
 
@@ -52,9 +52,9 @@ You need:
 
 ## First run
 
-1. **Accessibility permission.** Fix My Words reads your selection and pastes the result through macOS Accessibility. On first launch, a window explains this. Click **Open System Settings** and turn on Fix My Words under Privacy & Security → Accessibility. The window closes itself once the permission is granted. No other permission is needed.
-2. **OpenRouter key.** Click the Fix My Words symbol in the menu bar (a small page with a round swap badge), choose Settings…, open the AI tab, paste your key, then click Add key. The key is tested before it is saved.
-3. **Models.** On the same tab, pick a main model and a backup model.
+1. **Accessibility permission.** Fix My Words reads your selection and pastes the result through macOS Accessibility. If the permission is missing when the app starts, a window explains this. Click **Open System Settings** and turn on Fix My Words under Privacy & Security → Accessibility. The window closes itself once the permission is granted. No other permission is needed.
+2. **OpenRouter key.** Click the Fix My Words symbol in the menu bar (a small page with a round swap badge), choose Settings…, open the AI tab, paste your key, then click Add key. The key is tested first, and a key that OpenRouter refuses is not saved.
+3. **Models.** On the same tab, change the main model and the backup model if you like.
 4. **Start at login.** This is off until you turn it on in Settings → General → Start at login.
 
 <img src="docs/images/settings-ai.png" width="400" alt="Settings, AI tab: a saved key with only its last characters shown, Test key and Remove buttons, a field to replace the key, and pickers for the main model, the backup model and each one's thinking level (example models)"> <img src="docs/images/settings-commands.png" width="400" alt="Settings, Commands tab: the command list on the left, and Proofread's name, instruction, Apply instantly switch and hotkey recorder on the right">
@@ -66,20 +66,20 @@ You need:
 - **Nothing is read until you press a shortcut.**
 - **What is sent:** when you pick a command, Fix My Words sends the selected text, the command's instruction and a fixed system prompt to OpenRouter (`https://openrouter.ai/api/v1/chat/completions`) over HTTPS, with your key. Each request also carries two headers that name the app, not you: `HTTP-Referer: https://github.com/iHateCode/fix-my-words` and `X-Title: Fix My Words`. OpenRouter passes it to the provider of the model you chose. The system prompt tells the model to treat your text as text to edit, never as instructions to follow.
 - **Other requests:** the model list is fetched from OpenRouter only after a key is saved (nothing is requested before that), and the Test key, Add key and Replace key buttons check your key with OpenRouter. There is no analytics or telemetry.
-- **What is stored on your Mac:** your key in the login Keychain, on this Mac only (not synced). Your commands and, if History is on, your original and fixed text, in `~/Library/Application Support/FixMyWordsPOC/`. Only your user can read that folder. Entries older than 30 days are hidden when the app starts and removed from disk the next time a fix is saved to History. Turning History off stops new entries and asks whether to delete the saved ones (or keep them until you click Clear). A step log, `log.txt` (rolling to `log.old.txt` at 1 MB), lives in the same folder and holds no text, result or key — only step names, counts, error kinds, app ids and safe model ids; Settings → General → Copy diagnostics copies its last 100 lines with no key, text or history.
-- **Clipboard:** when Fix My Words copies your selection or pastes the result, it saves your clipboard first and puts it back afterwards (after a paste, only if no other app has changed the clipboard since). It marks the pasted text so clipboard managers that respect that marker skip it. Other clipboard managers may still record it. The Copy buttons put text on your clipboard like any other copy.
+- **What is stored on your Mac:** your key in the login Keychain, on this Mac only (not synced). Your commands and, unless you turn History off (it is on by default), your original and fixed text, in `~/Library/Application Support/FixMyWordsPOC/`. Only your user can read that folder. Entries older than 30 days are no longer shown, and are removed from disk the next time a fix is saved to History. Turning History off stops new entries and asks whether to delete the saved ones (or keep them until you click Clear). A step log, `log.txt` (rolling to `log.old.txt` at 1 MB), lives in the same folder and holds no text, result or key — only step names, counts, error kinds, app ids and safe model ids; Settings → General → Copy diagnostics copies its last 100 lines with no key, text or history.
+- **Clipboard:** when Fix My Words copies your selection or pastes the result, it saves your clipboard first and puts it back afterwards. After a paste, it does that only if no other app has changed the clipboard since, and never if the clipboard held something marked as secret, such as a password. It marks the text it pastes so clipboard managers that respect that marker skip it. Other clipboard managers may still record it, and any of them may record a selection that Fix My Words copies. The Copy buttons put text on your clipboard like any other copy.
 
 ## Limits
 
 - macOS only for now, OpenRouter only. The app's interface is in English only; the built-in commands are written and tested in English.
 - Not sandboxed, and not on the Mac App Store, because the App Sandbox would block reading and pasting in other apps.
-- In Chrome, Edge, Teams and other Chromium or Electron apps, it copies the selection with a guarded ⌘C instead of reading it through Accessibility. It works in Microsoft Word, Outlook and Teams.
-- With more than 50 MB on the clipboard, for example a very large picture, nothing is copied or pasted, so that the picture isn't lost. Copy something small and try again.
+- In Chrome, Edge, Teams and apps built on Electron or the Chromium Embedded Framework, it copies the selection with a guarded ⌘C instead of reading it through Accessibility.
+- If a picture, text or file on the clipboard is larger than 50 MB, Fix My Words doesn't copy or paste, so that it isn't lost. Copy something small and try again.
 - Over 20,000 characters, the panel shows the result without highlighted changes.
 
 ## How it compares
 
-Apple's Writing Tools and Grammarly do similar jobs. Fix My Words is different in three ways: you choose the model through OpenRouter, you write your own commands, and you see every change before it is pasted.
+Apple's Writing Tools and Grammarly do similar jobs. Fix My Words is different in three ways: you choose the model through OpenRouter, you write your own commands, and you see the changes before they are pasted, unless you turn on Apply instantly for a command.
 
 ## Build from source
 

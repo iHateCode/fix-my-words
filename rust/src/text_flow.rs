@@ -36,6 +36,14 @@ pub fn read_selection(desktop: &dyn Desktop, target: Target) -> ReadOutcome {
     read_by_copy(desktop, target)
 }
 
+/// Reads the selection of an earlier `target` once more, before a paste. A copy needs its app in front, and
+/// some apps show their selection only then.
+pub fn read_again(desktop: &dyn Desktop, target: Target) -> ReadOutcome {
+    desktop.bring_to_front(target);
+    desktop.pause(AFTER_ACTIVATING);
+    read_selection(desktop, target)
+}
+
 fn read_by_copy(desktop: &dyn Desktop, target: Target) -> ReadOutcome {
     if !wait_for_keys(desktop) {
         return untouched(nothing_selected());

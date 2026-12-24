@@ -268,6 +268,9 @@ impl App {
                     NotPasted::LostKeyboard => {
                         "Nothing was pasted, because you left this panel."
                     }
+                    NotPasted::SelectionChanged => {
+                        "Nothing was pasted, because the selected text changed or couldn't be read."
+                    }
                     NotPasted::KeysHeld => "Nothing was pasted, because a key was held down.",
                     NotPasted::KeysRefused => {
                         "Nothing was pasted, because the system didn't take the key presses."

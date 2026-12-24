@@ -192,6 +192,8 @@ pub enum NotPasted {
     TargetChanged,
     /// The panel lost the keyboard while a command that applies instantly was working.
     LostKeyboard,
+    /// The panel lost the keyboard during the review, and reading again did not give the same text.
+    SelectionChanged,
     KeysHeld,
     KeysRefused,
     ClipboardUnsafe,

@@ -223,6 +223,14 @@ impl Rig {
         self.send(Command::Accept { had_keyboard: true });
     }
 
+    /// Replace, in a panel that lost the keyboard since it opened.
+    fn accept_after_losing_the_keyboard(&self) {
+        self.in_use.store(true, Ordering::SeqCst);
+        self.send(Command::Accept {
+            had_keyboard: false,
+        });
+    }
+
     fn events(&self) -> usize {
         self.screen.events.lock().unwrap().len()
     }
@@ -1405,4 +1413,174 @@ async fn a_late_copy_lost_on_a_press_that_reads_nothing_is_still_said() {
         })
         .await;
     }
+}
+
+// ---- Replace after the panel lost the keyboard ----
+
+fn refused_after_reading_again(state: &PanelState) -> bool {
+    matches!(state, PanelState::NotPasted { result, why }
+        if result == "the cat" && *why == NotPasted::SelectionChanged)
+}
+
+/// "teh cat" is under review, read by the copy that `copy_only` sets up or directly.
+async fn reviewed(rig: &Rig) {
+    rig.ok("the cat");
+    rig.press(false);
+    rig.review(0).await;
+    rig.flag_is_cleared().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_panel_that_lost_the_keyboard_pastes_only_over_the_same_text() {
+    for (now, pasted) in [
+        (DirectRead::Text("teh cat".into()), true),
+        (DirectRead::Text("teh cat ".into()), false),
+        (DirectRead::Text("another".into()), false),
+        (DirectRead::Text(" ".into()), false),
+        (DirectRead::Password, false),
+        // Then a copy, which nothing answers.
+        (DirectRead::Unavailable, false),
+    ] {
+        with(start(), async |rig| {
+            reviewed(rig).await;
+            rig.desktop.state().direct = now;
+            let from = rig.events();
+            rig.accept_after_losing_the_keyboard();
+            rig.flag_is_cleared().await;
+            let state = rig.desktop.state();
+            assert_eq!(state.direct_reads, 2);
+            assert_eq!(state.brought_to_front.first(), Some(&TARGET));
+            assert_eq!(state.text().as_deref(), Some("old"));
+            assert_eq!(state.pasted.len(), usize::from(pasted));
+            drop(state);
+            if !pasted {
+                rig.shows(from, "refused", refused_after_reading_again)
+                    .await;
+            }
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_panel_that_kept_the_keyboard_pastes_without_reading_again() {
+    with(start(), async |rig| {
+        reviewed(rig).await;
+        rig.desktop.state().direct = DirectRead::Text("another".into());
+        rig.accept();
+        rig.flag_is_cleared().await;
+        let state = rig.desktop.state();
+        assert_eq!((state.direct_reads, state.pasted.len()), (1, 1));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn reading_again_by_a_copy_keeps_the_clipboard() {
+    for (now, pasted) in [("teh cat", true), ("another", false)] {
+        let start = start();
+        copy_only(&start, 20);
+        with(start, async |rig| {
+            reviewed(rig).await;
+            rig.desktop.state().after_copy = vec![(Duration::from_millis(20), Contents::text(now))];
+            rig.accept_after_losing_the_keyboard();
+            rig.flag_is_cleared().await;
+            let state = rig.desktop.state();
+            let copies = state.sent.iter().filter(|c| **c == Chord::Copy).count();
+            assert_eq!((copies, state.pasted.len()), (2, usize::from(pasted)));
+            assert_eq!(state.text().as_deref(), Some("old"));
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_box_that_cannot_be_read_again_gets_no_paste() {
+    type Change = fn(&mut support::desktop::DesktopState);
+    let changes: [(Change, NotPasted); 4] = [
+        (
+            |d| d.access = Access::NoPermission,
+            NotPasted::SelectionChanged,
+        ),
+        (|d| d.cannot_save = true, NotPasted::ClipboardUnsafe),
+        (
+            |d| d.keys_held_until = Duration::from_secs(100),
+            NotPasted::SelectionChanged,
+        ),
+        (
+            |d| d.focus_lost_at_check = Some(d.focus_checks + 1),
+            NotPasted::SelectionChanged,
+        ),
+    ];
+    for (change, wanted) in changes {
+        let start = start();
+        copy_only(&start, 20);
+        with(start, async |rig| {
+            reviewed(rig).await;
+            change(&mut rig.desktop.state());
+            let from = rig.events();
+            rig.accept_after_losing_the_keyboard();
+            rig.shows(
+                from,
+                "refused",
+                |s| matches!(s, PanelState::NotPasted { why, .. } if *why == wanted),
+            )
+            .await;
+            assert!(rig.desktop.state().pasted.is_empty());
+        })
+        .await;
+    }
+}
+
+/// The copy of the second read is answered only while the refused panel is open.
+#[tokio::test(flavor = "current_thread")]
+async fn a_late_answer_to_the_second_copy_is_put_back_but_the_result_the_person_copied_stays() {
+    for copied in [false, true] {
+        let start = start();
+        copy_only(&start, 20);
+        with(start, async |rig| {
+            reviewed(rig).await;
+            rig.desktop.state().after_copy.clear();
+            let from = rig.events();
+            rig.accept_after_losing_the_keyboard();
+            rig.shows(from, "refused", refused_after_reading_again)
+                .await;
+            rig.flag_is_cleared().await;
+            rig.desktop.state().write(Contents::text("late"));
+            let from = rig.events();
+            rig.send(if copied {
+                Command::Copy { had_keyboard: true }
+            } else {
+                Command::Dismiss { had_keyboard: true }
+            });
+            rig.closed(from).await;
+            all_handled(rig).await;
+            let wanted = if copied { "the cat" } else { "old" };
+            assert_eq!(rig.clipboard().as_deref(), Some(wanted));
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_clipboard_lost_by_the_second_read_is_said() {
+    let start = start();
+    copy_only(&start, 20);
+    with(start, async |rig| {
+        reviewed(rig).await;
+        {
+            let mut desktop = rig.desktop.state();
+            desktop.cannot_put_back = true;
+            desktop.after_copy = vec![(Duration::from_millis(20), Contents::text("another"))];
+        }
+        let from = rig.events();
+        rig.accept_after_losing_the_keyboard();
+        rig.until("the lost clipboard", |events| {
+            events[from..]
+                .iter()
+                .any(|s| matches!(&s.event, Event::Show { update, .. } if update.clipboard_lost))
+        })
+        .await;
+    })
+    .await;
 }

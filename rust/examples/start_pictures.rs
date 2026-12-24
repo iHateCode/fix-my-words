@@ -141,7 +141,7 @@ fn main() {
 
         let about = AboutWindow::new().unwrap();
         let surface = memory();
-        about.set_version(env!("CARGO_PKG_VERSION").into());
+        about.set_version(fix_my_words_poc::VERSION.into());
         about.show().unwrap();
         draw(about.window(), &surface, (340, 300), scheme, &path("about"));
 

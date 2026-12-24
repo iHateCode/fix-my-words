@@ -404,7 +404,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.send(Command::Pick(id));
         }
     });
-    let text = panel::text(&panel, platform::desktop(), in_use.clone());
+    let text = panel::text(
+        &panel,
+        platform::desktop(),
+        in_use.clone(),
+        commands.clone(),
+    );
     panel::drag(&panel, platform::drag_window);
     let app = Rc::new(App {
         panel,

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use slint::ComponentHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::{App, app};
 use crate::changes::PanelText;
@@ -26,14 +27,18 @@ use tests::screen;
 const WIDEST: f32 = 840.;
 
 /// The text boxes of the panel. A copied part is an ordinary copy, and is dropped while a read or a paste
-/// holds the clipboard.
+/// holds the clipboard. The worker hears of it.
 pub(super) fn text(
     panel: &PanelWindow,
     desktop: Box<dyn Desktop>,
     in_use: Arc<AtomicBool>,
+    commands: UnboundedSender<Command>,
 ) -> Rc<PanelText> {
     PanelText::new(panel, move |part| {
-        if !copy_kept(&*desktop, &in_use, part) {
+        if copy_kept(&*desktop, &in_use, part) {
+            // Fails only after a crash, which is said by itself.
+            let _ = commands.send(Command::PartCopied);
+        } else {
             log::event("part_not_copied", &[]);
         }
     })
@@ -75,6 +80,10 @@ impl App {
     }
 
     pub(super) fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
+        if self.stopped.get() {
+            // Sent before the crash. Nobody is left to close it.
+            return;
+        }
         let has_keyboard = if self.spot.borrow().at().is_some() {
             self.has_keyboard()
         } else {
@@ -343,6 +352,23 @@ impl App {
                         app.send(Command::MessageClosed { had_keyboard });
                     }
                 }),
+            // The only refusal that can follow a Copy without an answer.
+            None if matches!(
+                update.state,
+                PanelState::NotPasted {
+                    why: NotPasted::SelectionChanged,
+                    ..
+                }
+            ) =>
+            {
+                self.close_timer
+                    .start(slint::TimerMode::SingleShot, Duration::from_secs(2), || {
+                        if let Some(app) = app() {
+                            let had_keyboard = app.had_keyboard();
+                            app.send_exclusive(Command::LookForLateCopy { had_keyboard });
+                        }
+                    })
+            }
             None => self.close_timer.stop(),
         }
     }
@@ -1023,5 +1049,70 @@ mod tests {
             .map(|line| line.split(' ').skip(1).collect::<Vec<_>>())
             .collect();
         assert_eq!(ends, [["------", "worker.stopped"]], "{log}");
+    }
+
+    #[test]
+    fn a_panel_that_was_on_its_way_at_the_crash_does_not_open() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.sent.take();
+        rig.press();
+        // What the worker had asked for just before it crashed arrives now.
+        rig.working(3);
+        rig.app.worker_crashed();
+        rig.press();
+        assert!(rig.app.spot.borrow().at().is_none(), "the panel stays open");
+    }
+
+    #[test]
+    fn a_refused_second_read_is_looked_at_once_after_two_seconds_while_it_is_open() {
+        let rig = Rig::new();
+        let sent = || rig.sent.borrow_mut().as_mut().unwrap().try_recv().ok();
+        let refused = || {
+            rig.app.in_use.store(false, Ordering::SeqCst);
+            let state = PanelState::NotPasted {
+                result: "the cat".into(),
+                why: NotPasted::SelectionChanged,
+            };
+            rig.show(state, true);
+        };
+        let turns = |count| (0..count).for_each(|_| rig.turn());
+        refused();
+        turns(18);
+        assert_eq!(sent(), None);
+        turns(3);
+        let had_keyboard = true;
+        assert_eq!(sent(), Some(Command::LookForLateCopy { had_keyboard }));
+        assert!(rig.app.in_use.load(Ordering::SeqCst));
+        assert!(rig.app.spot.borrow().at().is_some(), "it stays open");
+        turns(30);
+        assert_eq!(sent(), None);
+        // Closed, or closed by a press, before the two seconds are over.
+        for press in [false, true] {
+            refused();
+            if press {
+                rig.press();
+                assert!(matches!(sent(), Some(Command::Shortcut { .. })));
+                rig.app.in_use.store(false, Ordering::SeqCst);
+            } else {
+                rig.app.hide();
+            }
+            turns(30);
+            assert_eq!(sent(), None, "press: {press}");
+        }
+    }
+
+    #[test]
+    fn the_worker_hears_of_a_copied_part_but_not_of_one_that_was_dropped() {
+        let rig = Rig::new();
+        rig.working(3);
+        rig.app.panel.invoke_select_body(0, 4);
+        let sent = || rig.sent.borrow_mut().as_mut().unwrap().try_recv().ok();
+        rig.app.in_use.store(true, Ordering::SeqCst);
+        rig.command_c();
+        assert_eq!(sent(), None);
+        rig.app.in_use.store(false, Ordering::SeqCst);
+        rig.command_c();
+        assert_eq!(sent(), Some(Command::PartCopied));
     }
 }

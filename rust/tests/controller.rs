@@ -9,6 +9,7 @@ use fix_my_words_poc::controller::{Command, KeepNothing, Library, Screen, Setup,
 use fix_my_words_poc::core::commands::{FixCommand, built_in};
 use fix_my_words_poc::core::endpoint::STUB_KEY;
 use fix_my_words_poc::core::resources;
+use fix_my_words_poc::history::copy_kept;
 use fix_my_words_poc::platform::Desktop;
 use fix_my_words_poc::types::*;
 use serde_json::Value;
@@ -1533,34 +1534,102 @@ async fn a_box_that_cannot_be_read_again_gets_no_paste() {
     }
 }
 
+/// What the window thread does two seconds after the refusal.
+async fn two_seconds_later(rig: &Rig, had_keyboard: bool) {
+    rig.in_use.store(true, Ordering::SeqCst);
+    rig.send(Command::LookForLateCopy { had_keyboard });
+    rig.flag_is_cleared().await;
+}
+
 /// The copy of the second read is answered only while the refused panel is open.
 #[tokio::test(flavor = "current_thread")]
-async fn a_late_answer_to_the_second_copy_is_put_back_but_the_result_the_person_copied_stays() {
-    for copied in [false, true] {
+async fn a_late_answer_to_the_second_copy_is_put_back_but_what_the_person_copied_stays() {
+    for (copied, had_keyboard, wanted) in [
+        (None, true, "old"),
+        // Then it may be the person's own copy, made elsewhere.
+        (None, false, "late"),
+        (Some(Command::Copy { had_keyboard: true }), true, "the cat"),
+        (Some(Command::PartCopied), true, "the"),
+    ] {
         let start = start();
         copy_only(&start, 20);
         with(start, async |rig| {
-            reviewed(rig).await;
-            rig.desktop.state().after_copy.clear();
-            let from = rig.events();
-            rig.accept_after_losing_the_keyboard();
-            rig.shows(from, "refused", refused_after_reading_again)
-                .await;
-            rig.flag_is_cleared().await;
+            refused_unanswered(rig).await;
             rig.desktop.state().write(Contents::text("late"));
-            let from = rig.events();
-            rig.send(if copied {
-                Command::Copy { had_keyboard: true }
-            } else {
-                Command::Dismiss { had_keyboard: true }
-            });
-            rig.closed(from).await;
-            all_handled(rig).await;
-            let wanted = if copied { "the cat" } else { "old" };
+            if let Some(command) = copied {
+                if command == Command::PartCopied {
+                    assert!(copy_kept(&rig.desktop, &rig.in_use, "the"));
+                }
+                rig.send(command);
+            }
+            two_seconds_later(rig, had_keyboard).await;
             assert_eq!(rig.clipboard().as_deref(), Some(wanted));
         })
         .await;
     }
+}
+
+/// It is looked for once, and by then never again: not later, not at Esc, not at the next press.
+#[tokio::test(flavor = "current_thread")]
+async fn after_the_look_or_the_end_of_the_refused_panel_the_clipboard_is_left_alone() {
+    let esc = Command::Dismiss { had_keyboard: true };
+    for (looked, end) in [
+        (true, None),
+        (true, Some(esc)),
+        (false, Some(esc)),
+        (false, None),
+    ] {
+        let start = start();
+        copy_only(&start, 20);
+        with(start, async |rig| {
+            refused_unanswered(rig).await;
+            if looked {
+                two_seconds_later(rig, true).await;
+            }
+            rig.desktop.state().write(Contents::text("new"));
+            if let Some(command) = end {
+                let from = rig.events();
+                rig.send(command);
+                rig.closed(from).await;
+            } else if !looked {
+                // A new press, with nothing selected, which reads by a Copy again.
+                let from = rig.events();
+                rig.press(true);
+                rig.shows(from, "nothing selected", |state| {
+                    matches!(state, PanelState::Failed(_))
+                })
+                .await;
+                rig.flag_is_cleared().await;
+            }
+            two_seconds_later(rig, true).await;
+            assert_eq!(rig.clipboard().as_deref(), Some("new"), "{looked} {end:?}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_clipboard_that_the_late_answer_took_for_good_is_said_beside_the_result() {
+    let start = start();
+    copy_only(&start, 20);
+    with(start, async |rig| {
+        refused_unanswered(rig).await;
+        {
+            let mut desktop = rig.desktop.state();
+            desktop.cannot_put_back = true;
+            desktop.write(Contents::text("late"));
+        }
+        let from = rig.events();
+        two_seconds_later(rig, true).await;
+        rig.until("the lost clipboard", |events| {
+            events[from..].iter().any(|s| {
+                matches!(&s.event, Event::Show { update, .. }
+                    if update.clipboard_lost && refused_after_reading_again(&update.state))
+            })
+        })
+        .await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -1582,6 +1651,52 @@ async fn a_clipboard_lost_by_the_second_read_is_said() {
                 .any(|s| matches!(&s.event, Event::Show { update, .. } if update.clipboard_lost))
         })
         .await;
+    })
+    .await;
+}
+
+/// Refused after a second Copy that nothing answered, in a copy-only app.
+async fn refused_unanswered(rig: &Rig) {
+    reviewed(rig).await;
+    rig.desktop.state().after_copy.clear();
+    let from = rig.events();
+    rig.accept_after_losing_the_keyboard();
+    rig.shows(from, "refused", refused_after_reading_again)
+        .await;
+    rig.flag_is_cleared().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_part_copied_from_the_refused_panel_stays() {
+    let start = start();
+    copy_only(&start, 20);
+    with(start, async |rig| {
+        refused_unanswered(rig).await;
+        // Cmd+C on selected words, exactly as app/panel.rs `text` does it.
+        assert!(copy_kept(&rig.desktop, &rig.in_use, "the"));
+        let from = rig.events();
+        rig.send(Command::Dismiss { had_keyboard: true });
+        rig.closed(from).await;
+        all_handled(rig).await;
+        assert_eq!(rig.clipboard().as_deref(), Some("the"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_cleared_password_does_not_come_back() {
+    let start = start();
+    copy_only(&start, 20);
+    start.desktop.state().clipboard.secret = true;
+    with(start, async |rig| {
+        refused_unanswered(rig).await;
+        // The password manager clears the clipboard, as it does after a minute or so.
+        rig.desktop.state().write(Contents::default());
+        let from = rig.events();
+        rig.send(Command::Dismiss { had_keyboard: true });
+        rig.closed(from).await;
+        all_handled(rig).await;
+        assert_eq!(rig.clipboard(), None);
     })
     .await;
 }

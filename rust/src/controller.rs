@@ -39,6 +39,12 @@ pub enum Command {
     Copy {
         had_keyboard: bool,
     },
+    /// The person has copied a selected part of the panel.
+    PartCopied,
+    /// A refused panel has been open for two seconds: time to look for a late answer to our own Copy.
+    LookForLateCopy {
+        had_keyboard: bool,
+    },
     Retry,
     Dismiss {
         had_keyboard: bool,
@@ -158,6 +164,13 @@ pub async fn run<A: Ai, K: KeyStore, S: Screen>(
                 worker.accept_instant(number, had_keyboard);
             }
             Command::Copy { had_keyboard } => worker.copy(had_keyboard),
+            Command::PartCopied => {
+                worker.late_copy();
+            }
+            Command::LookForLateCopy { had_keyboard } => {
+                let _free = Free(worker.setup.in_use.clone());
+                worker.look_for_late_copy(had_keyboard);
+            }
             Command::Retry => {
                 if let Some(job) = worker.retry_job() {
                     next = worker.fix(job, &mut commands).await;
@@ -224,7 +237,8 @@ enum Shown {
         result: String,
         /// The shortcut has already given this panel the keyboard once.
         brought_forward: bool,
-        /// Of the second read, if its Copy was the reason.
+        /// Of the second read, if its Copy was the reason. Looked at once, two seconds after the refusal, and
+        /// never when the panel closes: by then the person may have copied something. It may hold a password.
         unanswered: Option<UnansweredCopy>,
     },
     /// A failure with a button.
@@ -273,14 +287,31 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
     /// putting the clipboard back failed.
     fn settle(&mut self, had_keyboard: bool) -> bool {
         match self.open.take().map(|open| open.shown) {
-            Some(
-                Shown::Unanswered(copy)
-                | Shown::NotPasted {
-                    unanswered: Some(copy),
-                    ..
-                },
-            ) => text_flow::settle_unanswered(&*self.setup.desktop, copy, had_keyboard),
+            Some(Shown::Unanswered(copy)) => {
+                text_flow::settle_unanswered(&*self.setup.desktop, copy, had_keyboard)
+            }
             _ => true,
+        }
+    }
+
+    /// Takes the unanswered Copy out of a refused panel, so that it is forgotten.
+    fn late_copy(&mut self) -> Option<UnansweredCopy> {
+        match &mut self.open.as_mut()?.shown {
+            Shown::NotPasted { unanswered, .. } => unanswered.take(),
+            _ => None,
+        }
+    }
+
+    fn look_for_late_copy(&mut self, had_keyboard: bool) {
+        let Some(copy) = self.late_copy() else { return };
+        if text_flow::settle_unanswered(&*self.setup.desktop, copy, had_keyboard) {
+            return;
+        }
+        let Some(open) = &mut self.open else { return };
+        open.clipboard_lost = true;
+        if let Shown::NotPasted { result, .. } = &open.shown {
+            let (result, why) = (result.clone(), NotPasted::SelectionChanged);
+            self.show(PanelState::NotPasted { result, why }, false);
         }
     }
 
@@ -316,9 +347,13 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
     fn bring_forward(&mut self) -> bool {
         match self.open.as_mut().map(|open| &mut open.shown) {
             Some(Shown::NotPasted {
-                brought_forward, ..
+                brought_forward,
+                unanswered,
+                ..
             }) if !*brought_forward => {
                 *brought_forward = true;
+                // The panel has lost the keyboard, so a change of the clipboard may be the person's own.
+                *unanswered = None;
                 self.setup.screen.focus_panel();
                 true
             }
@@ -487,7 +522,11 @@ impl<A: Ai, K: KeyStore, S: Screen> Worker<A, K, S> {
                             log::event(step::END, &[("cancelled", 1)]);
                             return Some(command);
                         }
-                        Some(Command::Accept { .. } | Command::AcceptInstant { .. }) => {
+                        Some(
+                            Command::Accept { .. }
+                            | Command::AcceptInstant { .. }
+                            | Command::LookForLateCopy { .. },
+                        ) => {
                             self.setup.in_use.store(false, Ordering::SeqCst);
                         }
                         Some(_) => {}

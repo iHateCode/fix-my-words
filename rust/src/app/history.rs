@@ -205,8 +205,9 @@ pub(super) mod tests {
         let panel = PanelWindow::new().unwrap();
         let list = ListScreen::new(&panel, |_| {});
         let in_use: Arc<AtomicBool> = Arc::default();
-        let text = panel::text(&panel, Box::new(OnlyClipboard(clipboard)), in_use.clone());
         let (commands, sent) = unbounded_channel();
+        let desktop = Box::new(OnlyClipboard(clipboard));
+        let text = panel::text(&panel, desktop, in_use.clone(), commands.clone());
         let app = App {
             panel,
             list,

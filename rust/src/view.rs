@@ -1,7 +1,4 @@
-//! The two parts of the screens that need no screen to test: where the panel goes, and how the changes
-//! are turned into styled text.
-
-use slint::StyledText;
+//! The parts of the panel that need no screen to test: where it goes, and its line about the shortcut.
 
 use crate::types::*;
 
@@ -34,113 +31,65 @@ pub fn place(
         Some(at) => (at.x, anchor.y - GAP - size.1),
         None => (x, y),
     };
+    inside(
+        Rect {
+            x,
+            y,
+            width: size.0,
+            height: size.1,
+        },
+        visible,
+    )
+}
+
+/// `rect` moved only as far as it needs to be inside `visible`. One that is larger keeps its top left corner
+/// visible.
+pub fn inside(rect: Rect, visible: Rect) -> Rect {
     Rect {
-        // `max` last: a panel larger than the screen keeps its top left corner visible.
-        x: x.min(right - size.0).max(visible.x),
-        y: y.min(bottom - size.1).max(visible.y),
-        width: size.0,
-        height: size.1,
+        // `max` last, for the larger one.
+        x: rect
+            .x
+            .min(visible.x + visible.width - rect.width)
+            .max(visible.x),
+        y: rect
+            .y
+            .min(visible.y + visible.height - rect.height)
+            .max(visible.y),
+        ..rect
     }
 }
 
 /// Which of `screens` holds `rect`: the one with its centre, else the one it overlaps most, else the first.
 /// None only when there are no screens. So a panel that was dragged half off a screen still belongs to it.
-pub fn screen_of(_rect: Rect, _screens: &[Rect]) -> Option<usize> {
-    todo!()
+pub fn screen_of(rect: Rect, screens: &[Rect]) -> Option<usize> {
+    let end = |start: i32, length: i32| start.saturating_add(length);
+    let centre = (end(rect.x, rect.width / 2), end(rect.y, rect.height / 2));
+    let holds = |screen: &Rect| {
+        (screen.x..end(screen.x, screen.width)).contains(&centre.0)
+            && (screen.y..end(screen.y, screen.height)).contains(&centre.1)
+    };
+    let overlap = |screen: &Rect| {
+        let across = |a: i32, a_length: i32, b: i32, b_length: i32| {
+            i64::from(end(a, a_length).min(end(b, b_length))) - i64::from(a.max(b))
+        };
+        across(rect.x, rect.width, screen.x, screen.width).max(0)
+            * across(rect.y, rect.height, screen.y, screen.height).max(0)
+    };
+    screens.iter().position(holds).or_else(|| {
+        // The first of equals.
+        (0..screens.len()).min_by_key(|number| std::cmp::Reverse(overlap(&screens[*number])))
+    })
 }
 
 /// "Press ⌘⇧W to go to this panel.", with the shortcut as `shortcut` writes it. Only for a refused paste
 /// (`NotPasted`) in a panel that does not have the keyboard as it is shown, and only if there is a shortcut:
 /// None or an empty text gives no line.
 pub fn go_to_line(
-    _state: &PanelState,
-    _has_keyboard: bool,
-    _shortcut: Option<&str>,
+    state: &PanelState,
+    has_keyboard: bool,
+    shortcut: Option<&str>,
 ) -> Option<String> {
-    todo!()
-}
-
-/// Removed words in red and struck through, added words in green. The user's text is escaped, so none of
-/// it can act as markup. Only the picture changes: the pasted text never passes through here.
-pub fn markup(spans: &[DiffSpan]) -> StyledText {
-    StyledText::from_markdown(&to_markdown(spans)).unwrap_or_else(|_| {
-        let plain: String = spans
-            .iter()
-            .filter(|span| span.kind != DiffKind::Removed)
-            .map(|span| span.text.as_str())
-            .collect();
-        StyledText::from_plain_text(&plain)
-    })
-}
-
-fn to_markdown(spans: &[DiffSpan]) -> String {
-    // Line endings are evened out first: a span can end between a `\r` and its `\n`.
-    let mut chars = spans
-        .iter()
-        .flat_map(|span| span.text.chars().map(|c| (span.kind, c)))
-        .peekable();
-    let mut lines: Vec<Vec<(DiffKind, char)>> = vec![vec![]];
-    while let Some((kind, c)) = chars.next() {
-        match c {
-            '\r' if chars.peek().is_some_and(|(_, next)| *next == '\n') => {}
-            '\r' | '\n' => lines.push(vec![]),
-            // Slint's own placeholder, which it reports as an error.
-            '\u{e541}' => lines.last_mut().unwrap().push((kind, '\u{fffd}')),
-            _ => lines.last_mut().unwrap().push((kind, c)),
-        }
-    }
-    if lines.len() == 1 && lines[0].is_empty() {
-        return String::new();
-    }
-    let lines: Vec<String> = lines.into_iter().map(line_to_markdown).collect();
-    lines.join("\n")
-}
-
-fn line_to_markdown(mut line: Vec<(DiffKind, char)>) -> String {
-    if line.is_empty() {
-        return "\u{a0}".to_string();
-    }
-    // Markdown drops spaces at the edges of a line and reads tabs as code.
-    let blank = |c: char| c.is_ascii_whitespace() || c == '\u{b}';
-    let lead = line.iter().take_while(|(_, c)| blank(*c)).count();
-    let trail = line.iter().rev().take_while(|(_, c)| blank(*c)).count();
-    let length = line.len();
-    for (index, (_, c)) in line.iter_mut().enumerate() {
-        if *c == '\t' || index < lead || index >= length - trail {
-            *c = '\u{a0}';
-        }
-    }
-
-    let mut out = String::new();
-    for run in line.chunk_by(|a, b| a.0 == b.0) {
-        let text: String = run.iter().map(|(_, c)| *c).collect();
-        let (open, close) = match run[0].0 {
-            DiffKind::Same => ("", ""),
-            // The tags around `~~` also make Markdown accept the marks next to any character.
-            DiffKind::Removed => ("<font color=\"#d13438\">~~", "~~</font>"),
-            DiffKind::Added => ("<font color=\"#2e8b57\">", "</font>"),
-        };
-        // Spaces at the edge of a piece stay outside the marks, or Markdown ignores the marks.
-        let core = text.trim();
-        if core.is_empty() || open.is_empty() {
-            escape(&mut out, &text);
-            continue;
-        }
-        let start = text.len() - text.trim_start().len();
-        escape(&mut out, &text[..start]);
-        out.push_str(open);
-        escape(&mut out, core);
-        out.push_str(close);
-        escape(&mut out, &text[start + core.len()..]);
-    }
-    out
-}
-
-fn escape(out: &mut String, text: &str) {
-    for c in text.chars() {
-        if c.is_ascii_punctuation() {
-            out.push('\\');
-        }
-        out.push(c);
-    }
+    let shortcut = shortcut.filter(|shortcut| !shortcut.is_empty())?;
+    (matches!(state, PanelState::NotPasted { .. }) && !has_keyboard)
+        .then(|| format!("Press {shortcut} to go to this panel."))
 }

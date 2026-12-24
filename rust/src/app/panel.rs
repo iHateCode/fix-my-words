@@ -5,7 +5,7 @@ use std::time::Duration;
 use slint::ComponentHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
-use super::{App, app};
+use super::{App, app, on_window_thread};
 use crate::controller::Command;
 use crate::types::*;
 use crate::ui::PanelKind;
@@ -13,6 +13,17 @@ use crate::{log, platform, view};
 
 /// The widest the panel gets, in logical pixels.
 const WIDEST: f32 = 840.;
+
+/// The shortcut that opens the panel, as a person reads it. None: there is none.
+/// The shortcuts of piece 5 replace this body with the one that is in use.
+fn shown_shortcut() -> Option<String> {
+    let shown = if cfg!(target_os = "macos") {
+        "⌘⇧W"
+    } else {
+        "Ctrl+Shift+F9"
+    };
+    Some(shown.into())
+}
 
 impl App {
     pub(super) fn had_keyboard(&self) -> bool {
@@ -25,25 +36,53 @@ impl App {
     }
 
     pub(super) fn show(&self, update: PanelUpdate, anchor: Rect, take_keyboard: bool) {
-        self.fill(&update);
+        let has_keyboard = if self.spot.borrow().at().is_some() {
+            self.has_keyboard()
+        } else {
+            take_keyboard
+        };
+        self.fill(&update, has_keyboard);
         self.anchor.set(anchor);
         self.position(take_keyboard);
         // The height of the new content is known only after a turn of the event loop.
-        self.settle_timer.start(
-            slint::TimerMode::SingleShot,
-            Duration::from_millis(30),
-            || {
-                if let Some(app) = app() {
-                    app.fit();
-                }
-            },
-        );
+        self.fit_after(Duration::from_millis(30));
     }
 
     /// Fits an open panel to its content.
     pub(super) fn fit(&self) {
-        if self.at.borrow().is_some() {
+        if self.spot.borrow().at().is_some() {
             self.position(false);
+            // Only if the sharpness of the screen changed, or the window was not ready before.
+            self.panel.invoke_measure_changes();
+        }
+    }
+
+    /// Fits an open panel a little later.
+    fn fit_after(&self, wait: Duration) {
+        self.settle_timer
+            .start(slint::TimerMode::SingleShot, wait, || {
+                if let Some(app) = app() {
+                    app.fit();
+                }
+            });
+    }
+
+    /// Takes over the place that the person dragged the panel to.
+    fn note_place(&self) {
+        let window = self.panel.window();
+        let corner = window.with_winit_window(|window| {
+            let at = window.outer_position().ok()?;
+            // The units of `Rect`: points on a Mac, physical pixels on Windows.
+            let scale = if cfg!(target_os = "macos") {
+                window.scale_factor()
+            } else {
+                1.
+            };
+            let unit = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
+            Some((unit(at.x), unit(at.y)))
+        });
+        if let Some(corner) = corner.flatten() {
+            self.spot.borrow_mut().seen(corner);
         }
     }
 
@@ -51,6 +90,11 @@ impl App {
     fn position(&self, take_keyboard: bool) {
         let window = self.panel.window();
         let anchor = self.anchor.get();
+        let before = self.spot.borrow().at();
+        // Moving or resizing the panel under a held mouse would pull it away from the person who drags it.
+        if before.is_some() && platform::mouse_is_down() && platform::has_keyboard(window) {
+            return self.fit_after(Duration::from_millis(100));
+        }
         // Points on a Mac, physical pixels on Windows.
         let scale = if cfg!(target_os = "windows") {
             window.scale_factor()
@@ -60,20 +104,17 @@ impl App {
         let width = self.panel.get_wanted_width();
         let largest_height = self.panel.get_largest_height();
         let height = self.panel.get_wanted_height().min(largest_height);
-        window.set_size(slint::LogicalSize::new(width, height));
         let pixels = |length: f32| (length * scale).ceil() as i32;
         // The list is as narrow as it gets, but the review that follows it must have room on the same side.
         let widest = match self.panel.get_kind() {
             PanelKind::List => width,
             _ => WIDEST,
         };
-        let before = *self.at.borrow();
-        let rect = view::place(
+        let rect = self.spot.borrow().next(
             anchor,
             (pixels(width), pixels(height)),
             (pixels(widest), pixels(largest_height)),
-            platform::visible_area(anchor),
-            before,
+            platform::visible_area,
         );
         let take = match before {
             Some(before) if before == rect => return,
@@ -91,14 +132,25 @@ impl App {
             }
             return log::event("panel_show_failed", &[]);
         }
-        *self.at.borrow_mut() = Some(rect);
-        self.watch_keyboard();
-        self.panel.invoke_take_keys();
+        self.spot.borrow_mut().asked(rect);
+        self.watch_window();
+        if before.is_none() {
+            // Only now: later it would take the keyboard, and the selection, from a text box.
+            self.panel.invoke_take_keys();
+        }
+        // The shadow follows the shape only once the new size is drawn.
+        slint::Timer::single_shot(Duration::from_millis(50), || {
+            if let Some(app) = app() {
+                platform::refresh_shadow(app.panel.window());
+            }
+        });
     }
 
     /// Gives the open panel the keyboard. It has lost it once, so `had_keyboard` stays false.
     pub(super) fn focus_panel(&self) {
-        let Some(at) = *self.at.borrow() else { return };
+        let Some(at) = self.spot.borrow().at() else {
+            return;
+        };
         if platform::show_panel(self.panel.window(), at, true).is_err() {
             return log::event("panel_show_failed", &[]);
         }
@@ -106,18 +158,24 @@ impl App {
     }
 
     /// The window exists only once shown, so the watch starts then. Setting it again replaces it.
-    fn watch_keyboard(&self) {
+    fn watch_window(&self) {
         self.panel.window().on_winit_window_event(|_, event| {
-            if let winit::event::WindowEvent::Focused(false) = event
-                && let Some(app) = app()
-            {
-                app.keyboard.lost();
+            match event {
+                winit::event::WindowEvent::Focused(false) => {
+                    if let Some(app) = app() {
+                        app.keyboard.lost();
+                    }
+                }
+                // In a later turn of the loop: this may come from the middle of our own `show_panel`.
+                winit::event::WindowEvent::Moved(_) => on_window_thread(App::note_place),
+                winit::event::WindowEvent::ScaleFactorChanged { .. } => on_window_thread(App::fit),
+                _ => {}
             }
             EventResult::Propagate
         });
     }
 
-    fn fill(&self, update: &PanelUpdate) {
+    fn fill(&self, update: &PanelUpdate, has_keyboard: bool) {
         let panel = &self.panel;
         let mut kind = PanelKind::Message;
         let mut message = String::new();
@@ -192,21 +250,20 @@ impl App {
         let was_list = panel.get_kind() == PanelKind::List;
         panel.set_kind(kind);
         panel.set_message(message.into());
-        panel.set_has_body(body.is_some());
-        panel.set_body(body.unwrap_or_default().into());
-        panel.set_has_changes(changes.is_some());
-        panel.set_changes(changes.map(|diff| view::markup(diff)).unwrap_or_default());
         panel.set_wanted_width(match kind {
             PanelKind::List => 280.,
             _ if changes.is_some() => WIDEST,
             _ => 440.,
         });
+        let go_to = view::go_to_line(&update.state, has_keyboard, shown_shortcut().as_deref());
+        panel.set_go_to(go_to.unwrap_or_default().into());
         panel.set_used_backup(used_backup);
         panel.set_too_long(too_long);
         panel.set_clipboard_lost(update.clipboard_lost);
         panel.set_has_copy(has_copy);
         panel.set_action(action.map(title).unwrap_or_default().into());
         *self.action.borrow_mut() = action;
+        self.text.show(changes.map(Vec::as_slice), body);
         if let PanelState::List { commands } = &update.state {
             self.list.open(commands.clone());
         } else {
@@ -235,11 +292,14 @@ impl App {
     pub(super) fn hide(&self) {
         self.close_timer.stop();
         self.keyboard.closed();
-        if self.at.borrow_mut().take().is_some()
-            && platform::hide_panel(self.panel.window()).is_err()
-        {
+        let was_open = self.spot.borrow().at().is_some();
+        self.spot.borrow_mut().closed();
+        if was_open && platform::hide_panel(self.panel.window()).is_err() {
             log::event("panel_hide_failed", &[]);
         }
+        // A hidden panel must not go on turning its busy sign, or keep a long text.
+        self.panel.set_kind(PanelKind::Message);
+        self.text.show(None, None);
     }
 }
 

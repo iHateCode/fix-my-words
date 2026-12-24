@@ -208,3 +208,11 @@ fn window_hwnd(window: &slint::Window) -> Option<HWND> {
 
 /// Windows has no full-screen spaces, so there is nothing to do.
 pub fn show_over_full_screen(_window: &slint::Window) {}
+
+/// Windows draws the corners and the shadow itself.
+pub fn refresh_shadow(_window: &slint::Window) {}
+
+/// Only the Mac needs to know: Windows holds our loop while the person drags a window.
+pub fn mouse_is_down() -> bool {
+    false
+}

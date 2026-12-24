@@ -78,6 +78,7 @@ mod tests {
     use super::*;
     use crate::app::keyboard::KeptKeyboard;
     use crate::app::{APP, close_together, commands, start};
+    use crate::changes::PanelText;
     use crate::controller::Keeper;
     use crate::core::resources;
     use crate::history::HistorySwitch;
@@ -122,6 +123,7 @@ mod tests {
         );
         let panel = PanelWindow::new().unwrap();
         let list = ListScreen::new(&panel, |_| {});
+        let text = PanelText::new(&panel, |_| {});
         Rc::new(App {
             panel,
             list,
@@ -134,7 +136,8 @@ mod tests {
             history_window: RefCell::new(None),
             commands: unbounded_channel().0,
             in_use: Arc::default(),
-            at: RefCell::new(None),
+            text,
+            spot: RefCell::default(),
             anchor: Cell::new(Rect {
                 x: 0,
                 y: 0,

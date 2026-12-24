@@ -2,24 +2,29 @@
 //! panel to go and where it was seen, and asks where it goes next.
 
 use crate::types::Rect;
+use crate::view;
 
 /// All places and sizes are in the units of `Rect`.
 #[derive(Default)]
 pub struct Spot {
-    // The next step fills this in.
-    _private: (),
+    /// The panel while it is open.
+    at: Option<Rect>,
+    /// Where the person put the top left corner.
+    put: Option<(i32, i32)>,
+    /// Forget `put` when the panel closes.
+    afresh: bool,
 }
 
 impl Spot {
     /// Where the panel is now, wherever the person dragged it. None while it is closed.
     pub fn at(&self) -> Option<Rect> {
-        todo!()
+        self.at
     }
 
     /// Whether the person's own place counts: from a drag until the first opening after a press of the
     /// shortcut.
     pub fn by_hand(&self) -> bool {
-        todo!()
+        self.put.is_some()
     }
 
     /// Where the panel goes for its new `size`. It changes nothing: `asked` does.
@@ -34,17 +39,34 @@ impl Spot {
     /// before a drag, and about the panel itself afterwards, which may be on another screen.
     pub fn next(
         &self,
-        _anchor: Rect,
-        _size: (i32, i32),
-        _largest: (i32, i32),
-        _visible_area: impl Fn(Rect) -> Rect,
+        anchor: Rect,
+        size: (i32, i32),
+        largest: (i32, i32),
+        visible_area: impl Fn(Rect) -> Rect,
     ) -> Rect {
-        todo!()
+        let Some((x, y)) = self.put else {
+            return view::place(anchor, size, largest, visible_area(anchor), self.at);
+        };
+        view::inside(
+            Rect {
+                x,
+                y,
+                width: size.0,
+                height: size.1,
+            },
+            // Where it is now, not where it would grow to: a wide panel must not change screens by growing.
+            visible_area(self.at.unwrap_or(Rect {
+                x,
+                y,
+                width: size.0,
+                height: size.1,
+            })),
+        )
     }
 
     /// The app has put the panel here, and it is open.
-    pub fn asked(&mut self, _at: Rect) {
-        todo!()
+    pub fn asked(&mut self, at: Rect) {
+        self.at = Some(at);
     }
 
     /// The top left corner of the panel, read from the window after a report that it moved. True: the person
@@ -56,19 +78,33 @@ impl Spot {
     ///
     /// Call it from a later turn of the event loop than the report, with the place of that moment: while
     /// `show_panel` runs, the window is for an instant at a place that nobody asked for.
-    pub fn seen(&mut self, _corner: (i32, i32)) -> bool {
-        todo!()
+    pub fn seen(&mut self, corner: (i32, i32)) -> bool {
+        let Some(at) = &mut self.at else {
+            return false;
+        };
+        if corner.0.abs_diff(at.x) <= 1 && corner.1.abs_diff(at.y) <= 1 {
+            return false;
+        }
+        (at.x, at.y) = corner;
+        self.put = Some(corner);
+        true
     }
 
     /// The panel was hidden. The person's place is kept, because a paste hides the panel, and a refused paste
     /// opens it again.
     pub fn closed(&mut self) {
-        todo!()
+        self.at = None;
+        if std::mem::take(&mut self.afresh) {
+            self.put = None;
+        }
     }
 
     /// The shortcut was pressed. The next opening is placed afresh, by the anchor. A panel that is open stays
     /// where it is until it closes: the press may only bring it forward.
     pub fn pressed(&mut self) {
-        todo!()
+        self.afresh = self.at.is_some();
+        if !self.afresh {
+            self.put = None;
+        }
     }
 }

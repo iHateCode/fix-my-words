@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSScreen, NSView, NSWindow, NSWindowCollectionBehavior};
+use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior};
 use objc2_foundation::NSRect;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::event_loop::EventLoop;
@@ -15,6 +15,10 @@ use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{LogicalPosition, LogicalSize};
 
 use crate::types::Rect;
+use crate::view::screen_of;
+
+/// As macOS 26 rounds the panel of the Mac app. ui/panel.slint draws an edge with the same corners.
+const CORNER: f64 = 16.;
 
 thread_local! {
     /// Slint asks how to make a window before the window has a name, so this says which one it is.
@@ -66,20 +70,17 @@ pub fn visible_area(anchor: Rect) -> Rect {
     let Some(main_thread) = MainThreadMarker::new() else {
         return anchor;
     };
-    let screens = NSScreen::screens(main_thread);
     // The first screen is the main one. AppKit counts up from its bottom edge, and we count down from its top.
-    let Some(main) = screens.firstObject() else {
+    let screens: Vec<_> = NSScreen::screens(main_thread).iter().collect();
+    let Some(main) = screens.first() else {
         return anchor;
     };
     let height = main.frame().size.height;
-    let centre = (
-        anchor.x.saturating_add(anchor.width / 2),
-        anchor.y.saturating_add(anchor.height / 2),
-    );
-    let screen = screens
+    let frames: Vec<_> = screens
         .iter()
-        .find(|screen| holds(from_top(screen.frame(), height), centre))
-        .unwrap_or(main);
+        .map(|screen| from_top(screen.frame(), height))
+        .collect();
+    let screen = screen_of(anchor, &frames).map_or(main, |number| &screens[number]);
     from_top(screen.visibleFrame(), height)
 }
 
@@ -90,11 +91,6 @@ fn from_top(rect: NSRect, main_height: f64) -> Rect {
         width: rect.size.width.round() as i32,
         height: rect.size.height.round() as i32,
     }
-}
-
-fn holds(rect: Rect, (x, y): (i32, i32)) -> bool {
-    (rect.x..rect.x.saturating_add(rect.width)).contains(&x)
-        && (rect.y..rect.y.saturating_add(rect.height)).contains(&y)
 }
 
 /// Without `take_keyboard` the other app keeps the keys until the person clicks the panel. A panel that
@@ -110,6 +106,7 @@ pub fn show_panel(
     window.with_winit_window(|window| {
         if let Some(ns_window) = ns_window(window) {
             join_all_spaces(&ns_window);
+            round_corners(&ns_window);
         }
         if take_keyboard {
             // Showing an open window again does nothing, so ask on every call. Our winit patch keeps this
@@ -118,6 +115,29 @@ pub fn show_panel(
         }
     });
     Ok(())
+}
+
+/// Software drawing paints every pixel solid, so the window's own layer cuts the corners off. The window is
+/// see-through behind them, because Slint asks for that when a window has no frame.
+fn round_corners(window: &NSWindow) {
+    if let Some(layer) = window.contentView().and_then(|view| view.layer()) {
+        layer.setCornerRadius(CORNER);
+        layer.setMasksToBounds(true);
+    }
+}
+
+/// Makes macOS work out the shadow again from what the window shows now.
+pub fn refresh_shadow(window: &slint::Window) {
+    window.with_winit_window(|window| {
+        if let Some(window) = ns_window(window) {
+            window.invalidateShadow();
+        }
+    });
+}
+
+/// Whether the left mouse button is held, in any app.
+pub fn mouse_is_down() -> bool {
+    NSEvent::pressedMouseButtons() & 1 != 0
 }
 
 /// Shows a window made inside `as_panel` and leaves the keyboard where it is. Our winit patch makes the
